@@ -1,0 +1,15 @@
+Create TWO files: ops/chores/index.mjs and ops/cli.mjs. Touch no other file.
+Node 24 ES modules. Behavioural references (read, then write your own, do not copy): .spec/chores/index.mjs and .spec/cli.mjs, and also create ops/sonar-setup.mjs after .spec/sonar-setup.mjs.
+
+1. ops/chores/index.mjs: the only place that lists chores. Import createDependencyChore from ./dependency-watch/index.mjs and createDocsDriftChore from ./docs-drift/index.mjs. Export `chores`, an object mapping "dependency-watch" -> () => createDependencyChore({ minAgeDays: 7 }) and "docs-drift" -> () => createDocsDriftChore(). Comment: adding a chore is one import and one line here.
+
+2. ops/cli.mjs (shebang node script). Usage `node ops/cli.mjs <chore> [--repo <dir>]`.
+ - Imports: fs, path, fileURLToPath; { chores } from ./chores/index.mjs; { runChore } from ./harness/loop.mjs; { createTirionBuilder } from ./harness/builder.mjs; { createSonarCloud, createMissingSonar } from ./harness/sonar.mjs; { strippedEnv } from ./harness/env.mjs; { verifyChain } from ./harness/attest.mjs; { startOmega } from ./agents/omega-agents.mjs.
+ - name = first non-flag arg; repo = --repo value or the parent of this file's directory (resolved). Unknown/missing chore: print `usage: node ops/cli.mjs <chore>` and the chore names to stderr, exit 2.
+ - config = JSON from ops/nightshift.config.json. runId = `${UTC timestamp YYYYMMDDHHMMSS}-${name}`. attestFile = <repo>/runs/attestations.jsonl.
+ - sonar: when process.env.SONAR_TOKEN is set -> createSonarCloud({ projectKey: env SONAR_PROJECT_KEY ?? config.sonar?.projectKey, organization: env SONAR_ORGANIZATION ?? config.sonar?.organization, coverage: config.coverage, stepEnv: strippedEnv() }); else createMissingSonar("SONAR_TOKEN is not set in the orchestrator environment"). The token is read ONLY here, in the orchestrator.
+ - builder = createTirionBuilder({ ...config.tirion }); omega = await startOmega({ rootDir: <repo>/runs/omega, limits: config.reviewer }).
+ - Run runChore({ chore: chores[name](), repo, config, runId, attestFile, deps: { agents: omega, builder, sonar, env: strippedEnv() } }). Print: blank line, `run <id>: <DECISION UPPERCASE>: <reason>`, `candidate: <title>` if any, `commit:    <sha>` plus `  (branch X)` when accepted or `  (discarded)`, each gate stage as `  <status padded 11> <name>`, `attestation #<seq> <first 16 of hash>...  chain: <JSON of verifyChain(attestFile)>`, `report: <path>`.
+ - On an error print `run aborted: <message>` to stderr and use exit code 1. ALWAYS await omega.stop() in a finally, then process.exit(exitCode).
+
+3. ops/sonar-setup.mjs (shebang): one-time script. Reads SONAR_TOKEN, SONAR_ORGANIZATION, SONAR_PROJECT_KEY from the environment; if any is missing print `set SONAR_TOKEN, SONAR_ORGANIZATION and SONAR_PROJECT_KEY first` to stderr and exit 2. Otherwise call defineNewCodeGate from ./harness/sonar.mjs and print `gate "<name>" attached to <key> with <n> new-code conditions`; on error print `could not define the gate: <message>` to stderr and exit 1.

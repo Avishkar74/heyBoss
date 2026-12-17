@@ -6,3 +6,4 @@ runs/*
 !runs/attestations.jsonl
 .nightshift/
 .nightshift-run*.log
+.spec/
