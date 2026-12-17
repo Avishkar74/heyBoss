@@ -20,3 +20,6 @@
 {"ts":"2026-12-17T21:59:12.030Z","event":"cycle_start","cycle":3,"due":"2026-12-17T21:59:02.180Z","runId":"compressed-1"}
 {"ts":"2026-12-17T21:59:12.989Z","event":"step_done","step":"cycle-3","attempts":1,"runId":"compressed-1"}
 {"ts":"2026-12-17T21:59:12.991Z","event":"step_start","step":"publish-3","attempts":1,"runId":"compressed-1"}
+{"ts":"2026-12-17T21:59:15.730Z","event":"step_done","step":"publish-3","attempts":1,"runId":"compressed-1"}
+{"ts":"2026-12-17T22:01:14.187Z","event":"session_end","cycles":3,"failed":0,"endedAt":"2026-12-17T22:01:14.187Z","runId":"compressed-1"}
+{"ts":"2026-12-17T22:01:14.191Z","event":"run_end","status":"done","cycles":3,"failed":0,"runId":"compressed-1"}
