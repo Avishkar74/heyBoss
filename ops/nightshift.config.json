@@ -5,6 +5,6 @@
   "coverage": { "cmd": "node", "args": ["--test", "--experimental-test-coverage", "--test-reporter=lcov", "--test-reporter-destination=lcov.info", "test/**/*.test.js"] },
   "sonar": { "projectKey": "heyBoss" },
   "stepTimeoutMs": 300000,
-  "tirion": { "provider": "ollama", "model": "qwen2.5:7b", "attempts": 2, "timeoutMs": 900000 },
+  "tirion": { "provider": "claude-plan", "model": "claude-haiku-5-5", "attempts": 2, "timeoutMs": 900000 },
   "reviewer": { "maxFiles": 6, "maxDiffLines": 200 }
 }

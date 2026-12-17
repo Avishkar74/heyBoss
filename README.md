@@ -90,7 +90,7 @@ The agents propose; the gate decides. The reviewer is a second opinion that can 
 - **The reviewer is shallow**: size limits, repeated-diff and credential-looking-line checks only.
 - Dependency detection handles exact pins only; ranged dependencies move on their own. No monorepos, no peer-dependency reasoning, no major-version migration help.
 - Docs-drift detects three kinds of drift (missing npm scripts, missing `src/`/`test/` paths, documented functions that are not exported, plus undocumented exports). It does not understand prose.
-- Tirion is driven through a free local model (`ollama`, `qwen2.5:7b`). It is slow (minutes per call) and weak. A failed or empty build is a rejection, not a retry loop.
+- A failed or empty build is a rejection, not a retry loop: two Tirion failures end the step.
 
 ## Running it
 
@@ -103,8 +103,8 @@ node ops/cli.mjs dependency-watch                      # or: docs-drift
 SonarQube: set `SONAR_HOST_URL` and `SONAR_TOKEN` in the shell that starts the CLI. Without them the analyser is
 `unavailable` and every change is rejected; the harness never waives its own gate.
 
-Tirion needs a provider. This repo's config selects local Ollama: `TIRION_BUILD_PROVIDER_PROFILE=ollama`,
-`TIRION_BUILD_BASE_MODEL=qwen2.5:7b`, set per call by the builder.
+Tirion needs a provider. The config selects the `claude-plan` profile from Tirion's own settings (so it must be run from a shell where that profile exists; the Claude desktop app's Bash tool sees a different Tirion config). The builder sets
+`TIRION_BUILD_PROVIDER_PROFILE` and `TIRION_BUILD_BASE_MODEL` per call.
 
 ## Not built
 
