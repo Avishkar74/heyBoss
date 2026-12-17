@@ -17,9 +17,9 @@ Exports:
    analyze({ wt }) (wt has .path, .branch, .baseCommit) returns { status, detail, conditions? } and NEVER throws:
    - projectKey missing -> unavailable "SONAR_PROJECT_KEY is not set, so there is no project to read".
    - commit = stdout of run("git", ["rev-parse", "HEAD"], { cwd: wt.path }); non-zero -> unavailable "could not read the commit under judgement".
-   - GET host/api/project_branches/list?project=<encoded key>; non-ok -> unavailable "could not read branches: HTTP <status>". Find the branch whose name equals wt.branch. None -> unavailable `no SonarQube Cloud analysis exists for branch ${wt.branch}: it has to be pushed and analysed by CI before it can be judged; a missing analysis is a failure, not a pass`.
-   - If that branch's commit.sha is not equal to the commit -> unavailable `the analysis on ${wt.branch} is for commit ${theirs first 12}, not ${commit first 12}`.
-   - GET host/api/qualitygates/project_status?projectKey=<key>&branch=<encoded wt.branch>; non-ok -> unavailable "could not read the gate result: HTTP <status>". Return evaluateProjectStatus(json.projectStatus).
+   - GET host/api/project_pull_requests/list?project=<encoded key>; non-ok -> unavailable "could not read pull requests: HTTP <status>". Find the pull request whose `branch` equals wt.branch (take the highest `key` if several). None -> unavailable `no SonarQube Cloud analysis exists for ${wt.branch}: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass`.
+   - If that pull request's commit.sha is not equal to the commit -> unavailable `the analysis on ${wt.branch} is for commit ${theirs first 12}, not ${commit first 12}`.
+   - GET host/api/qualitygates/project_status?projectKey=<key>&pullRequest=<encoded pull request key>; non-ok -> unavailable "could not read the gate result: HTTP <status>". Return evaluateProjectStatus(json.projectStatus).
    - Any thrown error anywhere -> unavailable `could not read the gate result: ${message}`.
 3. createMissingSonar(reason = "static analysis is not configured") -> { async analyze() } always returning { status: "unavailable", detail: reason }.
 Do not export anything else.
