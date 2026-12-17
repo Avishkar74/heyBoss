@@ -47,6 +47,53 @@ function collector(maxBytes) {
   };
 }
 
+const isWindows = process.platform === "win32";
+
+// Kills the child and every process it started. Windows: taskkill walks the tree by parent pid, so it must run
+// before the child itself dies; its failure is ignored apart from a direct kill as fallback. POSIX: the child
+// was spawned detached, so it leads its own process group and the negative pid signals the whole group.
+function killTree(child) {
+  const pid = child.pid;
+  if (!pid) return;
+  if (isWindows) {
+    let killer;
+    try {
+      killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
+    } catch {
+      child.kill("SIGKILL");
+      return;
+    }
+    killer.on("error", () => child.kill("SIGKILL"));
+    killer.on("exit", (code) => {
+      if (code !== 0) child.kill("SIGKILL");
+    });
+    return;
+  }
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
+// Detached POSIX children no longer share the terminal's process group, so take their groups down when we exit.
+const liveGroups = new Set();
+let exitHookInstalled = false;
+function trackGroup(pid) {
+  liveGroups.add(pid);
+  if (exitHookInstalled) return;
+  exitHookInstalled = true;
+  process.on("exit", () => {
+    for (const groupPid of liveGroups) {
+      try {
+        process.kill(-groupPid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  });
+}
+
 // Never rejects: resolves with the exit code, captured output and whether the timeout fired.
 export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
   const resolved = resolveCommand(cmd, args);
@@ -66,11 +113,17 @@ export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2
 
     let child;
     try {
-      child = spawn(resolved.cmd, resolved.args, { cwd, env, shell: false, windowsHide: true });
+      child = spawn(resolved.cmd, resolved.args, { cwd, env, shell: false, windowsHide: true, detached: !isWindows });
     } catch (error) {
       finish({ code: -1, stdout: "", stderr: String(error.message), timedOut: false });
       return;
     }
+
+    const groupPid = !isWindows ? child.pid : undefined;
+    if (groupPid) trackGroup(groupPid);
+    child.on("exit", () => {
+      if (groupPid) liveGroups.delete(groupPid);
+    });
 
     child.stdout?.on("data", (chunk) => out.push(chunk));
     child.stderr?.on("data", (chunk) => err.push(chunk));
@@ -86,7 +139,7 @@ export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2
 
     timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killTree(child);
       finish({ code: -2, timedOut: true });
     }, timeoutMs);
   });
