@@ -1,47 +1,62 @@
 /**
- * The chore contract. A chore is a plugin: it supplies a detector and its own definition of a good
- * change. The loop knows nothing else about it.
+ * Chore contract. A chore is a plugin that brings its own detector and its own
+ * definition of a good change. The loop treats every chore the same way.
  *
- *   name                          short id, used in branch names and the audit log
- *   detect(ctx)                   -> Candidate[]            what could be improved tonight
- *   prompt(candidate)             -> string                 the instruction handed to the builder
- *   allowedPaths(candidate)       -> string[]               files (or "dir/" prefixes) the change may touch
- *   check(ctx)                    -> Check[]                the chore's own verdict on the finished change
- *   finalize(ctx)  (optional)     -> {ok, detail?}          mechanical step after the builder, e.g. regenerating derived files
+ * A chore is an object with:
+ *   name                      kebab-case id, used in branch names and the audit log
+ *   detect(ctx)               -> Candidate[]        proposals that could be worked on tonight
+ *   prompt(candidate)         -> string             instruction handed to the builder
+ *   allowedPaths(candidate)   -> string[]           exact files, or directory prefixes ending in "/",
+ *                                                   that the change may touch
+ *   check(ctx)                -> Check[]            the chore's own verdict on the finished change
+ *   finalize(ctx)  (optional) -> {ok, detail?}      mechanical step run after the builder, e.g.
+ *                                                   regenerating derived files
  *
  * Candidate: { id, key, family, title, detail?, priority?, data? }
  *   key     stable identity of one proposal; a rejected key is not proposed again
  *   family  group of related proposals; repeated rejections lower the family's rank
  * Check: { name, ok, detail }
  *
- * ctx for detect:  { repo, env, now, run }
- * ctx for check:   { repo, wt (the finished worktree), env, run, candidate, files, now }
+ * ctx for detect:   { repo, env, now, run }
+ * ctx for check:    { repo, wt, env, run, candidate, files, now }
+ * ctx for finalize: { wt, env, run, candidate }
  */
+
+const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+const REQUIRED_FUNCTIONS = ["detect", "prompt", "allowedPaths", "check"];
+const REQUIRED_CANDIDATE_STRINGS = ["id", "key", "family", "title"];
+
 export function validateChore(chore) {
-  const problems = [];
   if (!chore || typeof chore !== "object") return ["chore must be an object"];
-  if (typeof chore.name !== "string" || !/^[a-z][a-z0-9-]*$/.test(chore.name)) problems.push("name must be kebab-case");
-  for (const fn of ["detect", "prompt", "allowedPaths", "check"]) {
+  const problems = [];
+  if (typeof chore.name !== "string" || !NAME_PATTERN.test(chore.name)) {
+    problems.push("name must be kebab-case");
+  }
+  for (const fn of REQUIRED_FUNCTIONS) {
     if (typeof chore[fn] !== "function") problems.push(`${fn} must be a function`);
   }
   return problems;
 }
 
 export function validateCandidate(candidate) {
-  const problems = [];
   if (!candidate || typeof candidate !== "object") return ["candidate must be an object"];
-  for (const field of ["id", "key", "family", "title"]) {
-    if (typeof candidate[field] !== "string" || candidate[field] === "") problems.push(`candidate.${field} must be a non-empty string`);
+  const problems = [];
+  for (const field of REQUIRED_CANDIDATE_STRINGS) {
+    if (typeof candidate[field] !== "string" || candidate[field] === "") {
+      problems.push(`candidate.${field} must be a non-empty string`);
+    }
   }
-  if (candidate.priority !== undefined && typeof candidate.priority !== "number") problems.push("candidate.priority must be a number");
+  if (candidate.priority !== undefined && typeof candidate.priority !== "number") {
+    problems.push("candidate.priority must be a number");
+  }
   return problems;
 }
 
-/** True when `file` is covered by one of `patterns` (exact path, or a prefix ending in "/"). */
+/** True when `file` equals a pattern exactly, or falls under a pattern ending in "/". */
 export function pathMatches(file, patterns) {
-  const f = file.replace(/\\/g, "/");
-  return patterns.some((p) => {
-    const q = p.replace(/\\/g, "/");
-    return q.endsWith("/") ? f.startsWith(q) : f === q;
+  const target = file.replace(/\\/g, "/");
+  return patterns.some((raw) => {
+    const pattern = raw.replace(/\\/g, "/");
+    return pattern.endsWith("/") ? target.startsWith(pattern) : target === pattern;
   });
 }
