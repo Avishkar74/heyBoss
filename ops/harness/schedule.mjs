@@ -3,6 +3,9 @@
 // The clock starts when the session is first created and a restart keeps it, so a killed
 // session carries on with the cycles that are left. Finished cycles are never repeated. A
 // cycle killed mid-way reruns with the same runId, so the work can resume its own record.
+//
+// An optional afterCycle hook runs after each cycle as a step of its own. Its failure is
+// recorded and changes neither the cycle's result nor the schedule.
 import path from "node:path";
 import { createRunRecord } from "./runrecord.mjs";
 
@@ -25,6 +28,7 @@ export async function runSchedule({
   hours,
   everyMs,
   runCycle,
+  afterCycle,
   now = () => new Date().toISOString(),
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
 }) {
@@ -64,6 +68,16 @@ export async function runSchedule({
     }
   }
 
+  async function attemptPublish(cycle, entry) {
+    try {
+      return toJsonData(await afterCycle({ cycle, runId: `${sessionId}-c${cycle}`, entry }));
+    } catch (err) {
+      const message = String(err?.message ?? err);
+      rec.log("publish_failed", { cycle, message });
+      return { error: message };
+    }
+  }
+
   const cycles = [];
   for (let k = 0; k < total; k += 1) {
     const cycle = k + 1;
@@ -72,6 +86,7 @@ export async function runSchedule({
     await waitUntil(due);
     await rec.step(name, () => attemptCycle(cycle, due));
     cycles.push(rec.get(name));
+    if (afterCycle) await rec.step(`publish-${cycle}`, () => attemptPublish(cycle, rec.get(name)));
   }
 
   await waitUntil(deadline);

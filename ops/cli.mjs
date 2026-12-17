@@ -10,6 +10,7 @@ import { readState, findUnfinished } from "./harness/runrecord.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
 import { createSonarCloud } from "./harness/sonar.mjs";
 import { strippedEnv } from "./harness/env.mjs";
+import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 
@@ -19,12 +20,13 @@ const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>]
   node ops/cli.mjs resume [<runId>] [--repo <dir>]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
+           [--publish <remote> [--publish-branch <name>]]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
   run: { handler: runCommand, flags: ["repo", "run-id"] },
   resume: { handler: resumeCommand, flags: ["repo"] },
-  schedule: { handler: scheduleCommand, flags: ["repo", "hours", "every", "session"] },
+  schedule: { handler: scheduleCommand, flags: ["repo", "hours", "every", "session", "publish", "publish-branch"] },
 };
 
 // The chore name a schedule session carries in its own run record.
@@ -32,6 +34,7 @@ const SCHEDULE_RECORD = "schedule";
 const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000 };
 // Ids become directory and branch names, so they must not contain path separators.
 const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
+const PROTECTED_BRANCH = /^(main|master)$/i;
 
 class UsageError extends Error {}
 
@@ -83,6 +86,12 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   if (!Number.isFinite(hours) || hours <= 0) throw new UsageError("--hours must be a positive number");
   const everyMs = parseDuration(flags.every);
   const sessionId = safeId(flags.session ?? `${timestamp()}-schedule-${chore}`);
+  const remote = flags.publish;
+  if (remote === undefined && flags["publish-branch"] !== undefined) {
+    throw new UsageError("--publish-branch needs --publish");
+  }
+  // A name, not a URL: a URL could carry a credential into the published log.
+  if (remote !== undefined && !SAFE_ID.test(remote)) throw new UsageError("--publish must be the name of a git remote");
   const dir = path.join(runsDir, sessionId);
   assertRecordIsFor(dir, sessionId, SCHEDULE_RECORD);
 
@@ -98,11 +107,64 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
       const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir });
       return { decision, reason, resumed };
     },
+    afterCycle:
+      remote === undefined
+        ? undefined
+        : ({ cycle, entry }) => publishCycle({ repo, sessionId, remote, branchFlag: flags["publish-branch"], cycle, entry }),
   });
 
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
   return 0;
+}
+
+// Publishes the session log and prints one line about it. A failure is rethrown for the schedule to record.
+async function publishCycle({ cycle, ...options }) {
+  try {
+    const result = await commitAndPush({ cycle, ...options });
+    const what = result.committed ? result.commit.slice(0, 12) : `${result.commit.slice(0, 12)} (nothing new to commit)`;
+    console.log(`publish ${cycle}: ${what} -> ${result.remote}/${result.branch}`);
+    return result;
+  } catch (error) {
+    console.log(`publish ${cycle}: FAILED: ${error.message.replace(/\s+/g, " ")}`);
+    throw error;
+  }
+}
+
+async function commitAndPush({ repo, sessionId, remote, branchFlag, cycle, entry }) {
+  // Checked before anything is written, so a refused branch leaves the repository as it was.
+  const name = branchFlag ?? (await git(repo, ["symbolic-ref", "--short", "HEAD"]));
+  const branch = name.replace(/^(refs\/)?heads\//, "");
+  if (PROTECTED_BRANCH.test(branch)) throw new Error(`refusing to publish to protected branch ${branch}`);
+  await git(repo, ["check-ref-format", `refs/heads/${branch}`]);
+
+  const paths = [`runs/${sessionId}`];
+  if (fs.existsSync(path.join(repo, "runs", "attestations.jsonl"))) paths.push("runs/attestations.jsonl");
+  await git(repo, ["add", "-f", "--", ...paths]);
+  const committed = (await git(repo, ["diff", "--cached", "--name-only", "--", ...paths])) !== "";
+  if (committed) {
+    const outcome = entry.ok ? entry.summary.decision : "FAILED";
+    const message = `log: ${sessionId} cycle ${cycle} ${outcome} ${new Date().toISOString()}`;
+    // The paths keep anything else that happens to be staged out of this commit.
+    await git(repo, ["commit", "-q", "-m", message, "--", ...paths]);
+  }
+  const commit = await git(repo, ["rev-parse", "HEAD"]);
+  // Pushed even with nothing to commit: an earlier push may have failed or been cut short.
+  await git(repo, ["push", remote, `HEAD:refs/heads/${branch}`]);
+  return { remote, branch, commit, committed };
+}
+
+// Runs git with the user's own configuration and credentials; throws on a non-zero exit.
+async function git(cwd, args) {
+  // Nobody is there to answer a credential prompt, so git must fail instead of asking.
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+  const result = await run("git", args, { cwd, env });
+  if (result.code !== 0) {
+    const detail = result.timedOut ? "timed out" : result.stderr.trim() || result.stdout.trim() || args.slice(1).join(" ");
+    // The message ends up in the published log, and a remote's URL may hold a credential.
+    throw new Error(`git ${args[0]} failed: ${detail}`.replace(/:\/\/[^\s/@]+@/g, "://"));
+  }
+  return result.stdout.trim();
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
