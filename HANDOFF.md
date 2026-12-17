@@ -53,4 +53,7 @@ Prompts 06..14 not yet run through Tirion: gate, sonar, builder, loop, shim, ome
 ## Status log (update on every commit)
 - Provider proven from a fresh terminal tab (only the two env vars set): `claude-haiku-5-5 · 17,468 input and 5 output tokens · $0.001`. Never ollama/qwen.
 - util, env, attest, worktree, chore (ops/harness): Tirion-produced via prompts 01-05, reviewed by hand, 18 oracle tests pass (attest/env/worktree/chore), one commit per file.
-- Next: prompts 06 (gate), 07 (sonar), 08 (builder), 09 (loop) then 10-14. Oracle tests for those: loop, builder, sonar, dependency-watch, docs-drift, agents, core-is-chore-agnostic.
+- gate, sonar, builder, loop (ops/harness): Tirion-produced via prompts 06-09, reviewed, 37 oracle tests pass (loop/builder/sonar/attest), one commit per file. ops/harness is now COMPLETE (9 files).
+- STOPPED HERE (context limit). Working tree is clean apart from the staged deletions of the old assistant-written files (they live in .spec/ and history).
+- Next: prompts 10 (shim), 11 (omega-agents), 12 (dependency chore), 13 (docs-drift chore), 14 (chores/index.mjs + cli.mjs + sonar-setup.mjs). Run them from the user's terminal tab, e.g. `tirion -C D:\hackathon\heyBoss --mode build --prompt @ops/prompts/10-shim.md` (set the two $env vars first, see invocation above). Oracle tests: agents, dependency-watch, docs-drift, core-is-chore-agnostic (needs ops/agents to exist; it reads both dirs). Each Tirion run takes 2-5 minutes on the plan; chain with `;` and read the tab.
+- Prompt note: Tirion obeyed every constraint so far (single file, no chore words in core). It wrote code from the spec, not a copy. Where it simplified (env.droppedNames, sonar uses || not ??) the tests still pass; keep those.
