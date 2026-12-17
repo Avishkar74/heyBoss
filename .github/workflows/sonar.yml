@@ -4,6 +4,9 @@ on:
     branches:
       - main
       - "nightshift/**"
+    # A commit that only touches run evidence gets a server-side timestamp without an analysis.
+    paths-ignore:
+      - "runs/**"
   pull_request:
     types: [opened, synchronize, reopened]
 jobs:
