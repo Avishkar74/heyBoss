@@ -69,8 +69,9 @@ export async function runChore({ chore, repo, config, deps, runId, attestFile, n
     const gate = await runGate({ wt, config, chore, candidate, env, sonar, run, now });
     record.gate = gate;
     if (!gate.pass) {
-      const failed = gate.stages.filter((s) => s.status !== "passed" && s.status !== "skipped").map((s) => s.name);
-      return await finish("reject", `gate red: ${failed.join(", ")}`, null);
+      const failed = gate.stages.filter((s) => s.status !== "passed" && s.status !== "skipped");
+      const why = failed.map((s) => `${s.name} [${s.status}] ${s.detail.split("\n")[0].slice(0, 300)}`);
+      return await finish("reject", `gate red: ${why.join(" | ")}`, null);
     }
 
     // review (Omega agent): only consulted on a green gate, and can only add a rejection
@@ -95,7 +96,7 @@ export async function runChore({ chore, repo, config, deps, runId, attestFile, n
       ...baseFields(),
       commit: record.commit,
       branch: decision === "accept" ? wt?.branch : null,
-      gate: record.gate ? { pass: record.gate.pass, digest: record.gate.digest, stages: record.gate.stages.map((s) => ({ name: s.name, status: s.status })) } : null,
+      gate: record.gate ? { pass: record.gate.pass, digest: record.gate.digest, stages: record.gate.stages.map((s) => ({ name: s.name, status: s.status, ...(s.status === "passed" || s.status === "skipped" ? {} : { detail: s.detail.slice(0, 600) }) })) } : null,
       decision,
       reason,
       review: review ? { approve: review.approve, reason: review.reason, evidence: review.evidence ?? null } : null,

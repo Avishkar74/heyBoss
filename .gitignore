@@ -5,3 +5,4 @@ runs/*
 !runs/.gitkeep
 !runs/attestations.jsonl
 .nightshift/
+.nightshift-run*.log

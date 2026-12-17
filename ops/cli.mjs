@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chores } from "./chores/index.mjs";
 import { runChore } from "./harness/loop.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
-import { createSonar, createMissingSonar } from "./harness/sonar.mjs";
+import { createSonarCloud, createMissingSonar } from "./harness/sonar.mjs";
 import { strippedEnv } from "./harness/env.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
@@ -27,7 +27,9 @@ const runId = `${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${
 const attestFile = path.join(repo, "runs", "attestations.jsonl");
 
 // Sonar credentials stay in this orchestrator process; every build/test step gets strippedEnv().
-const sonar = process.env.SONAR_HOST_URL && process.env.SONAR_TOKEN ? createSonar() : createMissingSonar("SONAR_HOST_URL / SONAR_TOKEN not set");
+const sonar = process.env.SONAR_TOKEN
+  ? createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey, organization: process.env.SONAR_ORGANIZATION ?? config.sonar?.organization, coverage: config.coverage, stepEnv: strippedEnv() })
+  : createMissingSonar("SONAR_TOKEN is not set in the orchestrator environment");
 const builder = createTirionBuilder({ ...config.tirion });
 const omega = await startOmega({ rootDir: path.join(repo, "runs", "omega"), limits: config.reviewer });
 
