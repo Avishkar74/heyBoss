@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { run } from "../harness/util.mjs";
+import { runChore } from "../harness/loop.mjs";
+import { readChain, verifyChain, appendAttestation } from "../harness/attest.mjs";
+import { makeRepo, makeConfig, node, fakeChore, fakeBuilder, fakeAgents, loopDeps, sonarMissing, tmpFile } from "./helpers.mjs";
+
+const branches = async (repo) => (await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim();
+const go = (repo, o = {}) => runChore({ chore: o.chore ?? fakeChore(), repo, config: o.config ?? makeConfig(), deps: o.deps ?? loopDeps(), runId: o.runId ?? "run1", attestFile: o.attestFile });
+
+test("green gate and approving reviewer: accepted, branch kept, attested with the commit", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const r = await go(repo, { attestFile });
+  assert.equal(r.decision, "accept");
+  assert.match(await branches(repo), /nightshift\/run1/);
+  const [entry] = readChain(attestFile);
+  assert.equal(entry.decision, "accept");
+  assert.equal(entry.commit, r.commit);
+  assert.equal(entry.gate.pass, true);
+  assert.equal(entry.review.evidence, "art_1");
+  assert.equal(verifyChain(attestFile).ok, true);
+  // the base branch is untouched
+  assert.equal(fs.existsSync(`${repo}/out.txt`), false);
+});
+
+test("red tests: rejected, discarded cleanly, reviewer never asked, commit still attested", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const agents = fakeAgents();
+  const r = await go(repo, { attestFile, config: makeConfig({ test: node("process.exit(1)") }), deps: loopDeps({ agents }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /gate red: tests/);
+  assert.equal(agents.calls.reviewer, 0);
+  assert.equal(await branches(repo), "");
+  assert.equal(fs.existsSync(`${repo}/.nightshift/wt/run1`), false);
+  const [entry] = readChain(attestFile);
+  assert.equal(entry.decision, "reject");
+  assert.ok(entry.commit, "the discarded commit is still named");
+  assert.equal((await run("git", ["status", "--porcelain"], { cwd: repo })).stdout.trim(), "");
+});
+
+test("a reviewer cannot overrule a red gate, and a green gate still needs the reviewer", async () => {
+  const repo = await makeRepo();
+  const approving = fakeAgents({ approve: true });
+  const red = await go(repo, { attestFile: tmpFile(), config: makeConfig({ test: node("process.exit(1)") }), deps: loopDeps({ agents: approving }) });
+  assert.equal(red.decision, "reject");
+  const repo2 = await makeRepo();
+  const refusing = fakeAgents({ approve: false });
+  const green = await go(repo2, { attestFile: tmpFile(), deps: loopDeps({ agents: refusing }) });
+  assert.equal(green.decision, "reject");
+  assert.match(green.reason, /review rejected/);
+  assert.equal(await branches(repo2), "");
+});
+
+test("touching a protected path fails the scope stage", async () => {
+  const repo = await makeRepo({ "a.txt": "x\n", "test/t.js": "1\n" });
+  const chore = fakeChore({ allowedPaths: () => ["out.txt", "test/t.js"] });
+  const r = await go(repo, { chore, attestFile: tmpFile(), deps: loopDeps({ builder: fakeBuilder({ "out.txt": "done\n", "test/t.js": "2\n" }) }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.gate.stages[0].detail, /protected paths touched: test\/t.js/);
+  assert.equal(r.gate.stages.find((s) => s.name === "tests").status, "skipped");
+});
+
+test("a change outside the chore's allowed paths is rejected", async () => {
+  const repo = await makeRepo();
+  const r = await go(repo, { attestFile: tmpFile(), deps: loopDeps({ builder: fakeBuilder({ "out.txt": "done\n", "extra.txt": "x\n" }) }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.gate.stages[0].detail, /outside the allowed paths: extra.txt/);
+});
+
+test("the chore's own check can turn the gate red", async () => {
+  const repo = await makeRepo();
+  const r = await go(repo, { attestFile: tmpFile(), deps: loopDeps({ builder: fakeBuilder({ "out.txt": "wrong\n" }) }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /chore:file-says-done/);
+});
+
+test("an unavailable analyser fails closed", async () => {
+  const repo = await makeRepo();
+  const r = await go(repo, { attestFile: tmpFile(), deps: loopDeps({ sonar: sonarMissing }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /static-analysis/);
+  assert.equal(r.gate.stages.find((s) => s.name === "static-analysis").status, "unavailable");
+});
+
+test("a builder that fails is a rejection with no commit", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const r = await go(repo, { attestFile, deps: loopDeps({ builder: fakeBuilder({}, false) }) });
+  assert.equal(r.decision, "reject");
+  assert.equal(r.reason, "build-failed");
+  assert.equal(readChain(attestFile)[0].commit, null);
+  assert.equal(await branches(repo), "");
+});
+
+test("a builder that changes nothing is a rejection", async () => {
+  const repo = await makeRepo();
+  const r = await go(repo, { attestFile: tmpFile(), deps: loopDeps({ builder: fakeBuilder({}, true) }) });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /changed nothing/);
+});
+
+test("a broken chain stops the run before any work happens", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  appendAttestation(attestFile, { n: 1 });
+  fs.appendFileSync(attestFile, '{"seq":1,"prev":"x","hash":"x"}\n');
+  const builder = fakeBuilder();
+  await assert.rejects(go(repo, { attestFile, deps: loopDeps({ builder }) }), (e) => e.code === "chain_broken");
+  assert.equal(builder.calls.length, 0);
+});
+
+test("nothing detected is attested too", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const agents = fakeAgents();
+  const r = await go(repo, { attestFile, chore: fakeChore({ detect: async () => [] }), deps: loopDeps({ agents }) });
+  assert.equal(r.decision, "nothing-to-do");
+  assert.equal(readChain(attestFile)[0].decision, "nothing-to-do");
+});
+
+test("runs chain together: the second attestation links to the first", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  await go(repo, { attestFile, runId: "a" });
+  await go(repo, { attestFile, runId: "b", config: makeConfig({ test: node("process.exit(1)") }) });
+  const chain = readChain(attestFile);
+  assert.equal(chain[1].prev, chain[0].hash);
+  assert.equal(verifyChain(attestFile).length, 2);
+});
+
+test("an invalid chore is refused", async () => {
+  const repo = await makeRepo();
+  await assert.rejects(go(repo, { chore: { name: "Bad Name" }, attestFile: tmpFile() }), /invalid chore/);
+});

@@ -1,6 +1,6 @@
 // Omega's local sandbox fsyncs directories to persist workspace ownership. Windows refuses that
 // with EPERM. We swallow ONLY that error, ONLY on win32, so Omega's durability guarantee for
-// directory entries is weaker on this machine. Documented in the README under limitations.
+// directory entries is weaker on this machine. Listed under limitations in the top-level notes.
 // Importing this module installs the patch; import it before any Omega module.
 import fs from "node:fs";
 
