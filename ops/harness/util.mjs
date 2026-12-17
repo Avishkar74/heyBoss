@@ -3,23 +3,24 @@ import crypto from "node:crypto";
 import path from "node:path";
 
 export function sha256(text) {
-  return crypto.createHash("sha256").update(text).digest("hex");
+  return crypto.createHash("sha256").update(String(text)).digest("hex");
 }
 
-/** JSON with sorted keys, so the same data always hashes the same. */
+// Keys are sorted and undefined-valued keys dropped, so equal data always yields equal text.
 export function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value)
-      .filter((k) => value[k] !== undefined)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
-      .join(",")}}`;
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : canonical(item))).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value);
 }
 
-/** npm.cmd cannot be spawned without a shell on Windows, so run npm's own entry script with node. */
+// npm.cmd cannot be spawned without a shell on Windows, so run the CLI script with node instead.
 function resolveCommand(cmd, args) {
   if (cmd === "npm" || cmd === "npx") {
     const cli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", `${cmd}-cli.js`);
@@ -28,40 +29,70 @@ function resolveCommand(cmd, args) {
   return { cmd, args };
 }
 
-/**
- * Run a command without a shell. Never throws: resolves with the exit code, captured output and
- * whether the timeout fired. Output is capped so a chatty command cannot exhaust memory.
- */
-export function run(cmd, args = [], { cwd, env, timeoutMs = 120_000, maxBytes = 2_000_000 } = {}) {
+// Collects chunks up to maxBytes and stops growing after that.
+function collector(maxBytes) {
+  const chunks = [];
+  let size = 0;
+  return {
+    push(chunk) {
+      if (size >= maxBytes) return;
+      const room = maxBytes - size;
+      const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
+      chunks.push(part);
+      size += part.length;
+    },
+    text() {
+      return Buffer.concat(chunks).toString("utf8");
+    },
+  };
+}
+
+// Never rejects: resolves with the exit code, captured output and whether the timeout fired.
+export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
   const resolved = resolveCommand(cmd, args);
   return new Promise((resolve) => {
-    let stdout = "";
-    let stderr = "";
+    const out = collector(maxBytes);
+    const err = collector(maxBytes);
+    let settled = false;
     let timedOut = false;
+    let timer;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...result, stdout: out.text(), stderr: err.text() });
+    };
+
     let child;
     try {
-      child = spawn(resolved.cmd, resolved.args, { cwd, env, windowsHide: true, shell: false });
+      child = spawn(resolved.cmd, resolved.args, { cwd, env, shell: false, windowsHide: true });
     } catch (error) {
-      resolve({ code: -1, stdout: "", stderr: String(error.message), timedOut: false });
+      finish({ code: -1, stdout: "", stderr: String(error.message), timedOut: false });
       return;
     }
-    const timer = setTimeout(() => {
+
+    child.stdout?.on("data", (chunk) => out.push(chunk));
+    child.stderr?.on("data", (chunk) => err.push(chunk));
+
+    child.on("error", (error) => {
+      err.push(Buffer.from(String(error.message)));
+      finish({ code: -1, timedOut });
+    });
+
+    child.on("close", (code) => {
+      finish({ code: timedOut ? -2 : (code ?? -1), timedOut });
+    });
+
+    timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
+      finish({ code: -2, timedOut: true });
     }, timeoutMs);
-    child.stdout?.on("data", (d) => { if (stdout.length < maxBytes) stdout += d; });
-    child.stderr?.on("data", (d) => { if (stderr.length < maxBytes) stderr += d; });
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: stderr + String(error.message), timedOut });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: timedOut ? -2 : (code ?? -1), stdout, stderr, timedOut });
-    });
   });
 }
 
+// Last N lines of text with trailing whitespace trimmed; null/undefined count as "".
 export function tail(text, lines = 20) {
   return String(text ?? "").trimEnd().split(/\r?\n/).slice(-lines).join("\n");
 }
