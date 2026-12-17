@@ -52,11 +52,17 @@ export function validateCandidate(candidate) {
   return problems;
 }
 
-/** True when `file` equals a pattern exactly, or falls under a pattern ending in "/". */
+// NFC, forward slashes and lower case, so case and Unicode-form tricks cannot slip past a pattern.
+const normalisePath = (p) => String(p).normalize("NFC").replace(/\\/g, "/").toLowerCase();
+
+/**
+ * True when `file` equals a pattern exactly, or falls under a pattern ending in "/".
+ * Compared case-insensitively after Unicode NFC normalisation and backslash-to-slash.
+ */
 export function pathMatches(file, patterns) {
-  const target = file.replace(/\\/g, "/");
+  const target = normalisePath(file);
   return patterns.some((raw) => {
-    const pattern = raw.replace(/\\/g, "/");
+    const pattern = normalisePath(raw);
     return pattern.endsWith("/") ? target.startsWith(pattern) : target === pattern;
   });
 }

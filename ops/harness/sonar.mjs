@@ -5,6 +5,13 @@ const unavailable = (detail) => ({ status: "unavailable", detail });
 const describeCondition = ({ metricKey, status, actualValue, errorThreshold }) =>
   `${metricKey} ${status} (${actualValue} vs ${errorThreshold})`;
 
+// A finite number, or a non-empty string that parses to one.
+const isNumericValue = (value) => {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string" || value.trim() === "") return false;
+  return Number.isFinite(Number(value));
+};
+
 // "Not computed" is a failure with its reason spelled out, never a pass.
 export function evaluateProjectStatus(projectStatus) {
   if (!projectStatus || typeof projectStatus !== "object") {
@@ -25,6 +32,12 @@ export function evaluateProjectStatus(projectStatus) {
   const noValue = conditions.filter((c) => c.status === "NO_VALUE").map((c) => c.metricKey);
   if (noValue.length > 0) {
     reasons.push(`Not computed: no value for ${noValue.join(", ")} (for example no coverage report was provided)`);
+  }
+  const noNumber = conditions
+    .filter((c) => c?.status !== "NO_VALUE" && !isNumericValue(c?.actualValue))
+    .map((c) => c?.metricKey);
+  if (noNumber.length > 0) {
+    reasons.push(`Not computed: no numeric value for ${noNumber.join(", ")}`);
   }
   if (conditions.length > 0 && !conditions.some((c) => String(c.metricKey).startsWith("new_"))) {
     reasons.push("the gate has no condition on new code, so it is not enforcing anything about this change");
