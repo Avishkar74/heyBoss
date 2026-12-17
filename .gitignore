@@ -1,3 +1,7 @@
 node_modules/
 .env
-
+ops/node_modules/
+runs/*
+!runs/.gitkeep
+!runs/attestations.jsonl
+.nightshift/
