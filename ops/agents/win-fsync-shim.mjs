@@ -1,22 +1,32 @@
-// Omega's local sandbox fsyncs directories to persist workspace ownership. Windows refuses that
-// with EPERM. We swallow ONLY that error, ONLY on win32, so Omega's durability guarantee for
-// directory entries is weaker on this machine. Listed under limitations in the top-level notes.
-// Importing this module installs the patch; import it before any Omega module.
+// Windows fsync shim for Omega's local sandbox.
+//
+// Omega's sandbox calls fsync on directory handles to persist workspace ownership entries.
+// Windows refuses that with EPERM. This module swallows EPERM from FileHandle.sync, and only
+// on win32. Side effect: durability of directory entries for Omega's sandbox workspaces on
+// Windows is weakened. This is listed under limitations in the top-level notes.
+//
+// Importing this module installs the patch. Import it before any Omega module.
+
 import fs from "node:fs";
 
-export const shimInstalled = (() => {
-  if (process.platform !== "win32") return false;
-  const fd = fs.openSync(process.execPath, "r");
-  fs.closeSync(fd);
-  return fs.promises.open(process.execPath, "r").then(async (fh) => {
-    const proto = Object.getPrototypeOf(fh);
-    const origSync = proto.sync;
-    proto.sync = async function (...a) {
-      try { return await origSync.apply(this, a); }
-      catch (e) { if (e && e.code === "EPERM") return undefined; throw e; }
+export let shimInstalled = false;
+
+if (process.platform === "win32") {
+  // Any file works; we only need a FileHandle instance to reach its prototype.
+  const handle = await fs.promises.open(process.execPath, "r");
+  try {
+    const proto = Object.getPrototypeOf(handle);
+    const originalSync = proto.sync;
+    proto.sync = async function (...args) {
+      try {
+        return await originalSync.apply(this, args);
+      } catch (err) {
+        if (err && err.code === "EPERM") return undefined;
+        throw err;
+      }
     };
-    await fh.close();
-    return true;
-  });
-})();
-await shimInstalled;
+    shimInstalled = true;
+  } finally {
+    await handle.close();
+  }
+}
