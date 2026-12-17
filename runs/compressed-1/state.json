@@ -3,7 +3,7 @@
   "chore": "schedule",
   "status": "running",
   "createdAt": "2026-12-17T21:54:02.180Z",
-  "resumes": 0,
+  "resumes": 1,
   "steps": {
     "cycle-1": {
       "status": "done",
@@ -48,9 +48,36 @@
       }
     },
     "publish-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:56:33.178Z",
+      "finishedAt": "2026-12-17T21:56:35.828Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "ed125090547cb9edc002d8cee2f16af918ace70a",
+        "committed": true
+      }
+    },
+    "cycle-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.028Z",
+      "finishedAt": "2026-12-17T21:59:12.988Z",
+      "result": {
+        "cycle": 3,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-3": {
       "status": "running",
       "attempts": 1,
-      "startedAt": "2026-12-17T21:56:33.178Z"
+      "startedAt": "2026-12-17T21:59:12.990Z"
     }
   }
 }
