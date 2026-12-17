@@ -1,0 +1,8 @@
+{
+  "install": { "cmd": "npm", "args": ["ci", "--ignore-scripts"] },
+  "test": { "cmd": "npm", "args": ["test"] },
+  "protectedPaths": ["test/", "ops/", ".git/", ".github/", "runs/", ".nightshift/", "nightshift.config.json", "sonar-project.properties"],
+  "stepTimeoutMs": 300000,
+  "tirion": { "provider": "ollama", "model": "qwen2.5:7b", "attempts": 2, "timeoutMs": 900000 },
+  "reviewer": { "maxFiles": 6, "maxDiffLines": 200 }
+}
