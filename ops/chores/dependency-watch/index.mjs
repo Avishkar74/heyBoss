@@ -70,7 +70,13 @@ export function createDependencyChore({ minAgeDays = 7, fetchTimes } = {}) {
 
     prompt(c) {
       const { name, to } = c.data;
-      return `Update the dependency "${name}" to exactly ${to}. Run: npm install ${name}@${to} --save-exact --ignore-scripts. Change nothing else: no source, test or config edits.`;
+      return `Edit package.json only: set the "${name}" dependency to exactly "${to}" (no range prefix). Run no commands. Change nothing else.`;
+    },
+
+    /** Tirion's shell has no network when unattended, so the lockfile is regenerated here, without running any package script. */
+    async finalize({ wt, env, run }) {
+      const r = await run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: wt.path, env, timeoutMs: 180_000 });
+      return r.code === 0 ? { ok: true } : { ok: false, detail: (r.stderr || r.stdout).trim().split("\n").slice(-3).join(" ") };
     },
 
     allowedPaths: () => ["package.json", "package-lock.json"],

@@ -103,7 +103,7 @@ export async function startOmega({ rootDir, limits = {} }) {
         const outcome = record.decision;
         const reason = record.reason ?? "";
         if (record.candidate && (outcome === "accept" || outcome === "reject")) {
-          const retryable = /^build-failed|^error:/.test(reason);
+          const retryable = /^build-failed|^error:|^the builder changed nothing/.test(reason);
           memory("triage").remember("lesson", `${outcome}: ${record.candidate.id} (${reason})`, {
             type: "outcome", chore: record.chore, key: record.candidate.key, family: record.candidate.family, decision: outcome, reason, retryable, runId: record.runId
           }, ["outcome"]);
@@ -120,6 +120,9 @@ export async function startOmega({ rootDir, limits = {} }) {
           "",
           "## Gate",
           ...(record.gate ? record.gate.stages.map((s) => `- ${s.status.padEnd(11)} ${s.name}: ${s.detail.split("\n")[0]}`) : ["- not reached"]),
+          "",
+          "## Builder",
+          ...(record.builder ? record.builder.attempts.map((a) => `- attempt ${a.attempt}: exit ${a.code}${a.timedOut ? " (timed out)" : ""}${a.tail ? `\n\n  ${String(a.tail).replace(/\r?\n/g, "\n  ")}\n` : ""}`) : ["- not reached"]),
           "",
           "## Skipped by triage",
           ...(record.skipped?.length ? record.skipped.map((s) => `- ${s.id}: ${s.reason}`) : ["- none"]),

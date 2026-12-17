@@ -135,3 +135,24 @@ test("an invalid chore is refused", async () => {
   const repo = await makeRepo();
   await assert.rejects(go(repo, { chore: { name: "Bad Name" }, attestFile: tmpFile() }), /invalid chore/);
 });
+
+test("a chore's finalize step runs after the builder and before the gate", async () => {
+  const repo = await makeRepo();
+  const order = [];
+  const chore = fakeChore({
+    finalize: async ({ wt }) => { order.push("finalize"); fs.writeFileSync(`${wt.path}/out.txt`, "done\n"); return { ok: true }; }
+  });
+  const builder = { name: "b", async build() { order.push("build"); return { ok: true, attempts: [{ attempt: 1, code: 0 }] }; } };
+  const r = await go(repo, { chore, attestFile: tmpFile(), deps: loopDeps({ builder }) });
+  assert.deepEqual(order, ["build", "finalize"]);
+  assert.equal(r.decision, "accept", r.reason);
+});
+
+test("a failing finalize is a rejection with its reason", async () => {
+  const repo = await makeRepo();
+  const chore = fakeChore({ finalize: async () => ({ ok: false, detail: "ETARGET" }) });
+  const r = await go(repo, { chore, attestFile: tmpFile() });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /finalize failed: ETARGET/);
+  assert.equal((await branches(repo)), "");
+});

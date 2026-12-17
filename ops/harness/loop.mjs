@@ -60,6 +60,13 @@ export async function runChore({ chore, repo, config, deps, runId, attestFile, n
     record.builder = { name: builder.name, attempts: built.attempts };
     if (!built.ok) return await finish("reject", "build-failed", null);
 
+    // optional mechanical step the chore may define (regenerating derived files). It is not a source
+    // of the change: whatever it produces is judged by the same gate.
+    if (typeof chore.finalize === "function") {
+      const fin = await chore.finalize({ wt, env, run, candidate });
+      if (fin && fin.ok === false) return await finish("reject", `error: finalize failed: ${fin.detail ?? "no detail"}`, null);
+    }
+
     // freeze the change as a commit before judging it, so the attestation can name it
     const preview = await changedFiles(wt, env);
     if (preview.length === 0) return await finish("reject", "the builder changed nothing", null);

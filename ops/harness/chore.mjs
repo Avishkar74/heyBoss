@@ -7,6 +7,7 @@
  *   prompt(candidate)             -> string                 the instruction handed to the builder
  *   allowedPaths(candidate)       -> string[]               files (or "dir/" prefixes) the change may touch
  *   check(ctx)                    -> Check[]                the chore's own verdict on the finished change
+ *   finalize(ctx)  (optional)     -> {ok, detail?}          mechanical step after the builder, e.g. regenerating derived files
  *
  * Candidate: { id, key, family, title, detail?, priority?, data? }
  *   key     stable identity of one proposal; a rejected key is not proposed again

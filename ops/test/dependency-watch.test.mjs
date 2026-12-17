@@ -41,11 +41,23 @@ test("detect proposes only exact pins that have an eligible newer release", asyn
   assert.equal(found[0].data.type, "minor");
 });
 
-test("the prompt is short and pins the install flags", () => {
-  const c = createDependencyChore();
-  const p = c.prompt({ data: { name: "semver", to: "7.8.6" } });
-  assert.match(p, /--save-exact --ignore-scripts/);
+test("the prompt is short, edits the manifest only and runs no commands", () => {
+  const p = createDependencyChore().prompt({ data: { name: "semver", to: "7.8.6" } });
+  assert.match(p, /Edit package\.json only/);
+  assert.match(p, /Run no commands/);
   assert.ok(p.length < 250);
+});
+
+test("finalize regenerates the lockfile with scripts off, and reports a failure", async () => {
+  const chore = createDependencyChore();
+  let seen;
+  const good = await chore.finalize({ wt: { path: "/w" }, env: {}, run: async (c, a) => { seen = [c, ...a]; return { code: 0, stdout: "", stderr: "" }; } });
+  assert.equal(good.ok, true);
+  assert.deepEqual(seen.slice(0, 3), ["npm", "install", "--package-lock-only"]);
+  assert.ok(seen.includes("--ignore-scripts"));
+  const bad = await chore.finalize({ wt: { path: "/w" }, env: {}, run: async () => ({ code: 1, stdout: "", stderr: "ETARGET no matching version" }) });
+  assert.equal(bad.ok, false);
+  assert.match(bad.detail, /ETARGET/);
 });
 
 async function checkWith({ pkgAfter = pkg("7.8.6"), lockAfter = lock("7.8.6"), times = TIMES } = {}) {
