@@ -48,9 +48,36 @@
       }
     },
     "publish-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:09:18.156Z",
+      "finishedAt": "2026-12-17T22:09:20.639Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "5264c1ff7c36f4be61b43537fafbb28b5b65e251",
+        "committed": true
+      }
+    },
+    "cycle-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.095Z",
+      "finishedAt": "2026-12-17T22:10:28.156Z",
+      "result": {
+        "cycle": 3,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-3": {
       "status": "running",
       "attempts": 1,
-      "startedAt": "2026-12-17T22:09:18.156Z"
+      "startedAt": "2026-12-17T22:10:28.157Z"
     }
   }
 }
