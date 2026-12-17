@@ -57,7 +57,7 @@ export function fakeBuilder(write = { "out.txt": "done\n" }, ok = true) {
   };
 }
 
-export const sonarPassed = { analyze: async () => ({ status: "passed", detail: "fake gate passed" }) };
+export const sonarPassed = { analyze: async () => ({ status: "passed", detail: "fake gate passed", conditions: [{ metricKey: "new_coverage", status: "OK", actualValue: "92.5" }] }) };
 export const sonarMissing = { analyze: async () => ({ status: "unavailable", detail: "no analyser" }) };
 
 /** Agents that record how they were called; they stand in for the Omega agents in loop tests. */
