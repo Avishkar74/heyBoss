@@ -1,0 +1,6 @@
+{"ts":"2026-12-17T22:08:08.082Z","event":"run_start","chore":"schedule","runId":"compressed-2"}
+{"ts":"2026-12-17T22:08:08.084Z","event":"session_start","hours":0.04,"everyMs":70000,"cycles":3,"deadline":"2026-12-17T22:10:32.080Z","runId":"compressed-2"}
+{"ts":"2026-12-17T22:08:08.086Z","event":"step_start","step":"cycle-1","attempts":1,"runId":"compressed-2"}
+{"ts":"2026-12-17T22:08:08.086Z","event":"cycle_start","cycle":1,"due":"2026-12-17T22:08:08.080Z","runId":"compressed-2"}
+{"ts":"2026-12-17T22:08:35.883Z","event":"step_done","step":"cycle-1","attempts":1,"runId":"compressed-2"}
+{"ts":"2026-12-17T22:08:35.884Z","event":"step_start","step":"publish-1","attempts":1,"runId":"compressed-2"}

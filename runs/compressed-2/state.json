@@ -1,0 +1,29 @@
+{
+  "runId": "compressed-2",
+  "chore": "schedule",
+  "status": "running",
+  "createdAt": "2026-12-17T22:08:08.080Z",
+  "resumes": 0,
+  "steps": {
+    "cycle-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.085Z",
+      "finishedAt": "2026-12-17T22:08:35.882Z",
+      "result": {
+        "cycle": 1,
+        "ok": true,
+        "summary": {
+          "decision": "reject",
+          "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+          "resumed": false
+        }
+      }
+    },
+    "publish-1": {
+      "status": "running",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:35.884Z"
+    }
+  }
+}

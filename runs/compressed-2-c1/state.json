@@ -1,0 +1,253 @@
+{
+  "runId": "compressed-2-c1",
+  "chore": "docs-drift",
+  "status": "done",
+  "createdAt": "2026-12-17T22:08:08.103Z",
+  "resumes": 0,
+  "steps": {
+    "detect": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.105Z",
+      "finishedAt": "2026-12-17T22:08:08.109Z",
+      "result": [
+        {
+          "id": "docs/api.md#2efa11a4ca57",
+          "key": "docs/api.md#2efa11a4ca57",
+          "family": "docs/api.md",
+          "title": "Fix 3 drifted references in docs/api.md",
+          "priority": 3,
+          "data": {
+            "file": "docs/api.md",
+            "items": [
+              {
+                "type": "function",
+                "ref": "compareVersions",
+                "detail": "`compareVersions()` is documented but no source file exports it"
+              },
+              {
+                "type": "path",
+                "ref": "src/semver-utils.js",
+                "detail": "`src/semver-utils.js` does not exist"
+              },
+              {
+                "type": "script",
+                "ref": "lint",
+                "detail": "`npm run lint` is not a script in package.json"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "triage": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.111Z",
+      "finishedAt": "2026-12-17T22:08:08.256Z",
+      "result": {
+        "pick": {
+          "id": "docs/api.md#2efa11a4ca57",
+          "key": "docs/api.md#2efa11a4ca57",
+          "family": "docs/api.md",
+          "title": "Fix 3 drifted references in docs/api.md",
+          "priority": 3,
+          "data": {
+            "file": "docs/api.md",
+            "items": [
+              {
+                "type": "function",
+                "ref": "compareVersions",
+                "detail": "`compareVersions()` is documented but no source file exports it"
+              },
+              {
+                "type": "path",
+                "ref": "src/semver-utils.js",
+                "detail": "`src/semver-utils.js` does not exist"
+              },
+              {
+                "type": "script",
+                "ref": "lint",
+                "detail": "`npm run lint` is not a script in package.json"
+              }
+            ]
+          }
+        },
+        "skipped": []
+      }
+    },
+    "worktree": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.258Z",
+      "finishedAt": "2026-12-17T22:08:08.407Z",
+      "result": {
+        "path": "D:\\hackathon\\heyBoss\\.nightshift\\wt\\compressed-2-c1",
+        "branch": "nightshift/compressed-2-c1",
+        "baseCommit": "c0c9358ea574ed06d727a9d3a61948c8b6a8110c"
+      }
+    },
+    "setup": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.409Z",
+      "finishedAt": "2026-12-17T22:08:09.221Z",
+      "result": {
+        "ok": true
+      }
+    },
+    "build": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:09.223Z",
+      "finishedAt": "2026-12-17T22:08:32.262Z",
+      "result": {
+        "name": "tirion",
+        "ok": true,
+        "attempts": [
+          {
+            "attempt": 1,
+            "code": 0,
+            "timedOut": false,
+            "tail": "tool: read_slice\ntool: glob, src/**/*.js\ntool: read_slice, src/version-info.js\ntool: apply_patch, docs/api.md\ntool: read_slice, docs/api.md\ntirion: completed in 19s, 5 tool calls, 3 files, claude-haiku-5-5, 105,010 input and 1,394 output tokens, $0.10, session sess_07628d83349664dc"
+          }
+        ]
+      }
+    },
+    "commit": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:32.264Z",
+      "finishedAt": "2026-12-17T22:08:32.449Z",
+      "result": {
+        "commit": "49802219dbe96291dcf115a2f70385f838f52bc9"
+      }
+    },
+    "gate": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:32.450Z",
+      "finishedAt": "2026-12-17T22:08:35.585Z",
+      "result": {
+        "pass": false,
+        "digest": "3c9c6d4ac9b9565fb9330b6291db38bee8e38560cb529cbcdd705d9485571ea1",
+        "stages": [
+          {
+            "name": "scope",
+            "status": "passed",
+            "ok": true,
+            "detail": "M docs/api.md"
+          },
+          {
+            "name": "setup",
+            "status": "passed",
+            "ok": true,
+            "detail": "installed"
+          },
+          {
+            "name": "tests",
+            "status": "passed",
+            "ok": true,
+            "detail": "\n✔ bumpKind reports the kind of change (0.7545ms)\n✔ bumpKind rejects junk (0.1949ms)\n✔ isCompatible follows ranges (1.725ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 96.4099"
+          },
+          {
+            "name": "static-analysis",
+            "status": "unavailable",
+            "ok": false,
+            "detail": "no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+          },
+          {
+            "name": "chore-checks",
+            "status": "skipped",
+            "ok": false,
+            "detail": "an earlier stage failed"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/api.md"
+          }
+        ]
+      }
+    },
+    "attest": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:35.587Z",
+      "finishedAt": "2026-12-17T22:08:35.589Z",
+      "result": {
+        "seq": 6,
+        "ts": "2026-12-17T22:08:35.589Z",
+        "prev": "580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee",
+        "runId": "compressed-2-c1",
+        "chore": "docs-drift",
+        "candidate": {
+          "id": "docs/api.md#2efa11a4ca57",
+          "key": "docs/api.md#2efa11a4ca57",
+          "family": "docs/api.md",
+          "title": "Fix 3 drifted references in docs/api.md"
+        },
+        "baseCommit": "c0c9358ea574ed06d727a9d3a61948c8b6a8110c",
+        "commit": "49802219dbe96291dcf115a2f70385f838f52bc9",
+        "branch": null,
+        "gate": {
+          "pass": false,
+          "digest": "3c9c6d4ac9b9565fb9330b6291db38bee8e38560cb529cbcdd705d9485571ea1",
+          "stages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable",
+              "detail": "no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        },
+        "decision": "reject",
+        "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+        "review": null,
+        "builder": {
+          "name": "tirion",
+          "attempts": 1
+        },
+        "hash": "019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337"
+      }
+    },
+    "dispose": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:35.590Z",
+      "finishedAt": "2026-12-17T22:08:35.714Z",
+      "result": {
+        "disposed": true
+      }
+    },
+    "report": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:35.716Z",
+      "finishedAt": "2026-12-17T22:08:35.877Z",
+      "result": "D:\\hackathon\\heyBoss\\runs\\compressed-2-c1\\report.md"
+    }
+  },
+  "finishedAt": "2026-12-17T22:08:35.878Z",
+  "summary": {
+    "decision": "reject",
+    "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+  }
+}
