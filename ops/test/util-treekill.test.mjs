@@ -29,7 +29,8 @@ test("a timeout kills the grandchildren too, so their heartbeat stops", async ()
       "const [file, pidFile] = process.argv.slice(2);",
       "fs.writeFileSync(pidFile, String(process.pid));",
       "let n = 0;",
-      "setInterval(() => fs.writeFileSync(file, String(++n)), 100);",
+      // A concurrent read can make a Windows write fail; swallow it so only a kill can stop the heartbeat.
+      "setInterval(() => { n += 1; try { fs.writeFileSync(file, String(n)); } catch {} }, 100);",
     ].join("\n"),
   );
   fs.writeFileSync(
@@ -56,6 +57,7 @@ test("a timeout kills the grandchildren too, so their heartbeat stops", async ()
     const before = readBeat(heartbeat);
     await sleep(500);
     assert.equal(readBeat(heartbeat), before, "heartbeat still advancing 1 s after the timeout kill");
+    assert.throws(() => process.kill(Number(fs.readFileSync(pidFile, "utf8")), 0), "grandchild still alive");
   } finally {
     try {
       process.kill(Number(fs.readFileSync(pidFile, "utf8")), "SIGKILL");
