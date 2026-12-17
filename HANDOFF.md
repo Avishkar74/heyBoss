@@ -44,6 +44,8 @@ No global model pin. State a strong model explicitly (Opus 5.5) for modules carr
 | ops/harness/util.mjs env.mjs worktree.mjs chore.mjs builder.mjs | claude-haiku-5-5 (pinned) | plumbing; reviewed; oracle tests pass |
 | ops/harness/attest.mjs gate.mjs loop.mjs | claude-haiku-5-5 (pinned) | TRUST modules produced BEFORE the policy. Read correctly on review; attest/loop oracle tests pass (reject path, fail-closed, broken chain). Recommendation: do not redo; run an Opus READ-ONLY review of these three against their prompts and report findings |
 | ops/harness/sonar.mjs | claude-haiku-5-5 (pinned) | trust-relevant ("Not computed" = failure). Reads right and is tested, but its design must change (see below): regenerate on Opus then |
+| ops/agents/win-fsync-shim.mjs | claude-haiku-5-5 (Tirion's own choice, plumbing) | reviewed; exercised by the agents tests |
+| ops/agents/omega-agents.mjs | claude-opus-5-5 (stated explicitly via --build-base-model; completion line `claude-opus-5-5 · 161,633 input and 5,931 output tokens · $0.384 · session sess_27e7d9fb67e15575`) | reviewed; agents/core-agnostic/loop oracle tests 34 pass. Deviation Tirion reported and I accept: credential check scans every added line (stricter than the spec). Tirion found its own OS sandbox blocks Omega's hard link (EPERM), so runs inside Tirion's sandbox would fail; tests pass outside it |
 | everything else under ops/ | not produced yet | follow the policy |
 
 ## Sonar findings (anonymous API; project key Avishkar74_heyBoss; org key `avishkar74`; all HTTP 200, no token)
@@ -89,7 +91,7 @@ Security: stripped env (allow-list; drops credential-looking names; two distinct
 - Provider proofs (above); anonymous Sonar probes (above); model policy and per-file model table (above).
 
 ## NOT done (do not tick any of these until it has actually happened)
-- Tirion-produced: prompts 10 (win-fsync-shim), 11 (omega-agents), 12 (dependency chore), 13 (docs-drift chore), 14 (chores/index.mjs + cli.mjs; sonar-setup is no longer needed, drop it from 14).
+- Tirion-produced: (10 shim and 11 agents DONE, commits 423ee1f and next) 12 (dependency chore), 13 (docs-drift chore), 14 (chores/index.mjs + cli.mjs; sonar-setup is no longer needed, drop it from 14).
 - Tirion-written tests replacing `ops/test/*` and `helpers.mjs` (separate call per file, from the spec, not from the module); then delete the oracle tests and `.spec`.
 - Revised sonar.mjs (read-only, Opus) and revised prompts 07 and 14.
 - Opus read-only review of attest, gate, loop.
