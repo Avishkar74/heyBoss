@@ -51,4 +51,6 @@ Prompts 06..14 not yet run through Tirion: gate, sonar, builder, loop, shim, ome
 3. Regenerate app `src/`/`test/` via Tirion, then do the real runs (accept path needs Sonar env) and update README and this file.
 
 ## Status log (update on every commit)
-- util.mjs: Tirion-produced, reviewed, kept.
+- Provider proven from a fresh terminal tab (only the two env vars set): `claude-haiku-5-5 · 17,468 input and 5 output tokens · $0.001`. Never ollama/qwen.
+- util, env, attest, worktree, chore (ops/harness): Tirion-produced via prompts 01-05, reviewed by hand, 18 oracle tests pass (attest/env/worktree/chore), one commit per file.
+- Next: prompts 06 (gate), 07 (sonar), 08 (builder), 09 (loop) then 10-14. Oracle tests for those: loop, builder, sonar, dependency-watch, docs-drift, agents, core-is-chore-agnostic.
