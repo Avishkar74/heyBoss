@@ -1,0 +1,81 @@
+{
+  "runId": "compressed-1-c3",
+  "chore": "dependency-watch",
+  "status": "done",
+  "createdAt": "2026-12-17T21:59:12.046Z",
+  "resumes": 0,
+  "steps": {
+    "detect": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.049Z",
+      "finishedAt": "2026-12-17T21:59:12.762Z",
+      "result": [
+        {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)",
+          "priority": 2,
+          "data": {
+            "name": "semver",
+            "from": "7.5.4",
+            "to": "7.8.6",
+            "type": "minor"
+          }
+        }
+      ]
+    },
+    "triage": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.765Z",
+      "finishedAt": "2026-12-17T21:59:12.940Z",
+      "result": {
+        "pick": null,
+        "skipped": [
+          {
+            "id": "semver@7.5.4->7.8.6",
+            "reason": "this exact proposal was rejected on an earlier run"
+          }
+        ]
+      }
+    },
+    "attest": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.943Z",
+      "finishedAt": "2026-12-17T21:59:12.947Z",
+      "result": {
+        "seq": 5,
+        "ts": "2026-12-17T21:59:12.946Z",
+        "prev": "851cae6f297a8e68b412d8cbde6454c15c6653e6b72a6406a5a227e31d074548",
+        "runId": "compressed-1-c3",
+        "chore": "dependency-watch",
+        "decision": "all-skipped",
+        "reason": "triage skipped every candidate",
+        "skipped": [
+          {
+            "id": "semver@7.5.4->7.8.6",
+            "reason": "this exact proposal was rejected on an earlier run"
+          }
+        ],
+        "gate": null,
+        "commit": null,
+        "hash": "580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee"
+      }
+    },
+    "report": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.949Z",
+      "finishedAt": "2026-12-17T21:59:12.980Z",
+      "result": "D:\\hackathon\\heyBoss\\runs\\compressed-1-c3\\report.md"
+    }
+  },
+  "finishedAt": "2026-12-17T21:59:12.983Z",
+  "summary": {
+    "decision": "all-skipped",
+    "reason": "triage skipped every candidate"
+  }
+}
