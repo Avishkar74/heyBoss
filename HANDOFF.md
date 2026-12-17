@@ -22,14 +22,29 @@ runs/attestations.jsonl   hash chain, 3 entries (committed). runs/omega = Omega 
 ```
 Files written by the assistant (to be regenerated, not shipped): everything under `.spec/` (and in history). Tirion-produced so far: see "Done".
 
-## The exact Tirion invocation
-Run from the USER'S terminal tab (the Claude desktop app's Bash tool sees a different Tirion config and falls back to Ollama qwen2.5:7b: do not use it for Tirion). In that PowerShell (cwd D:\hackathon\heyBoss):
+## The exact Tirion invocation (supersedes earlier haiku pin)
+Run from the USER'S terminal tab (the Claude desktop app's Bash tool sees a different Tirion config and falls back to Ollama qwen2.5:7b: never use it for Tirion). PowerShell, cwd D:\hackathon\heyBoss. Pin with FLAGS, not shell variables, so no state hides in a tab:
 ```
-$env:TIRION_BUILD_PROVIDER_PROFILE = 'claude-plan'; $env:TIRION_BUILD_BASE_MODEL = 'claude-haiku-5-5'
-tirion -C D:\hackathon\heyBoss --mode build --prompt @ops/prompts/NN-name.md
+# trust-story modules (gate, attestation, loop, chore logic that decides what a good change is): model stated explicitly
+tirion -C D:\hackathon\heyBoss --build-provider-profile claude-plan --build-base-model claude-opus-5-5 --mode build --prompt @ops/prompts/NN-name.md
+# plumbing and prompts: let Tirion choose
+tirion -C D:\hackathon\heyBoss --build-provider-profile claude-plan --mode build --prompt @ops/prompts/NN-name.md
 ```
-`claude-plan` is a Tirion provider profile in the user's own Tirion config (provider claude_code); there are no TIRION/OMEGA/ANTHROPIC env vars. Every Tirion completion line prints provider/model/tokens, e.g. `claude-haiku-5-5 · 90,442 input and 2,616 output tokens`: check it says claude-haiku-5-5, never qwen2.5 / ollama. Unattended Tirion has NO network (npm install is denied; a workspace file cannot loosen that), so prompts must not require network.
-The assistant drives that terminal with `mcp__terminal__run_in_terminal` (one literal line, no pipes/variables; `;` chaining allowed) and `read_terminal`.
+Model policy (user decision): NO global model pin. Strong model stated explicitly for trust modules; Tirion chooses for plumbing. After EVERY batch read the completion line (`<model> · N input and M output tokens · $cost`) and record it below; if something that matters came back on a weak model and reads weak, flag it, do not ship it.
+Proven (fresh tab c2, env var `TIRION_BUILD_BASE_MODEL=claude-opus-5-5` + `TIRION_BUILD_PROVIDER_PROFILE=claude-plan`): `claude-opus-5-5 · 17,438 input and 5 output tokens · $0.140 · session sess_1385f1db4e781928`. Proven (fresh tab, profile flag only, model unpinned): `claude-opus-5-5 · 17,438 input and 5 output tokens · $0.004 · session sess_0503a11f5379158e`, so Tirion's own choice for a trivial prompt was also Opus 5.5 (note the $0.140 vs $0.004 for identical tokens; likely caching, not investigated). Earlier haiku runs were pinned by me explicitly (env var + config), not a default. `claude-plan` = Tirion provider profile in the user's own config (provider claude_code). There are no TIRION/OMEGA/ANTHROPIC env vars in his terminal. ops/nightshift.config.json no longer pins a model (builder then lets Tirion choose; add `"model": "claude-opus-5-5"` there for chore runs whose change logic matters).
+Unattended Tirion has NO network (npm install denied; a workspace file cannot loosen that), so prompts must not require network. Driving the terminal: `mcp__terminal__run_in_terminal` (one literal line; no `$null`, pipes, variables), `read_terminal`. Each call takes 2-5 minutes; chain with `;`.
+
+## Which model produced which file
+| file | model | note |
+| --- | --- | --- |
+| ops/harness/util.mjs, env.mjs, worktree.mjs, chore.mjs, builder.mjs | claude-haiku-5-5 | plumbing; reviewed, oracle tests pass |
+| ops/harness/attest.mjs, gate.mjs, loop.mjs | claude-haiku-5-5 | TRUST modules, produced BEFORE the model policy. Read correctly on review and pass the oracle tests (attest 5, loop 15 incl. reject path / fail-closed / broken chain). Recommendation: do not redo; run an Opus READ-ONLY review of these three plus sonar.mjs against their prompts and report findings |
+| ops/harness/sonar.mjs | claude-haiku-5-5 | trust-relevant (Not computed = failure). Reads right, tested. Its design must change anyway (see Sonar findings), so regenerate it on Opus then |
+| everything else under ops/ | not yet produced | follow the policy above |
+
+## Sonar findings (anonymous API, project key Avishkar74_heyBoss, org key `avishkar74`)
+Tried, all HTTP 200 with no token: `GET /api/qualitygates/project_status?projectKey=Avishkar74_heyBoss` -> `{"status":"NONE","conditions":[],"periods":[]}` (also with `&branch=main`: same); `/api/components/show?component=Avishkar74_heyBoss` -> organization `avishkar74`, visibility public, analysisDate 2026-12-17T16:11:40Z, version "not provided"; `/api/project_branches/list?project=...` -> only `main`, commit 86c24b8 (initial scaffold), 0 bugs/vulns/smells; `/api/measures/component?...metricKeys=new_violations,coverage,new_coverage,bugs` -> only `bugs=0` (no coverage, no new-code measures); `/api/qualitygates/get_by_project?project=...&organization=avishkar74` -> gate "Sonar way" (built-in, default); `/api/qualitygates/list?organization=avishkar74` -> Sonar way has SIX conditions, all on new code (new_security_rating, new_reliability_rating, new_maintainability_rating, new_coverage LT 80, new_duplicated_lines_density GT 3, new_security_hotspots_reviewed LT 100), not editable (manageConditions false); `/api/project_pull_requests/list?project=...` -> `[]`.
+Meaning: (1) the org key resolves from the project, no need to ask the user; (2) READS need no token. (3) The gate is exactly the "Not computed" case: one analysis exists (main, scaffold commit), so there is no new-code comparison, status NONE, zero conditions evaluated, no coverage. The harness must treat that as FAILURE (it does). (4) We do NOT need `sonar-setup`/defineNewCodeGate: the built-in gate already has new-code conditions (a custom gate would need an admin token). (5) Writing an analysis still needs a token. SONAR_TOKEN is a GitHub repo secret, so the analysis has to be produced by CI (GitHub Actions) on a pushed branch or pull request, and the harness then reads `project_status?projectKey=...&pullRequest=<n>` (or `&branch=`) anonymously. That needs a decision from the user: pushing a branch/PR is a push (rules forbid main only). Prompt 07 (sonar.mjs) and 14 (cli) must be revised to a read-only mode; regenerate sonar.mjs on Opus.
 
 ## Chore contract (as designed; documented at the top of ops/harness/chore.mjs)
 A chore is `{ name (kebab-case), detect(ctx)->Candidate[], prompt(candidate)->string, allowedPaths(candidate)->string[], check(ctx)->[{name,ok,detail}], finalize?(ctx)->{ok,detail?} }`.
@@ -45,7 +60,7 @@ Loop rule: red gate => reject (reviewer not asked); green gate => Omega reviewer
 ## Not started
 Prompts 06..14 not yet run through Tirion: gate, sonar, builder, loop, shim, omega-agents, dependency chore, docs-drift chore, registry+cli+sonar-setup. Tirion-written tests (to replace ops/test/*, in a separate Tirion call from each module). App src/test regeneration through Tirion (once, before any chore run). Real accept-path run and docs-drift real run (need SONAR_TOKEN, SONAR_ORGANIZATION in the terminal, and `node ops/sonar-setup.mjs` once). README "what has actually been run" update.
 
-## Next three steps
+## Next steps (revised)
 1. In the user's terminal, run prompts one at a time (02..05 if not yet reviewed, then 06..14). After EACH: read the file, run the oracle tests that cover it (`npm --prefix ops test` against `.spec`-style tests in ops/test), reject and fix the PROMPT if wrong, commit that one file with a message that says what and why. Check the core-agnostic test.
 2. Once all modules pass the old tests, write prompts for the tests (one Tirion call per test file, separate from the module's call, from the spec only), run them, then delete my old ops/test files and `.spec`.
 3. Regenerate app `src/`/`test/` via Tirion, then do the real runs (accept path needs Sonar env) and update README and this file.
