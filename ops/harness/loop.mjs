@@ -166,15 +166,18 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
 
     // Freeze the change as a commit before judging it, so the attestation can name it.
     const { commit } = await judgingStep("commit", async () => {
+      const status = await run("git", ["status", "--porcelain"], { cwd: wt.path, env });
+      if (status.code !== 0) throw new Error(`git status failed: ${status.stderr.trim()}`);
+      // Covers edits left on top of a commit the builder made: the gate would judge them too.
+      if (status.stdout.trim()) {
+        return { commit: await commitAll(wt, `nightshift(${chore.name}): ${candidate.title}`, env) };
+      }
+
       const head = await run("git", ["rev-parse", "HEAD"], { cwd: wt.path, env });
       if (head.code !== 0) throw new Error(`git rev-parse HEAD failed: ${head.stderr.trim()}`);
       const headCommit = head.stdout.trim();
-      // An interrupted earlier try got as far as committing.
-      if (headCommit !== wt.baseCommit) return { commit: headCommit };
-
-      const changed = await changedFiles(wt, env);
-      if (changed.length === 0) return { commit: null };
-      return { commit: await commitAll(wt, `nightshift(${chore.name}): ${candidate.title}`, env) };
+      // Everything is already committed, as after an interrupted earlier try.
+      return { commit: headCommit !== wt.baseCommit ? headCommit : null };
     });
     record.commit = commit;
     if (!commit) return reject("the builder changed nothing");
