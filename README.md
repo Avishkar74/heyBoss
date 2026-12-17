@@ -86,6 +86,10 @@ The agents propose; the gate decides. The reviewer is a second opinion that can 
 ## What is not guaranteed (read this)
 
 - **Tirion cannot run `npm install` unattended** (its shell sandbox denies network, and a workspace file may only tighten that policy). So Tirion edits `package.json` and the harness regenerates the lockfile (`npm install --package-lock-only --ignore-scripts`) in the chore's `finalize` step. The lockfile is therefore harness-produced, then judged by the same gate (integrity present, registry-only, no new install scripts, release age re-checked).
+- **Isolation between the build step and the credential store is not achieved in this environment.** The build step
+  runs with the same Tirion configuration as the operator, which includes stored credentials. This is a documented
+  limitation, not a claim of isolation. The stripped environment below reduces what leaks through process variables;
+  it does not separate the build step from the credential store.
 - **The build step can still read files your user account can read.** The environment is stripped and npm is
   pointed at empty config, but Tirion runs as you, on Windows, with no network or filesystem confinement
   (`omega doctor` reports the same: no network confinement mechanism on Windows). A hostile install script or a
