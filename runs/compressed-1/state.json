@@ -1,0 +1,29 @@
+{
+  "runId": "compressed-1",
+  "chore": "schedule",
+  "status": "running",
+  "createdAt": "2026-12-17T21:54:02.180Z",
+  "resumes": 0,
+  "steps": {
+    "cycle-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:54:02.184Z",
+      "finishedAt": "2026-12-17T21:54:03.240Z",
+      "result": {
+        "cycle": 1,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-1": {
+      "status": "running",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:54:03.242Z"
+    }
+  }
+}
