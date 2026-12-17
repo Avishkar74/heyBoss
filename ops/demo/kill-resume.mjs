@@ -16,6 +16,7 @@ const FIXTURE = ["package.json", "package-lock.json", "src", "test", ".gitignore
 const KILL_STEP = "build";
 const MUST_SKIP = ["detect", "triage", "worktree"];
 const POLL_MS = 250;
+const BUILD_POLL_MS = 100;
 const REACH_STEP_MS = 15 * 60_000;
 const EXIT_WAIT_MS = 30_000;
 const LOG_TAIL_LINES = 20;
@@ -41,7 +42,7 @@ async function main() {
   createFixture(repo);
   say(`   repo: ${repo}`);
 
-  await runUntilKilled({ repo, runId, stateFile });
+  if (!(await runUntilKilled({ repo, runId, stateFile }))) return 1;
 
   say("4. the process is gone; reading what it left on disk");
   const killed = JSON.parse(fs.readFileSync(stateFile, "utf8"));
@@ -97,9 +98,11 @@ function git(cwd, ...args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  return result.stdout;
 }
 
-// Starts the run and returns once it has been killed inside KILL_STEP. Throws if it never got there.
+// Starts the run and returns true once it has been killed inside KILL_STEP with uncommitted edits.
+// Returns false, leaving the run alone, if the step finished first. Throws if it never got there.
 async function runUntilKilled({ repo, runId, stateFile }) {
   const outputFile = path.join(repo, "runs", `${runId}.stdout.log`);
   fs.mkdirSync(path.dirname(outputFile), { recursive: true });
@@ -125,23 +128,39 @@ async function runUntilKilled({ repo, runId, stateFile }) {
 
   say(`2. started: node ${args.join(" ")}`);
   say(`   pid: ${child.pid}; output: ${outputFile}`);
-  say(`3. waiting for the ${KILL_STEP} step to be running`);
+  say(`3. waiting for the ${KILL_STEP} step to be running with uncommitted edits in its worktree`);
 
+  const worktree = path.join(repo, ".nightshift", "wt", runId);
   const deadline = Date.now() + REACH_STEP_MS;
   let state = null;
+  let edits = "";
   for (;;) {
     state = tryReadJson(stateFile);
+    if (state?.steps?.[KILL_STEP]?.status === "done") {
+      say(`NOT VERIFIED: ${KILL_STEP} finished before a mid-edit kill was possible`);
+      return false;
+    }
     if (ended !== null) {
       const lines = fs.readFileSync(outputFile, "utf8").trimEnd().split(/\r?\n/).slice(-LOG_TAIL_LINES);
       throw new Error(`the run ended before it could be killed in ${KILL_STEP} (${ended}). Last output:\n${lines.join("\n")}`);
     }
-    if (state?.steps?.[KILL_STEP]?.status === "running") break;
+    const building = state?.steps?.[KILL_STEP]?.status === "running";
+    if (building) {
+      // Without optional locks, so polling never blocks a git command of the builder.
+      edits = git(worktree, "--no-optional-locks", "status", "--porcelain").trimEnd();
+      // The step may have finished while git ran, so it is read again before deciding to kill.
+      if (edits && tryReadJson(stateFile)?.steps?.[KILL_STEP]?.status === "running") break;
+    }
     if (Date.now() >= deadline) {
       killTree(child.pid);
-      throw new Error(`${KILL_STEP} was not running after ${REACH_STEP_MS / 60_000} minutes; the run was killed`);
+      throw new Error(`${KILL_STEP} was not running with uncommitted edits after ${REACH_STEP_MS / 60_000} minutes; the run was killed`);
     }
-    await delay(POLL_MS);
+    await delay(building ? BUILD_POLL_MS : POLL_MS);
   }
+
+  const elapsed = (Date.now() - Date.parse(state.steps[KILL_STEP].startedAt)) / 1000;
+  say(`   uncommitted edits seen ${elapsed.toFixed(2)}s after ${KILL_STEP} started; git status --porcelain:`);
+  for (const line of edits.split(/\r?\n/)) console.log(`     ${line}`);
 
   const done = Object.keys(state.steps).filter((name) => state.steps[name].status === "done");
   say(`   ${KILL_STEP} is running; already done: ${done.join(", ") || "none"}`);
@@ -153,6 +172,7 @@ async function runUntilKilled({ repo, runId, stateFile }) {
   timeout.abort();
   if (ended === null) throw new Error(`pid ${child.pid} is still alive ${EXIT_WAIT_MS / 1000}s after the kill`);
   say(`   pid ${child.pid} is gone: ${ended}`);
+  return true;
 }
 
 function delayUnlessAborted(ms, signal) {
