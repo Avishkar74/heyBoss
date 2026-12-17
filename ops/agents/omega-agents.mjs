@@ -1,140 +1,233 @@
+// Three agents (triage, reviewer, reporter) running as governed Omega processes on one durable harness.
+//
+// No language model is called anywhere in this file: every decision is a deterministic rule evaluated
+// over Omega's memory. The top-level notes say the same. What Omega adds is a budget and a log per
+// invocation, stored review evidence, and memory that lives in rootDir and so outlives processes and runs.
 import "./win-fsync-shim.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { defineHarness } from "@future-agi/omega-sdk";
 import { sha256 } from "../harness/util.mjs";
 
-const SOCIETY = "nightshift";
+const SOCIETY_ID = "nightshift";
+const MAX_WALL_MS = 120000;
+const MAX_BUILD_FAILURES = 3;
+const MAX_EVIDENCE_DIFF_CHARS = 20000;
 
-/**
- * The three agents are Omega agent processes on one durable harness (rootDir on disk).
- * What makes them more than functions:
- *  - each invocation is a governed process: budgeted, logged, recorded in Omega's process table
- *  - each role owns a stable memory scope in Omega's event log. It outlives the process and the run,
- *    so a lesson the reporter writes tonight is read by triage and the reviewer tomorrow
- *  - the reviewer stores its evidence as an Omega artifact; the attestation cites that artifact id
- * The decision rules below are deterministic. No model is called: none is configured (no API
- * credits), and a 7B local model is not trusted to veto a gate. The top-level notes say so.
- */
+const CHANGED_LINE = /^[+-][^+-]/;
+const CREDENTIAL = /(api[_-]?key|secret|token|password)["']?\s*[:=]\s*["'][^"']{8,}/i;
+// Failures of the builder itself, as opposed to a verdict on what it proposed.
+const RETRYABLE = /^build-failed|^error:|^the builder changed nothing/;
+
 export async function startOmega({ rootDir, limits = {} }) {
   const maxFiles = limits.maxFiles ?? 6;
   const maxDiffLines = limits.maxDiffLines ?? 200;
+
   fs.mkdirSync(rootDir, { recursive: true });
   const harness = await defineHarness({ name: "nightshift", rootDir, sandbox: "local" }).start();
+  const scopeByRole = new Map();
 
-  const scopes = {};
-  const memory = (role) => {
-    scopes[role] ??= harness.os.contracts.createMemoryScopeRef({ id: `agent:${role}`, scope: "society", societyId: SOCIETY });
-    const scope = scopes[role];
+  function scopeFor(role) {
+    if (!scopeByRole.has(role)) {
+      const ref = { id: `agent:${role}`, scope: "society", societyId: SOCIETY_ID };
+      scopeByRole.set(role, harness.os.contracts.createMemoryScopeRef(ref));
+    }
+    return scopeByRole.get(role);
+  }
+
+  function memory(role) {
+    const scope = scopeFor(role);
     const view = harness.defineMemoryView({ id: `${role}-view`, scope });
     return {
-      recall: () => view.entries().map((e) => ({ kind: e.kind, text: e.text, data: e.data ?? {}, at: e.recordedAt })),
-      remember: (kind, text, data, tags = []) =>
-        harness.os.memory.append({ kind, scope, producer: { id: role, source: "runtime" }, content: { text, data }, tags })
+      recall() {
+        return view.entries().map((e) => ({ kind: e.kind, text: e.text, data: e.data ?? {}, at: e.recordedAt }));
+      },
+      remember(kind, text, data, tags = []) {
+        return harness.os.memory.append({
+          kind,
+          scope,
+          producer: { id: role, source: "runtime" },
+          content: { text, data },
+          tags,
+        });
+      },
     };
-  };
+  }
 
-  /** Run `fn` as a governed Omega agent process. */
   async function asProcess(role, duty, fn) {
-    const proc = harness.defineAgentProcess({
+    const agent = harness.defineAgentProcess({
       name: role,
       duty,
       scopes: [`memory:agent:${role}`],
-      societyId: SOCIETY,
-      budget: { maxWallMs: 120_000 },
+      societyId: SOCIETY_ID,
+      budget: { maxWallMs: MAX_WALL_MS },
       main: async (ctx) => {
         ctx.log(`${role} started`);
         return fn(ctx, memory(role));
-      }
+      },
     });
-    const result = await proc.start();
+    const result = await agent.start();
     if (result.error) throw result.error;
     return result.value;
   }
 
-  const outcomes = () => memory("triage").recall().filter((m) => m.data?.type === "outcome");
+  // Chooses the next candidate from the outcomes the reporter stored on earlier runs.
+  function triage({ chore, candidates }) {
+    return asProcess("triage", "pick the next candidate and skip proposals that already failed", async (ctx, mem) => {
+      const rejected = mem
+        .recall()
+        .map((entry) => entry.data)
+        .filter((d) => d.type === "outcome" && d.chore === chore && d.decision === "reject");
+      const { kept, skipped } = partition(candidates, rejected);
+      const order = rank(kept, rejected);
+      const pick = order[0] ?? null;
+      const picked = pick?.id ?? null;
 
-  return {
-    harness,
-    memory,
+      const summary = `triage saw ${candidates.length} candidate(s), skipped ${skipped.length}, picked ${picked ?? "none"}`;
+      ctx.log(summary);
+      mem.remember("observe", summary, { type: "triage", chore, picked, skipped: skipped.length });
+      return { pick, order, skipped };
+    });
+  }
 
-    /** Pick what to work on. Reads past outcomes written by the reporter. */
-    triage: ({ chore, candidates }) =>
-      asProcess("triage", "choose the next candidate, skipping proposals that already failed", async (ctx, mem) => {
-        const past = outcomes().filter((o) => o.data.chore === chore);
-        const rejectedFor = (key, retryable) => past.filter((o) => o.data.key === key && o.data.decision === "reject" && Boolean(o.data.retryable) === retryable).length;
-        const familyRejects = (family) => past.filter((o) => o.data.family === family && o.data.decision === "reject").length;
-        const skipped = [];
-        const kept = [];
-        for (const c of candidates) {
-          if (rejectedFor(c.key, false) >= 1) skipped.push({ id: c.id, reason: "this exact proposal was rejected on an earlier run" });
-          else if (rejectedFor(c.key, true) >= 3) skipped.push({ id: c.id, reason: "the builder failed on this proposal three times" });
-          else kept.push(c);
-        }
-        kept.sort((a, b) => familyRejects(a.family) - familyRejects(b.family) || (b.priority ?? 0) - (a.priority ?? 0) || a.id.localeCompare(b.id));
-        const pick = kept[0] ?? null;
-        ctx.log("triage", { candidates: candidates.length, skipped: skipped.length, pick: pick?.id ?? null });
-        mem.remember("observe", `triage saw ${candidates.length} candidates, picked ${pick?.id ?? "none"}`, { type: "triage", chore, picked: pick?.id ?? null, skipped: skipped.length });
-        return { pick, order: kept, skipped };
-      }),
+  // Second opinion on a change whose gate is already green; it can only add a rejection.
+  function reviewer({ chore, candidate, files, diff, gate }) {
+    return asProcess("reviewer", "reject changes that are too large, leak a credential or repeat a rejected diff", async (ctx, mem) => {
+      const lines = diff.split(/\r?\n/);
+      const changed = lines.filter((line) => CHANGED_LINE.test(line));
+      const fingerprint = sha256(changed.join("\n")).slice(0, 16);
 
-    /** Second opinion on a change that already passed the gate. It can only add a rejection. */
-    reviewer: ({ chore, candidate, files, diff, gate }) =>
-      asProcess("reviewer", "reject a green-gate change that is too large, repeats a rejected diff, or leaks a secret", async (ctx, mem) => {
-        const changed = diff.split(/\r?\n/).filter((l) => /^[+-][^+-]/.test(l));
-        const fingerprint = sha256(changed.join("\n")).slice(0, 16);
-        const seen = mem.recall().some((m) => m.data?.type === "rejected-diff" && m.data.fingerprint === fingerprint);
-        const added = changed.filter((l) => l.startsWith("+"));
-        const secretLike = added.find((l) => /(api[_-]?key|secret|token|password)["']?\s*[:=]\s*["'][^"']{8,}/i.test(l));
-        let approve = true;
-        let reason = `${files.length} file(s), ${changed.length} changed line(s), gate ${gate.digest.slice(0, 12)}`;
-        if (files.length > maxFiles) { approve = false; reason = `touches ${files.length} files (limit ${maxFiles})`; }
-        else if (changed.length > maxDiffLines) { approve = false; reason = `${changed.length} changed lines (limit ${maxDiffLines})`; }
-        else if (secretLike) { approve = false; reason = "an added line looks like a credential"; }
-        else if (seen) { approve = false; reason = "an identical diff was rejected before"; }
-        const evidence = await ctx.artifacts.put(JSON.stringify({ chore, candidate: candidate.id, fingerprint, files, gateDigest: gate.digest, diff: diff.slice(0, 20_000) }), { kind: "json", label: `review:${candidate.id}` });
-        if (!approve) mem.remember("lesson", `rejected diff ${fingerprint}: ${reason}`, { type: "rejected-diff", fingerprint, reason });
-        return { approve, reason, fingerprint, evidence: evidence?.id ?? evidence?.artifactId ?? evidence?.sha256 ?? String(evidence?.uri ?? "") };
-      }),
+      const objection = () => {
+        if (files.length > maxFiles) return `touches ${files.length} files (limit ${maxFiles})`;
+        if (changed.length > maxDiffLines) return `${changed.length} changed lines (limit ${maxDiffLines})`;
+        // Scans every added line, including ones CHANGED_LINE misses because their text starts with + or -.
+        if (lines.some((line) => line.startsWith("+") && CREDENTIAL.test(line))) return "an added line looks like a credential";
+        const seen = mem.recall().some(({ data }) => data.type === "rejected-diff" && data.fingerprint === fingerprint);
+        return seen ? "an identical diff was rejected before" : null;
+      };
+      const rejection = objection();
+      const approve = rejection === null;
+      const reason =
+        rejection ?? `${files.length} file(s), ${changed.length} changed line(s), gate ${gate.digest.slice(0, 12)}`;
 
-    /** Write the run report and the lessons the next run's triage will read. */
-    reporter: ({ record }) =>
-      asProcess("reporter", "write the report and record what this run taught", async (ctx) => {
-        const outcome = record.decision;
-        const reason = record.reason ?? "";
-        if (record.candidate && (outcome === "accept" || outcome === "reject")) {
-          const retryable = /^build-failed|^error:|^the builder changed nothing/.test(reason);
-          memory("triage").remember("lesson", `${outcome}: ${record.candidate.id} (${reason})`, {
-            type: "outcome", chore: record.chore, key: record.candidate.key, family: record.candidate.family, decision: outcome, reason, retryable, runId: record.runId
-          }, ["outcome"]);
-        }
-        memory("reporter").remember("observe", `run ${record.runId}: ${outcome}`, { type: "run", runId: record.runId, decision: outcome });
-        const dir = path.join(path.dirname(rootDir), record.runId);
-        fs.mkdirSync(dir, { recursive: true });
-        const lines = [
-          `# Run ${record.runId} (${record.chore})`,
-          "",
-          `Decision: **${outcome}**: ${reason}`,
-          record.candidate ? `Candidate: ${record.candidate.title}` : "Candidate: none",
-          record.commit ? `Commit: \`${record.commit}\`${record.branch && outcome === "accept" ? ` on branch \`${record.branch}\`` : " (discarded)"}` : "Commit: none",
-          "",
-          "## Gate",
-          ...(record.gate ? record.gate.stages.map((s) => `- ${s.status.padEnd(11)} ${s.name}: ${s.detail.split("\n")[0]}`) : ["- not reached"]),
-          "",
-          "## Builder",
-          ...(record.builder ? record.builder.attempts.map((a) => `- attempt ${a.attempt}: exit ${a.code}${a.timedOut ? " (timed out)" : ""}${a.tail ? `\n\n  ${String(a.tail).replace(/\r?\n/g, "\n  ")}\n` : ""}`) : ["- not reached"]),
-          "",
-          "## Skipped by triage",
-          ...(record.skipped?.length ? record.skipped.map((s) => `- ${s.id}: ${s.reason}`) : ["- none"]),
-          "",
-          `Attestation: seq ${record.attestation?.seq ?? "-"}, hash \`${record.attestation?.hash ?? "-"}\``
-        ];
-        const file = path.join(dir, "report.md");
-        fs.writeFileSync(file, `${lines.join("\n")}\n`);
-        ctx.log("report written", { file });
-        return file;
-      }),
+      const body = JSON.stringify({
+        chore,
+        candidate: candidate.id,
+        fingerprint,
+        files,
+        gateDigest: gate.digest,
+        diff: diff.slice(0, MAX_EVIDENCE_DIFF_CHARS),
+      });
+      const ref = await ctx.artifacts.put(body, { kind: "json", label: `review:${candidate.id}` });
+      const evidence = ref?.id ?? ref?.artifactId ?? ref?.sha256 ?? String(ref?.uri ?? "");
 
-    stop: () => harness.stop()
-  };
+      if (!approve) {
+        mem.remember("lesson", `rejected diff ${fingerprint}: ${reason}`, { type: "rejected-diff", fingerprint, reason });
+      }
+      return { approve, reason, fingerprint, evidence };
+    });
+  }
+
+  // Stores the outcome where the next triage will look for it, then writes the run's report file.
+  function reporter({ record }) {
+    return asProcess("reporter", "write the run report and remember the outcome", async (ctx, mem) => {
+      const { runId, chore, candidate, decision } = record;
+      const reason = record.reason ?? "";
+
+      if (candidate && (decision === "accept" || decision === "reject")) {
+        const { id, key, family } = candidate;
+        const retryable = RETRYABLE.test(reason);
+        memory("triage").remember(
+          "lesson",
+          `${decision}: ${id} (${reason})`,
+          { type: "outcome", chore, key, family, decision, reason, retryable, runId },
+          ["outcome"],
+        );
+      }
+      mem.remember("observe", `run ${runId}: ${decision}`, { type: "run", runId, decision });
+
+      const file = path.join(path.dirname(rootDir), runId, "report.md");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, renderReport(record));
+      ctx.log(`report written to ${file}`);
+      return file;
+    });
+  }
+
+  return { harness, memory, triage, reviewer, reporter, stop: () => harness.stop() };
+}
+
+// Splits candidates into those still worth trying and those that earlier rejections rule out.
+function partition(candidates, rejected) {
+  const kept = [];
+  const skipped = [];
+  for (const candidate of candidates) {
+    const sameKey = rejected.filter((d) => d.key === candidate.key);
+    const buildFailures = sameKey.filter((d) => d.retryable).length;
+    if (sameKey.length > buildFailures) {
+      skipped.push({ id: candidate.id, reason: "this exact proposal was rejected on an earlier run" });
+    } else if (buildFailures >= MAX_BUILD_FAILURES) {
+      skipped.push({ id: candidate.id, reason: "the builder failed on this proposal three times" });
+    } else {
+      kept.push(candidate);
+    }
+  }
+  return { kept, skipped };
+}
+
+function rank(candidates, rejected) {
+  const familyRejections = (candidate) => rejected.filter((d) => d.family === candidate.family).length;
+  return [...candidates].sort(
+    (a, b) =>
+      familyRejections(a) - familyRejections(b) ||
+      (b.priority ?? 0) - (a.priority ?? 0) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+function renderReport(record) {
+  const { runId, chore, candidate, decision, gate, builder, attestation } = record;
+  const skipped = record.skipped ?? [];
+  const sections = [
+    `# Run ${runId} (${chore})`,
+    "",
+    `Decision: **${decision}**: ${record.reason ?? ""}`,
+    "",
+    `Candidate: ${candidate ? candidate.title : "none"}`,
+    "",
+    commitLine(record),
+    "",
+    "## Gate",
+    "",
+    ...(gate ? gate.stages.map(stageLine) : ["- not reached"]),
+    "",
+    "## Builder",
+    "",
+    ...(builder ? builder.attempts.map(attemptLines) : ["- not reached"]),
+    "",
+    "## Skipped by triage",
+    "",
+    ...(skipped.length > 0 ? skipped.map((s) => `- ${s.id}: ${s.reason}`) : ["- none"]),
+    "",
+    `Attestation: seq ${attestation?.seq ?? "-"}, hash \`${attestation?.hash ?? "-"}\``,
+  ];
+  return `${sections.join("\n")}\n`;
+}
+
+function commitLine({ commit, branch, decision }) {
+  if (!commit) return "Commit: none";
+  if (decision !== "accept") return `Commit: \`${commit}\` (discarded)`;
+  return `Commit: \`${commit}\`${branch ? ` on branch \`${branch}\`` : ""}`;
+}
+
+function stageLine({ name, status, detail }) {
+  const [firstLine] = String(detail ?? "").split(/\r?\n/);
+  return `- ${status.padEnd(11)} ${name}: ${firstLine}`;
+}
+
+function attemptLines({ attempt, code, timedOut, tail }) {
+  const head = `- attempt ${attempt}: exit ${code}${timedOut ? " (timed out)" : ""}`;
+  if (!tail) return head;
+  const indented = String(tail).split(/\r?\n/).map((line) => `  ${line}`);
+  return [head, "", ...indented, ""].join("\n");
 }
