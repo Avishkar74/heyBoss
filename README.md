@@ -55,7 +55,8 @@ Tirion wrote every shipped source file under `ops/`; I (the operator's assistant
 |---|---|
 | `harness/runrecord`, `loop` (v2), `schedule`, `sonar` (v2), `agents/omega-agents`, both chores, `demo/kill-resume` (partly) | Opus 5.5 (stated or chosen, completion line recorded) |
 | `cli`, `chores/index`, publish step | Opus 5.5 chosen by Tirion |
-| `harness/attest`, `gate`, `worktree`, `chore`, `builder`, `env`, `util` | **Haiku 5.5** (first generation, before the model policy). They were reviewed and pass their tests, but an independent Opus review of `attest`, `gate` and `loop` is still owed |
+| `harness/attest`, `gate`, `worktree` (regenerated after review), `util` (tree-kill edit), `chore.pathMatches` and `sonar.evaluateProjectStatus` (targeted edits) | Opus 5.5 (stated), prompts 31-34 name the defects an Opus review found (`ops/reviews/opus-review.md`) |
+| `harness/builder`, `env`, `chore` (rest), `util` (rest) | Haiku 5.5 first generation; **reviewed on Opus 5.5 and accepted as correct** (builder, env); `env` leaves `USERPROFILE`/`APPDATA` visible to test children, so credentials on disk are not hidden from them (see the limitation above) |
 | `agents/win-fsync-shim` | Haiku 5.5 (Tirion's choice) |
 | `ops/test/*` (older files) | hand-written oracle tests from the first pass, to be replaced; the new test files for runrecord, schedule, loop-resume, cli and sonar are Tirion-written |
 
