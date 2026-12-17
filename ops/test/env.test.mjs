@@ -26,6 +26,15 @@ test("install scripts are off and npm reads empty config files", () => {
   const env = strippedEnv(base);
   assert.equal(env.npm_config_ignore_scripts, "true");
   assert.equal(fs.readFileSync(env.npm_config_userconfig, "utf8"), "");
+  assert.equal(fs.readFileSync(env.npm_config_globalconfig, "utf8"), "");
+  assert.notEqual(env.npm_config_userconfig, env.npm_config_globalconfig, "npm refuses one file loaded as both");
+});
+
+test("the stripped environment is usable by a real npm call", async () => {
+  const { run } = await import("../harness/util.mjs");
+  const r = await run("npm", ["config", "get", "ignore-scripts"], { env: strippedEnv() });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "true");
 });
 
 test("an allowed name that looks like a credential is still dropped", () => {

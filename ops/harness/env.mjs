@@ -24,13 +24,15 @@ export function strippedEnv(base = process.env, extra = {}) {
     if (ALLOW.has(name.toUpperCase()) && !SECRET_NAME.test(name) && typeof value === "string") env[name] = value;
   }
   const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightshift-npmrc-"));
-  const emptyRc = path.join(emptyDir, "npmrc");
-  fs.writeFileSync(emptyRc, "");
+  const userRc = path.join(emptyDir, "user.npmrc");
+  const globalRc = path.join(emptyDir, "global.npmrc");
+  fs.writeFileSync(userRc, "");
+  fs.writeFileSync(globalRc, "");
   Object.assign(env, {
     CI: "1",
     NODE_ENV: "test",
-    npm_config_userconfig: emptyRc,
-    npm_config_globalconfig: emptyRc,
+    npm_config_userconfig: userRc,
+    npm_config_globalconfig: globalRc,
     npm_config_ignore_scripts: "true",
     npm_config_audit: "false",
     npm_config_fund: "false",
