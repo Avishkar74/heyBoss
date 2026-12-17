@@ -2,55 +2,99 @@ import fs from "node:fs";
 import path from "node:path";
 import { sha256 } from "../../harness/util.mjs";
 
-const walk = (dir, ext, out = []) => {
-  if (!fs.existsSync(dir)) return out;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(p, ext, out);
-    else if (p.endsWith(ext)) out.push(p);
-  }
-  return out;
-};
+const MIN_KEPT_SHARE = 0.6;
 
-/** Names a CommonJS source file exports, from `module.exports = { a, b }` or `exports.a =`. */
+const toLines = (text) => text.split(/\r?\n/);
+const countFilled = (text) => toLines(text).filter((line) => line.trim() !== "").length;
+const label = (item) => `${item.type}:${item.ref}`;
+const captures = (text, pattern) => Array.from(text.matchAll(pattern), (match) => match[1]);
+
+/** Absolute paths of all files below `dir` with the given extension; none when `dir` is missing. */
+function listFiles(dir, extension) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return listFiles(full, extension);
+    return entry.name.endsWith(extension) ? [full] : [];
+  });
+}
+
+/** Names a CommonJS source exports, from `module.exports = { a, b: c }` and `exports.x =`. */
 export function exportedNames(source) {
+  const objectBody = /module\.exports\s*=\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
+  const keys = objectBody.split(",").map((part) => part.split(":")[0].trim());
+  const assigned = captures(source, /\bexports\.(\w+)\s*=(?!=)/g);
+  return new Set([...keys.filter((key) => /^\w+$/.test(key)), ...assigned]);
+}
+
+function exportsUnder(dir) {
   const names = new Set();
-  const block = source.match(/module\.exports\s*=\s*\{([^}]*)\}/);
-  if (block) for (const part of block[1].split(",")) { const n = part.split(":")[0].trim(); if (/^\w+$/.test(n)) names.add(n); }
-  for (const m of source.matchAll(/\bexports\.(\w+)\s*=/g)) names.add(m[1]);
+  for (const file of listFiles(dir, ".js")) {
+    for (const name of exportedNames(fs.readFileSync(file, "utf8"))) names.add(name);
+  }
   return names;
 }
 
-/**
- * Compare one markdown file with the code around it. Returns the references that no longer hold:
- *   script     `npm run x` where package.json has no script x
- *   path       a `src/...` or `test/...` path that does not exist
- *   function   an API heading for a function that no source file exports
- *   undocumented  an exported function that appears nowhere in the file
- */
+/** References in one markdown file that no longer match the code, sorted by type and ref. */
 export function scanDoc(root, docFile) {
   const text = fs.readFileSync(path.join(root, docFile), "utf8");
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-  const exported = new Set();
-  for (const file of walk(path.join(root, "src"), ".js")) for (const n of exportedNames(fs.readFileSync(file, "utf8"))) exported.add(n);
-
+  const scripts = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts ?? {};
+  const exported = exportsUnder(path.join(root, "src"));
   const items = [];
-  for (const m of text.matchAll(/npm run ([\w:-]+)/g)) {
-    if (!pkg.scripts?.[m[1]]) items.push({ type: "script", ref: m[1], detail: `\`npm run ${m[1]}\` is not a script in package.json` });
+
+  for (const ref of captures(text, /\bnpm run ([\w:-]+(?:\.[\w:-]+)*)/g)) {
+    if (!Object.hasOwn(scripts, ref)) {
+      items.push({ type: "script", ref, detail: `\`npm run ${ref}\` is not a script in package.json` });
+    }
   }
-  for (const m of text.matchAll(/`((?:src|test)\/[^`\s]+)`/g)) {
-    if (!fs.existsSync(path.join(root, m[1]))) items.push({ type: "path", ref: m[1], detail: `\`${m[1]}\` does not exist` });
+
+  for (const ref of captures(text, /`((?:src|test)\/[^`\s]*)`/g)) {
+    if (!fs.existsSync(path.join(root, ref))) {
+      items.push({ type: "path", ref, detail: `\`${ref}\` does not exist` });
+    }
   }
-  const documented = new Set();
-  for (const m of text.matchAll(/^#{2,4}\s+`(\w+)\(/gm)) {
-    documented.add(m[1]);
-    if (!exported.has(m[1])) items.push({ type: "function", ref: m[1], detail: `\`${m[1]}()\` is documented but no source file exports it` });
+
+  const headings = captures(text, /^#{2,4}[ \t]+`(\w+)\(/gm);
+  for (const ref of headings) {
+    if (!exported.has(ref)) {
+      items.push({ type: "function", ref, detail: `\`${ref}()\` is documented but no source file exports it` });
+    }
   }
-  if (documented.size > 0) {
-    for (const name of exported) if (!new RegExp(`\\b${name}\\b`).test(text)) items.push({ type: "undocumented", ref: name, detail: `\`${name}()\` is exported but not documented` });
+
+  // Only a file that documents functions is expected to cover all of them.
+  if (headings.length > 0) {
+    const words = new Set(text.match(/\w+/g));
+    for (const ref of exported) {
+      if (!words.has(ref)) items.push({ type: "undocumented", ref, detail: `\`${ref}()\` is exported but not documented` });
+    }
   }
-  return items.sort((a, b) => (a.type + a.ref).localeCompare(b.type + b.ref));
+
+  return items.sort((a, b) => (a.type + a.ref).localeCompare(b.type + b.ref, "en"));
+}
+
+function toCandidate(file, items) {
+  const fingerprint = sha256(items.map(label).join("|")).slice(0, 12);
+  const id = `${file}#${fingerprint}`;
+  return {
+    id,
+    key: id,
+    family: file,
+    title: `Fix ${items.length} drifted ${items.length === 1 ? "reference" : "references"} in ${file}`,
+    priority: items.length,
+    data: { file, items },
+  };
+}
+
+function checkDrift(root, { file, items }) {
+  const name = "no-drift-left";
+  try {
+    const stale = scanDoc(root, file);
+    if (stale.length === 0) return { name, ok: true, detail: `all ${items.length} references fixed` };
+    return { name, ok: false, detail: `still stale: ${stale.map(label).join(", ")}` };
+  } catch (error) {
+    return { name, ok: false, detail: error.message };
+  }
 }
 
 export function createDocsDriftChore({ docsDir = "docs" } = {}) {
@@ -59,45 +103,53 @@ export function createDocsDriftChore({ docsDir = "docs" } = {}) {
     description: "Bring one markdown file back in line with the code it describes.",
 
     async detect({ repo }) {
-      const out = [];
-      for (const abs of walk(path.join(repo, docsDir), ".md")) {
-        const file = path.relative(repo, abs).replace(/\\/g, "/");
+      return listFiles(path.join(repo, docsDir), ".md").flatMap((full) => {
+        const file = path.relative(repo, full).replaceAll("\\", "/");
         const items = scanDoc(repo, file);
-        if (items.length === 0) continue;
-        const fingerprint = sha256(items.map((i) => `${i.type}:${i.ref}`).join("|")).slice(0, 12);
-        out.push({
-          id: `${file}#${fingerprint}`,
-          key: `${file}#${fingerprint}`,
-          family: file,
-          title: `Fix ${items.length} drifted reference${items.length === 1 ? "" : "s"} in ${file}`,
-          priority: items.length,
-          data: { file, items }
-        });
-      }
-      return out;
+        return items.length > 0 ? [toCandidate(file, items)] : [];
+      });
     },
 
-    prompt(c) {
-      const list = c.data.items.map((i) => `- ${i.detail}`).join("\n");
-      return `Edit only ${c.data.file}. Fix these stale references by correcting or removing them (add a short entry for an undocumented export). Do not touch any code.\n${list}`;
+    prompt({ data: { file, items } }) {
+      const instruction =
+        `Edit only ${file}. Fix these stale references by correcting or removing them ` +
+        "(add a short entry for an undocumented export). Do not touch any code.";
+      return [instruction, ...items.map((item) => `- ${item.detail}`)].join("\n");
     },
 
-    allowedPaths: (c) => [c.data.file],
+    allowedPaths: (candidate) => [candidate.data.file],
 
     async check({ wt, env, run, candidate }) {
-      const { file, items } = candidate.data;
-      const results = [];
-      const remaining = scanDoc(wt.path, file);
-      results.push({ name: "no-drift-left", ok: remaining.length === 0, detail: remaining.length ? `still stale: ${remaining.map((i) => `${i.type}:${i.ref}`).join(", ")}` : `all ${items.length} references fixed` });
+      const { file } = candidate.data;
+      const drift = checkDrift(wt.path, candidate.data);
 
       const base = await run("git", ["show", `${wt.baseCommit}:${file}`], { cwd: wt.path, env });
-      const before = base.stdout.split(/\r?\n/).filter(Boolean).length;
-      const after = fs.readFileSync(path.join(wt.path, file), "utf8").split(/\r?\n/).filter(Boolean).length;
-      results.push({ name: "not-gutted", ok: after >= Math.ceil(before * 0.6), detail: `${before} -> ${after} non-empty lines` });
+      if (base.code !== 0) {
+        // Without the base version there is nothing to compare against, so neither check can pass.
+        const detail = `cannot read ${file} at the base commit`;
+        return [drift, { name: "not-gutted", ok: false, detail }, { name: "title-kept", ok: false, detail }];
+      }
 
-      const heading = base.stdout.split(/\r?\n/).find((l) => l.startsWith("# "));
-      results.push({ name: "title-kept", ok: !heading || fs.readFileSync(path.join(wt.path, file), "utf8").includes(heading), detail: heading ?? "no title" });
-      return results;
-    }
+      // A deleted file counts as an empty one.
+      const full = path.join(wt.path, file);
+      const current = fs.existsSync(full) ? fs.readFileSync(full, "utf8") : "";
+      const before = countFilled(base.stdout);
+      const after = countFilled(current);
+      const title = toLines(base.stdout).find((line) => line.startsWith("# "));
+
+      return [
+        drift,
+        {
+          name: "not-gutted",
+          ok: after >= Math.ceil(MIN_KEPT_SHARE * before),
+          detail: `${before} -> ${after} non-empty lines`,
+        },
+        {
+          name: "title-kept",
+          ok: title === undefined || toLines(current).includes(title),
+          detail: title ?? "no title",
+        },
+      ];
+    },
   };
 }
