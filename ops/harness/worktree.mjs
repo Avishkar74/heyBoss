@@ -1,53 +1,126 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { run } from "./util.mjs";
 
 const GIT_TIMEOUT_MS = 60_000;
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const BRANCH_PREFIX = /^nightshift\//;
+const isWindows = process.platform === "win32";
 
-// Runs git in cwd; throws on a non-zero exit, otherwise returns trimmed stdout.
-async function git(cwd, args, env) {
-  const result = await run("git", args, { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+function fail(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+// An empty directory used as core.hooksPath, so no hook (shared .git/hooks, a tracked .husky/, ...) ever runs.
+let hooksDir;
+function emptyHooksDir() {
+  if (hooksDir && fs.existsSync(hooksDir) && fs.readdirSync(hooksDir).length === 0) return hooksDir;
+  hooksDir = fs.mkdtempSync(path.join(os.tmpdir(), "nightshift-nohooks-"));
+  const created = hooksDir;
+  process.once("exit", () => {
+    try {
+      fs.rmSync(created, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  });
+  return hooksDir;
+}
+
+// Every git call neutralises hooks and fsmonitor (which untrusted worktree content could configure)
+// and turns off C-quoting of paths.
+function hardened(args) {
+  return [
+    "-c", `core.hooksPath=${emptyHooksDir()}`,
+    "-c", "core.fsmonitor=false",
+    "-c", "core.quotePath=false",
+    ...args,
+  ];
+}
+
+// Runs git in cwd; throws on a non-zero exit, otherwise returns stdout (trimmed unless raw).
+async function git(cwd, args, env, { raw = false } = {}) {
+  const result = await run("git", hardened(args), { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
   if (result.code !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()}`);
   }
-  return result.stdout.trim();
+  return raw ? result.stdout : result.stdout.trim();
 }
 
 // Runs git and ignores the outcome; used where the resource may already be gone.
 async function gitQuiet(cwd, args, env) {
-  await run("git", args, { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+  return run("git", hardened(args), { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+}
+
+function worktreesRoot(repo) {
+  return path.resolve(repo, ".nightshift", "wt");
+}
+
+// True when target is strictly inside root (case-insensitive on Windows).
+function isInside(root, target) {
+  const norm = (p) => (isWindows ? p.toLowerCase() : p);
+  const rel = path.relative(norm(path.resolve(root)), norm(path.resolve(target)));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function validateRunId(runId) {
+  if (typeof runId !== "string" || !RUN_ID.test(runId) || runId.includes("..") || runId.endsWith(".lock")) {
+    throw fail("invalid_run_id", `invalid runId: ${JSON.stringify(runId)}`);
+  }
 }
 
 // Creates a throwaway worktree on a new branch nightshift/<runId> at baseRef.
+// Everything is validated before anything is written to disk.
 export async function createWorktree({ repo, runId, baseRef = "HEAD", env }) {
-  const baseCommit = await git(repo, ["rev-parse", baseRef], env);
-  const dirPath = path.join(repo, ".nightshift", "wt", runId);
+  validateRunId(runId);
   const branch = `nightshift/${runId}`;
-  fs.mkdirSync(path.dirname(dirPath), { recursive: true });
+  const check = await gitQuiet(repo, ["check-ref-format", "--branch", branch], env);
+  if (check.code !== 0) throw fail("invalid_run_id", `invalid branch name: ${branch}`);
+  const root = worktreesRoot(repo);
+  const dirPath = path.join(root, runId);
+  if (!isInside(root, dirPath) || path.dirname(path.resolve(dirPath)) !== root) {
+    throw fail("invalid_run_id", `worktree path escapes ${root}: ${dirPath}`);
+  }
+  if (typeof baseRef !== "string" || baseRef === "") {
+    throw fail("invalid_base_ref", `invalid baseRef: ${JSON.stringify(baseRef)}`);
+  }
+  const resolved = await gitQuiet(repo, ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`], env);
+  if (resolved.code !== 0) throw fail("invalid_base_ref", `baseRef does not name a commit: ${baseRef}`);
+  const baseCommit = resolved.stdout.trim();
+  fs.mkdirSync(root, { recursive: true });
   await git(repo, ["worktree", "add", "-b", branch, dirPath, baseCommit], env);
   return { path: dirPath, branch, baseCommit };
 }
 
-// Stages everything and lists the differences from the base commit as {status, path}.
+// Stages everything and lists the differences from the base commit as {status, path, mode}.
+// mode is the staged index mode ("100644", "100755", "120000" symlink, "160000" gitlink, "000000" deleted).
 export async function changedFiles(wt, env) {
   await git(wt.path, ["add", "-A"], env);
   const listing = await git(
     wt.path,
-    ["diff", "--cached", "--name-status", "--no-renames", wt.baseCommit],
+    ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", wt.baseCommit, "--"],
     env,
+    { raw: true },
   );
-  return listing
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .map((line) => {
-      const [status, ...rest] = line.split("\t");
-      return { status, path: rest.join("\t") };
-    });
+  const fields = listing.split("\0");
+  const files = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const meta = fields[i];
+    const file = fields[i + 1];
+    if (!meta.startsWith(":")) throw new Error(`unexpected git diff --raw output: ${JSON.stringify(meta)}`);
+    // ":<srcmode> <dstmode> <srcsha> <dstsha> <status>"
+    const parts = meta.slice(1).split(" ");
+    files.push({ status: parts[4], path: file, mode: parts[1] });
+  }
+  return files;
 }
 
 // Unified diff of staged changes against the base commit; expects changedFiles to have staged them.
 export async function diffText(wt, env) {
-  return git(wt.path, ["diff", "--cached", "--no-renames", wt.baseCommit], env);
+  return git(wt.path, ["diff", "--cached", "--no-renames", "--no-ext-diff", wt.baseCommit, "--"], env);
 }
 
 // Stages everything, commits with the nightshift identity, and returns the new HEAD sha.
@@ -55,21 +128,53 @@ export async function commitAll(wt, message, env) {
   await git(wt.path, ["add", "-A"], env);
   await git(
     wt.path,
-    ["-c", "user.name=nightshift", "-c", "user.email=nightshift@localhost", "commit", "-q", "-m", message],
+    ["-c", "user.name=nightshift", "-c", "user.email=nightshift@localhost", "commit", "-q", "--no-verify", "-m", message],
     env,
   );
   return git(wt.path, ["rev-parse", "HEAD"], env);
 }
 
-// Removes the checkout and its branch. Never throws if either is already gone.
-export async function discard(repo, wt, env) {
-  await gitQuiet(repo, ["worktree", "remove", "--force", wt.path], env);
-  await gitQuiet(repo, ["branch", "-D", wt.branch], env);
-  await gitQuiet(repo, ["worktree", "prune"], env);
+// Refuses anything that is not a nightshift branch with a checkout under .nightshift/wt/.
+function assertOwned(repo, wt) {
+  if (typeof wt?.branch !== "string" || !BRANCH_PREFIX.test(wt.branch)) {
+    throw fail("refused", `refusing to touch branch ${JSON.stringify(wt?.branch)}: not a nightshift/ branch`);
+  }
+  if (typeof wt.path !== "string" || !isInside(worktreesRoot(repo), wt.path)) {
+    throw fail("refused", `refusing to touch ${JSON.stringify(wt.path)}: outside ${worktreesRoot(repo)}`);
+  }
 }
 
-// Removes only the checkout; the branch stays for review. Never throws.
-export async function keepBranch(repo, wt, env) {
-  await gitQuiet(repo, ["worktree", "remove", "--force", wt.path], env);
+// Removes the checkout directory whether or not git still knows it as a worktree.
+async function removeCheckout(repo, wt, env) {
+  await gitQuiet(repo, ["worktree", "remove", "--force", "--force", wt.path], env);
+  try {
+    fs.rmSync(wt.path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch {
+    // verified below
+  }
   await gitQuiet(repo, ["worktree", "prune"], env);
+  return !fs.existsSync(wt.path);
+}
+
+async function branchExists(repo, branch, env) {
+  const listed = await gitQuiet(repo, ["branch", "--list", branch], env);
+  return listed.code === 0 && listed.stdout.trim() !== "";
+}
+
+// Removes the checkout and its branch. Returns {removed, branchDeleted} as observed afterwards.
+// Throws only when refusing a branch or path it does not own; never for already-gone resources.
+export async function discard(repo, wt, env) {
+  assertOwned(repo, wt);
+  const removed = await removeCheckout(repo, wt, env);
+  await gitQuiet(repo, ["branch", "-D", wt.branch], env);
+  const branchDeleted = !(await branchExists(repo, wt.branch, env));
+  return { removed, branchDeleted };
+}
+
+// Removes only the checkout; the branch stays for review. Returns {removed}.
+// Throws only when refusing a branch or path it does not own.
+export async function keepBranch(repo, wt, env) {
+  assertOwned(repo, wt);
+  const removed = await removeCheckout(repo, wt, env);
+  return { removed };
 }
