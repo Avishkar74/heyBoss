@@ -139,6 +139,17 @@ async function commitAndPush({ repo, sessionId, remote, branchFlag, cycle, entry
   await git(repo, ["check-ref-format", `refs/heads/${branch}`]);
 
   const paths = [`runs/${sessionId}`];
+  // Per-cycle run folders of this session only: runs/<sessionId>-c<N>, N digits.
+  const escapedId = sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const cycleDir = new RegExp(`^${escapedId}-c\\d+$`);
+  const runsRoot = path.join(repo, "runs");
+  const cycleDirs = fs.existsSync(runsRoot)
+    ? fs.readdirSync(runsRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && cycleDir.test(d.name))
+        .map((d) => `runs/${d.name}`)
+        .sort()
+    : [];
+  paths.push(...cycleDirs);
   if (fs.existsSync(path.join(repo, "runs", "attestations.jsonl"))) paths.push("runs/attestations.jsonl");
   await git(repo, ["add", "-f", "--", ...paths]);
   const committed = (await git(repo, ["diff", "--cached", "--name-only", "--", ...paths])) !== "";
