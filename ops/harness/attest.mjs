@@ -4,17 +4,21 @@ import { canonical, sha256 } from "./util.mjs";
 
 export const GENESIS = "0".repeat(64);
 
+// Hash of an entry's content, excluding its own "hash" field.
 export function entryHash(entry) {
-  const { hash, ...rest } = entry;
-  return sha256(canonical(rest));
+  const content = { ...entry };
+  delete content.hash;
+  return sha256(canonical(content));
 }
 
+// Parsed entries, one per non-empty line; [] when the file is absent.
 export function readChain(file) {
   if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+  return lines.filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
 }
 
-/** Check every link: sequence numbers, each entry's own hash, and that `prev` is the entry before. */
+// Walks the chain checking seq, prev and each entry's own hash, in that order.
 export function verifyChain(file) {
   let entries;
   try {
@@ -22,21 +26,20 @@ export function verifyChain(file) {
   } catch (error) {
     return { ok: false, length: 0, head: GENESIS, error: `unreadable: ${error.message}` };
   }
-  let prev = GENESIS;
+
+  let head = GENESIS;
   for (let i = 0; i < entries.length; i += 1) {
-    const e = entries[i];
-    if (e.seq !== i) return { ok: false, length: entries.length, head: prev, error: `entry ${i}: bad seq ${e.seq}` };
-    if (e.prev !== prev) return { ok: false, length: entries.length, head: prev, error: `entry ${i}: prev does not match the entry before it` };
-    if (entryHash(e) !== e.hash) return { ok: false, length: entries.length, head: prev, error: `entry ${i}: content does not match its hash` };
-    prev = e.hash;
+    const entry = entries[i];
+    const fail = (reason) => ({ ok: false, length: entries.length, head, error: `entry ${i}: ${reason}` });
+    if (entry.seq !== i) return fail(`bad seq ${entry.seq}, expected ${i}`);
+    if (entry.prev !== head) return fail("prev does not match the entry before it");
+    if (entryHash(entry) !== entry.hash) return fail("content does not match its hash");
+    head = entry.hash;
   }
-  return { ok: true, length: entries.length, head: prev };
+  return { ok: true, length: entries.length, head };
 }
 
-/**
- * Append one attestation. The chain is verified first and nothing is written when it is broken,
- * so a tampered log stops the harness instead of being extended.
- */
+// Appends one entry after verifying the existing chain; writes nothing when the chain is broken.
 export function appendAttestation(file, fields, now = () => new Date().toISOString()) {
   const check = verifyChain(file);
   if (!check.ok) {
@@ -44,8 +47,10 @@ export function appendAttestation(file, fields, now = () => new Date().toISOStri
     error.code = "chain_broken";
     throw error;
   }
+
   const entry = { seq: check.length, ts: now(), prev: check.head, ...fields };
   entry.hash = entryHash(entry);
+
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${JSON.stringify(entry)}\n`);
   return entry;
