@@ -7,3 +7,4 @@ runs/*
 .nightshift/
 .nightshift-run*.log
 .spec/
+lcov.info
