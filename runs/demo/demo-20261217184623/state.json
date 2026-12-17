@@ -1,0 +1,239 @@
+{
+  "runId": "demo-20261217184623",
+  "chore": "dependency-watch",
+  "status": "done",
+  "createdAt": "2026-12-17T18:46:26.179Z",
+  "resumes": 1,
+  "steps": {
+    "detect": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:26.182Z",
+      "finishedAt": "2026-12-17T18:46:27.391Z",
+      "result": [
+        {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)",
+          "priority": 2,
+          "data": {
+            "name": "semver",
+            "from": "7.5.4",
+            "to": "7.8.6",
+            "type": "minor"
+          }
+        }
+      ]
+    },
+    "triage": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:27.393Z",
+      "finishedAt": "2026-12-17T18:46:27.544Z",
+      "result": {
+        "pick": {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)",
+          "priority": 2,
+          "data": {
+            "name": "semver",
+            "from": "7.5.4",
+            "to": "7.8.6",
+            "type": "minor"
+          }
+        },
+        "skipped": []
+      }
+    },
+    "worktree": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:27.545Z",
+      "finishedAt": "2026-12-17T18:46:27.698Z",
+      "result": {
+        "path": "D:\\hackathon\\heyBoss\\.nightshift\\demo\\demo-20261217184623\\.nightshift\\wt\\demo-20261217184623",
+        "branch": "nightshift/demo-20261217184623",
+        "baseCommit": "3d9ce4ded8db88a8ab0ff942b64a1ce351cee3d2"
+      }
+    },
+    "setup": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:27.700Z",
+      "finishedAt": "2026-12-17T18:46:28.771Z",
+      "result": {
+        "ok": true
+      }
+    },
+    "build": {
+      "status": "done",
+      "attempts": 2,
+      "startedAt": "2026-12-17T18:46:31.568Z",
+      "finishedAt": "2026-12-17T18:46:48.135Z",
+      "result": {
+        "name": "tirion",
+        "ok": true,
+        "attempts": [
+          {
+            "attempt": 1,
+            "code": 0,
+            "timedOut": false,
+            "tail": "tirion: session sess_c5ceb3dc6c451900\nwarning: Vortex unavailable: Vortex is not enabled for organization ‘avishkar74’. Ask an administrator to enable it, or choose another organization · continuing without Vortex · check again with `tirion vortex status`\ntool: read_slice, package.json\npermission: allowed once: the selected permission was applied\ntool: apply_patch, package.json\ntirion: completed in 12s, 2 tool calls, 1 file, claude-haiku-5-5, 73,605 input and 538 output tokens, $0.12, session sess_c5ceb3dc6c451900"
+          }
+        ]
+      }
+    },
+    "finalize": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:48.137Z",
+      "finishedAt": "2026-12-17T18:46:49.214Z",
+      "result": {
+        "ok": true,
+        "detail": null
+      }
+    },
+    "commit": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:49.216Z",
+      "finishedAt": "2026-12-17T18:46:49.440Z",
+      "result": {
+        "commit": "d96dcb044b3c46e5e851b4e335514c81202cf157"
+      }
+    },
+    "gate": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:49.442Z",
+      "finishedAt": "2026-12-17T18:46:51.904Z",
+      "result": {
+        "pass": false,
+        "digest": "dd6754bcf17bd6fc7f496d5f88caf95882493b177ca0c7b5aa36a3de4bece93f",
+        "stages": [
+          {
+            "name": "scope",
+            "status": "passed",
+            "ok": true,
+            "detail": "M package-lock.json; M package.json"
+          },
+          {
+            "name": "setup",
+            "status": "passed",
+            "ok": true,
+            "detail": "installed"
+          },
+          {
+            "name": "tests",
+            "status": "passed",
+            "ok": true,
+            "detail": "\n✔ bumpKind reports the kind of change (0.7003ms)\n✔ bumpKind rejects junk (0.197ms)\n✔ isCompatible follows ranges (1.7031ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 110.2216"
+          },
+          {
+            "name": "static-analysis",
+            "status": "unavailable",
+            "ok": false,
+            "detail": "could not read pull requests: HTTP 404"
+          },
+          {
+            "name": "chore-checks",
+            "status": "skipped",
+            "ok": false,
+            "detail": "an earlier stage failed"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "package-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          }
+        ]
+      }
+    },
+    "attest": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:51.906Z",
+      "finishedAt": "2026-12-17T18:46:51.908Z",
+      "result": {
+        "seq": 0,
+        "ts": "2026-12-17T18:46:51.907Z",
+        "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+        "runId": "demo-20261217184623",
+        "chore": "dependency-watch",
+        "candidate": {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)"
+        },
+        "baseCommit": "3d9ce4ded8db88a8ab0ff942b64a1ce351cee3d2",
+        "commit": "d96dcb044b3c46e5e851b4e335514c81202cf157",
+        "branch": null,
+        "gate": {
+          "pass": false,
+          "digest": "dd6754bcf17bd6fc7f496d5f88caf95882493b177ca0c7b5aa36a3de4bece93f",
+          "stages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable",
+              "detail": "could not read pull requests: HTTP 404"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        },
+        "decision": "reject",
+        "reason": "gate red: static-analysis [unavailable] could not read pull requests: HTTP 404",
+        "review": null,
+        "builder": {
+          "name": "tirion",
+          "attempts": 1
+        },
+        "hash": "dd02554212f69c424a1c30c6bbc1ebcdfb6dc527378c8f33636146c6ab143efd"
+      }
+    },
+    "dispose": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:51.909Z",
+      "finishedAt": "2026-12-17T18:46:52.087Z",
+      "result": {
+        "disposed": true
+      }
+    },
+    "report": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T18:46:52.089Z",
+      "finishedAt": "2026-12-17T18:46:52.249Z",
+      "result": "D:\\hackathon\\heyBoss\\.nightshift\\demo\\demo-20261217184623\\runs\\demo-20261217184623\\report.md"
+    }
+  },
+  "finishedAt": "2026-12-17T18:46:52.250Z",
+  "summary": {
+    "decision": "reject",
+    "reason": "gate red: static-analysis [unavailable] could not read pull requests: HTTP 404"
+  }
+}
