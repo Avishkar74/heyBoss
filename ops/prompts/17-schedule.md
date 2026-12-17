@@ -1,0 +1,13 @@
+Create the file ops/harness/schedule.mjs. Touch no other file.
+Node 24 ES module. Imports: { createRunRecord } from "./runrecord.mjs" (exists; read its header comment and its step(name, fn) / state() / log() / finish() contract first); path.
+No chore-specific words anywhere (no: dependency, semver, package.json, lockfile, outdated, doc, docs, readme, markdown, drift, changelog).
+
+Purpose: run a unit of work repeatedly on a schedule for hours with nobody watching, survive a kill and restart without repeating a cycle, and leave a durable timestamped log with a clear start and end.
+
+Export: async runSchedule({ dir, sessionId, hours, everyMs, runCycle, now = () => new Date().toISOString(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) -> { sessionId, resumed, cycles: [{ cycle, ok, summary?, error? }], endedAt }.
+- rec = createRunRecord({ dir, runId: sessionId, chore: "schedule", now }). Its log.ndjson is the session log.
+- startedAt = Date.parse(rec.state().createdAt) (the ORIGINAL start, so a resumed session keeps its clock). deadline = startedAt + hours * 3600000. total = number of cycles k = 0,1,2,... with startedAt + k * everyMs < deadline (at least 1). Throw TypeError for hours <= 0 or everyMs <= 0.
+- First time only (rec.resumed false): rec.log("session_start", { hours, everyMs, cycles: total, deadline: ISO string }). On a resume rec.log("session_resumed", { cycles: total }) instead.
+- For k in 0..total-1, in order: due = startedAt + k * everyMs. Wait until Date.parse(now()) >= due by calling sleep(min(remaining, 30000)) in a loop (so a long wait is many short sleeps, and the process can be killed at any moment). Then `await rec.step(`cycle-${k + 1}`, async () => {...})` whose function logs "cycle_start" { cycle: k + 1, due: ISO }, calls runCycle({ cycle: k + 1, runId: `${sessionId}-c${k + 1}` }) inside try/catch, and returns { cycle: k + 1, ok: true, summary } with whatever runCycle returned (JSON data), or { cycle: k + 1, ok: false, error: message } when it threw. A thrown cycle MUST NOT stop the schedule: it is recorded (log "cycle_failed" { cycle, message }) and the loop carries on to the next cycle. rec.step skips cycles already recorded done, so a restarted scheduler never repeats a finished cycle; a cycle killed mid-way reruns with the SAME runId so the work inside can resume its own record.
+- After the last cycle, wait (same short sleeps) until the deadline, so the session really spans `hours`. Then rec.log("session_end", { cycles: total, failed: number of ok:false cycles, endedAt }) and rec.finish("done", { cycles: total, failed }). Return the result object (cycles come from rec.get of each step).
+- All timestamps come from `now`; nothing else reads the clock.

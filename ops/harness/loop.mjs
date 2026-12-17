@@ -1,7 +1,10 @@
-import { appendAttestation, verifyChain } from "./attest.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { appendAttestation, verifyChain, readChain } from "./attest.mjs";
 import { validateChore, validateCandidate } from "./chore.mjs";
 import { runGate } from "./gate.mjs";
 import { createWorktree, changedFiles, commitAll, discard, keepBranch } from "./worktree.mjs";
+import { createRunRecord } from "./runrecord.mjs";
 import { run as defaultRun } from "./util.mjs";
 
 /*
@@ -11,18 +14,47 @@ import { run as defaultRun } from "./util.mjs";
  *   anything throws -> reject and discard
  * Rejected work is discarded: its worktree and branch are removed. Accepted work stays on its
  * branch for a human to review. The base branch is never touched.
+ *
+ * Every stage is a checkpointed step, so a killed run can be started again with the same runId:
+ * finished steps are read back from the run record, and the interrupted one reruns from its start.
  */
 
 const DETAIL_LIMIT = 600;
 const REASON_LINE_LIMIT = 300;
 const STDERR_TAIL_LIMIT = 300;
 
-export async function runChore({ chore, repo, config, deps, runId, attestFile, now = () => new Date().toISOString(), run = defaultRun }) {
+export async function runChore({
+  chore,
+  repo,
+  config,
+  deps,
+  runId,
+  attestFile,
+  runDir,
+  now = () => new Date().toISOString(),
+  run = defaultRun,
+}) {
   const problems = validateChore(chore);
   if (problems.length) throw new Error(`invalid chore: ${problems.join("; ")}`);
 
+  const dir = runDir ?? path.join(path.dirname(attestFile), runId);
+  const rec = createRunRecord({ dir, runId, chore: chore.name, now });
+  try {
+    const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec });
+    rec.finish("done", { decision: record.decision, reason: record.reason });
+    return { ...record, resumed: rec.resumed, runDir: dir };
+  } catch (error) {
+    try {
+      rec.finish("aborted", { error: String(error?.message ?? error) });
+    } catch {
+      // The original error matters more than failing to record it.
+    }
+    throw error;
+  }
+}
+
+async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec }) {
   const { agents, builder, sonar, env } = deps;
-  const attest = (fields) => appendAttestation(attestFile, { runId, chore: chore.name, ...fields }, now);
 
   const chain = verifyChain(attestFile);
   if (!chain.ok) {
@@ -31,9 +63,16 @@ export async function runChore({ chore, repo, config, deps, runId, attestFile, n
     throw error;
   }
 
-  const detected = await chore.detect({ repo, env, now, run });
-  const invalid = detected.flatMap((c) => validateCandidate(c).map((p) => `${c?.id ?? "?"}: ${p}`));
-  if (invalid.length) throw new Error(`chore ${chore.name} produced invalid candidates: ${invalid.join("; ")}`);
+  const findEntry = () => readChain(attestFile).find((entry) => entry.runId === runId);
+  // Set when an interrupted earlier try already attested its decision. That decision is final.
+  const settled = rec.resumed ? findEntry() : undefined;
+
+  const detected = await rec.step("detect", async () => {
+    const found = await chore.detect({ repo, env, now, run });
+    const invalid = found.flatMap((c) => validateCandidate(c).map((p) => `${c?.id ?? "?"}: ${p}`));
+    if (invalid.length) throw new Error(`chore ${chore.name} produced invalid candidates: ${invalid.join("; ")}`);
+    return found;
+  });
 
   const record = {
     runId,
@@ -49,108 +88,169 @@ export async function runChore({ chore, repo, config, deps, runId, attestFile, n
     builder: null,
     review: null,
   };
-
-  const triage = await agents.triage({ chore: chore.name, candidates: detected });
-  record.skipped = triage.skipped ?? [];
-  if (!triage.pick) {
-    record.decision = detected.length === 0 ? "nothing-to-do" : "all-skipped";
-    record.reason = detected.length === 0 ? "the detector found nothing" : "triage skipped every candidate";
-    record.attestation = attest({
-      decision: record.decision,
-      reason: record.reason,
-      skipped: record.skipped,
-      gate: null,
-      commit: null,
-    });
-    record.report = await agents.reporter({ record });
-    return record;
-  }
-
-  const candidate = triage.pick;
-  record.candidate = candidate;
   let wt = null;
 
-  try {
-    wt = await createWorktree({ repo, runId, env });
-    record.branch = wt.branch;
+  const triage = await rec.step("triage", async () => {
+    const { pick, skipped } = await agents.triage({ chore: chore.name, candidates: detected });
+    return { pick: pick ?? null, skipped: skipped ?? [] };
+  });
+  record.skipped = triage.skipped;
+  const candidate = triage.pick;
 
-    const setup = await run(config.install.cmd, config.install.args, {
-      cwd: wt.path,
-      env,
-      timeoutMs: config.stepTimeoutMs,
+  if (!candidate) {
+    const empty = detected.length === 0;
+    return conclude({
+      decision: empty ? "nothing-to-do" : "all-skipped",
+      reason: empty ? "the detector found nothing" : "triage skipped every candidate",
     });
-    if (setup.code !== 0) throw new Error(`setup failed in worktree: ${setup.stderr.slice(-STDERR_TAIL_LIMIT)}`);
+  }
 
-    const built = await builder.build({ prompt: chore.prompt(candidate), cwd: wt.path });
-    record.builder = { name: builder.name, attempts: built.attempts ?? [] };
-    if (!built.ok) return await finish("reject", "build-failed", null);
+  record.candidate = candidate;
+  let verdict;
+  try {
+    verdict = await judge();
+  } catch (error) {
+    if (error?.code === "chain_broken") {
+      if (wt) await discard(repo, wt, env);
+      throw error;
+    }
+    verdict = reject(`error: ${error?.message ?? error}`);
+  }
+  return conclude(settled ? { decision: settled.decision, reason: settled.reason } : verdict);
+
+  // A step that threw is not stored as done, so a resume would run it again. Once the decision
+  // is attested, that could only contradict it.
+  function judgingStep(name, fn) {
+    if (settled && !rec.isDone(name)) throw new Error("the decision was already attested");
+    return rec.step(name, fn);
+  }
+
+  // Runs the work and its checks; returns the decision, or throws when a step does.
+  async function judge() {
+    wt = await judgingStep("worktree", async () => {
+      const leftover = path.join(repo, ".nightshift", "wt", runId);
+      if (fs.existsSync(leftover)) {
+        await discard(repo, { path: leftover, branch: `nightshift/${runId}` }, env);
+      }
+      const made = await createWorktree({ repo, runId, env });
+      return { path: made.path, branch: made.branch, baseCommit: made.baseCommit };
+    });
+    record.branch = wt.branch;
+    // Stored results must not lead to accepting work that has since been removed.
+    if (!settled && !fs.existsSync(wt.path)) throw new Error("the worktree of this run no longer exists");
+
+    await judgingStep("setup", async () => {
+      const setup = await run(config.install.cmd, config.install.args, {
+        cwd: wt.path,
+        env,
+        timeoutMs: config.stepTimeoutMs,
+      });
+      if (setup.code !== 0) throw new Error(`setup failed in worktree: ${setup.stderr.slice(-STDERR_TAIL_LIMIT)}`);
+      return { ok: true };
+    });
+
+    const built = await judgingStep("build", async () => {
+      const result = await builder.build({ prompt: chore.prompt(candidate), cwd: wt.path });
+      return { name: builder.name, ok: Boolean(result.ok), attempts: result.attempts ?? [] };
+    });
+    record.builder = { name: built.name, attempts: built.attempts };
+    if (!built.ok) return reject("build-failed");
 
     if (typeof chore.finalize === "function") {
-      const fin = await chore.finalize({ wt, env, run, candidate });
-      if (fin && fin.ok === false) {
-        return await finish("reject", `error: finalize failed: ${fin.detail ?? "no detail"}`, null);
-      }
+      const fin = await judgingStep("finalize", async () => {
+        const result = await chore.finalize({ wt, env, run, candidate });
+        return { ok: result?.ok !== false, detail: result?.detail ?? null };
+      });
+      if (!fin.ok) return reject(`error: finalize failed: ${fin.detail ?? "no detail"}`);
     }
 
     // Freeze the change as a commit before judging it, so the attestation can name it.
-    const changed = await changedFiles(wt, env);
-    if (changed.length === 0) return await finish("reject", "the builder changed nothing", null);
-    record.commit = await commitAll(wt, `nightshift(${chore.name}): ${candidate.title}`, env);
+    const { commit } = await judgingStep("commit", async () => {
+      const head = await run("git", ["rev-parse", "HEAD"], { cwd: wt.path, env });
+      if (head.code !== 0) throw new Error(`git rev-parse HEAD failed: ${head.stderr.trim()}`);
+      const headCommit = head.stdout.trim();
+      // An interrupted earlier try got as far as committing.
+      if (headCommit !== wt.baseCommit) return { commit: headCommit };
 
-    const gate = await runGate({ wt, config, chore, candidate, env, sonar, run, now });
+      const changed = await changedFiles(wt, env);
+      if (changed.length === 0) return { commit: null };
+      return { commit: await commitAll(wt, `nightshift(${chore.name}): ${candidate.title}`, env) };
+    });
+    record.commit = commit;
+    if (!commit) return reject("the builder changed nothing");
+
+    const gate = await judgingStep("gate", () => runGate({ wt, config, chore, candidate, env, sonar, run, now }));
     record.gate = gate;
     if (!gate.pass) {
       const failed = gate.stages.filter((s) => s.status !== "passed" && s.status !== "skipped");
       const why = failed.map((s) => `${s.name} [${s.status}] ${firstLine(s.detail)}`);
-      return await finish("reject", `gate red: ${why.join(" | ")}`, null);
+      return reject(`gate red: ${why.join(" | ")}`);
     }
 
-    const diffResult = await run("git", ["diff", `${wt.baseCommit}..HEAD`], { cwd: wt.path, env });
-    const review = await agents.reviewer({
-      chore: chore.name,
-      candidate,
-      files: gate.files,
-      diff: diffResult.stdout,
-      gate,
+    const review = await judgingStep("review", async () => {
+      const diffResult = await run("git", ["diff", `${wt.baseCommit}..HEAD`], { cwd: wt.path, env });
+      return agents.reviewer({
+        chore: chore.name,
+        candidate,
+        files: gate.files,
+        diff: diffResult.stdout,
+        gate,
+      });
     });
     record.review = review;
-    if (!review.approve) return await finish("reject", `review rejected: ${review.reason}`, review);
-    return await finish("accept", review.reason, review);
-  } catch (error) {
-    if (error.code === "chain_broken") {
-      if (wt) await discard(repo, wt, env);
-      throw error;
-    }
-    // Disposal already happened inside finish; a later failure (e.g. the reporter) must not undo it.
-    if (record.attestation) throw error;
-    return await finish("reject", `error: ${error.message}`, null);
+    if (!review.approve) return reject(`review rejected: ${review.reason}`);
+    return { decision: "accept", reason: review.reason };
   }
 
-  async function finish(decision, reason, review) {
+  // The tail of every run. Failures here propagate: they must not change a decision already made.
+  async function conclude({ decision, reason }) {
     record.decision = decision;
     record.reason = reason;
 
     // Attest while the commit still exists, then dispose of the work.
-    record.attestation = attest({
-      candidate: { id: candidate.id, key: candidate.key, family: candidate.family, title: candidate.title },
-      baseCommit: wt?.baseCommit ?? null,
-      commit: record.commit,
-      branch: decision === "accept" && wt ? wt.branch : null,
-      gate: record.gate ? summarizeGate(record.gate) : null,
-      decision,
-      reason,
-      review: review ? { approve: review.approve, reason: review.reason, evidence: review.evidence ?? null } : null,
-      builder: record.builder ? { name: record.builder.name, attempts: record.builder.attempts.length } : null,
-    });
-
-    if (wt) {
-      if (decision === "accept") await keepBranch(repo, wt, env);
-      else await discard(repo, wt, env);
+    try {
+      record.attestation = await rec.step(
+        "attest",
+        () =>
+          findEntry() ??
+          appendAttestation(attestFile, { runId, chore: chore.name, ...attestationFields(record, wt) }, now),
+      );
+    } catch (error) {
+      if (error?.code === "chain_broken" && wt) await discard(repo, wt, env);
+      throw error;
     }
 
-    record.report = await agents.reporter({ record });
+    if (wt) {
+      await rec.step("dispose", async () => {
+        if (decision === "accept") await keepBranch(repo, wt, env);
+        else await discard(repo, wt, env);
+        return { disposed: true };
+      });
+    }
+
+    record.report = await rec.step("report", () => agents.reporter({ record }));
     return record;
   }
+}
+
+function reject(reason) {
+  return { decision: "reject", reason };
+}
+
+function attestationFields(record, wt) {
+  const { candidate, decision, reason, commit, gate, review, builder } = record;
+  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null };
+  return {
+    candidate: { id: candidate.id, key: candidate.key, family: candidate.family, title: candidate.title },
+    baseCommit: wt?.baseCommit ?? null,
+    commit,
+    branch: decision === "accept" && wt ? wt.branch : null,
+    gate: gate ? summarizeGate(gate) : null,
+    decision,
+    reason,
+    review: review ? { approve: review.approve, reason: review.reason, evidence: review.evidence ?? null } : null,
+    builder: builder ? { name: builder.name, attempts: builder.attempts.length } : null,
+  };
 }
 
 function firstLine(text) {
