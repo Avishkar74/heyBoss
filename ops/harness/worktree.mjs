@@ -2,51 +2,74 @@ import fs from "node:fs";
 import path from "node:path";
 import { run } from "./util.mjs";
 
+const GIT_TIMEOUT_MS = 60_000;
+
+// Runs git in cwd; throws on a non-zero exit, otherwise returns trimmed stdout.
 async function git(cwd, args, env) {
-  const r = await run("git", args, { cwd, env, timeoutMs: 60_000 });
-  if (r.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr.trim() || r.stdout.trim()}`);
-  return r.stdout.trim();
+  const result = await run("git", args, { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+  if (result.code !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()}`);
+  }
+  return result.stdout.trim();
 }
 
-/** A throwaway checkout on its own branch. Nothing the builder does can touch the main checkout. */
+// Runs git and ignores the outcome; used where the resource may already be gone.
+async function gitQuiet(cwd, args, env) {
+  await run("git", args, { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+}
+
+// Creates a throwaway worktree on a new branch nightshift/<runId> at baseRef.
 export async function createWorktree({ repo, runId, baseRef = "HEAD", env }) {
   const baseCommit = await git(repo, ["rev-parse", baseRef], env);
-  const dir = path.join(repo, ".nightshift", "wt", runId);
+  const dirPath = path.join(repo, ".nightshift", "wt", runId);
   const branch = `nightshift/${runId}`;
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
-  await git(repo, ["worktree", "add", "-b", branch, dir, baseCommit], env);
-  return { path: dir, branch, baseCommit };
+  fs.mkdirSync(path.dirname(dirPath), { recursive: true });
+  await git(repo, ["worktree", "add", "-b", branch, dirPath, baseCommit], env);
+  return { path: dirPath, branch, baseCommit };
 }
 
-/** Stage everything and list what differs from the base commit as {status, path}. */
+// Stages everything and lists the differences from the base commit as {status, path}.
 export async function changedFiles(wt, env) {
   await git(wt.path, ["add", "-A"], env);
-  const out = await git(wt.path, ["diff", "--cached", "--name-status", "--no-renames", wt.baseCommit], env);
-  return out.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [status, ...rest] = line.split("\t");
-    return { status, path: rest.join("\t") };
-  });
+  const listing = await git(
+    wt.path,
+    ["diff", "--cached", "--name-status", "--no-renames", wt.baseCommit],
+    env,
+  );
+  return listing
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [status, ...rest] = line.split("\t");
+      return { status, path: rest.join("\t") };
+    });
 }
 
+// Unified diff of staged changes against the base commit; expects changedFiles to have staged them.
 export async function diffText(wt, env) {
   return git(wt.path, ["diff", "--cached", "--no-renames", wt.baseCommit], env);
 }
 
+// Stages everything, commits with the nightshift identity, and returns the new HEAD sha.
 export async function commitAll(wt, message, env) {
   await git(wt.path, ["add", "-A"], env);
-  await git(wt.path, ["-c", "user.name=nightshift", "-c", "user.email=nightshift@localhost", "commit", "-q", "-m", message], env);
+  await git(
+    wt.path,
+    ["-c", "user.name=nightshift", "-c", "user.email=nightshift@localhost", "commit", "-q", "-m", message],
+    env,
+  );
   return git(wt.path, ["rev-parse", "HEAD"], env);
 }
 
-/** Remove the checkout and its branch. The commit object stays in the object store until gc. */
+// Removes the checkout and its branch. Never throws if either is already gone.
 export async function discard(repo, wt, env) {
-  await run("git", ["worktree", "remove", "--force", wt.path], { cwd: repo, env, timeoutMs: 60_000 });
-  await run("git", ["branch", "-D", wt.branch], { cwd: repo, env, timeoutMs: 60_000 });
-  await run("git", ["worktree", "prune"], { cwd: repo, env, timeoutMs: 60_000 });
+  await gitQuiet(repo, ["worktree", "remove", "--force", wt.path], env);
+  await gitQuiet(repo, ["branch", "-D", wt.branch], env);
+  await gitQuiet(repo, ["worktree", "prune"], env);
 }
 
-/** Remove only the checkout; the branch stays so a human can open a pull request from it. */
+// Removes only the checkout; the branch stays for review. Never throws.
 export async function keepBranch(repo, wt, env) {
-  await run("git", ["worktree", "remove", "--force", wt.path], { cwd: repo, env, timeoutMs: 60_000 });
-  await run("git", ["worktree", "prune"], { cwd: repo, env, timeoutMs: 60_000 });
+  await gitQuiet(repo, ["worktree", "remove", "--force", wt.path], env);
+  await gitQuiet(repo, ["worktree", "prune"], env);
 }
