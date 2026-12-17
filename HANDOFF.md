@@ -76,6 +76,14 @@ Status: delegation NOT proven and ABANDONED. Deterministic agents are the shippe
 
 ## Scheduling (user): his 5-hour plan window resets at 2:30 AM tonight and again on Friday night. Size work to what fits before a reset; commit one file at a time; keep this file current so a window ending mid-task costs nothing.
 
+## REQUIREMENT R1 (named, judged directly; outranks docs-drift): unattended, logged, killable and resumable
+Three submission requirements from the user, design and build before the docs-drift chore:
+1. SIX CONSECUTIVE HOURS UNATTENDED: the loop runs on a schedule for hours with no human; the log has a clear SESSION_START and SESSION_END.
+2. DURABLE TIMESTAMPED LOG: every step writes a timestamped line to an append-only log OUTSIDE the process (a file), so killing the process loses nothing.
+3. KILL AND RESUME: kill the run mid-step, restart, it picks up at the last saved step and does not redo finished work. Needs a durable CHECKPOINT PER STEP (step name, result, timestamp), not just the end-of-run attestation chain.
+Required deliverable: a resumable run record (state file per run, updated after each step, plus the append-only log; on startup read state and skip completed steps) AND a demo script that ACTUALLY kills the process mid-run and ACTUALLY resumes. No staged demo. If something cannot be done cleanly in the time left, say exactly what is missing instead of showing a fake. A six-hour run can only be claimed after six hours have really elapsed; before that say "designed, compressed run demonstrated".
+Design (agreed to be sent to the user for a nod before building): see "R1 design" below once written.
+
 ## Chore contract (as designed; documented at the top of ops/harness/chore.mjs)
 A chore is `{ name (kebab-case), detect(ctx)->Candidate[], prompt(candidate)->string, allowedPaths(candidate)->string[], check(ctx)->[{name,ok,detail}], finalize?(ctx)->{ok,detail?} }`.
 Candidate `{ id, key, family, title, priority?, data? }`: key = identity of one proposal (a rejected key is not proposed again), family = group (repeated rejections lower its rank). Core must never mention a chore; `ops/test/core-is-chore-agnostic.test.mjs` greps `ops/harness` and `ops/agents` for chore words (dependency, semver, package.json, lockfile, outdated, doc(s), readme, markdown, drift, changelog) and needs `ops/agents` to exist.
