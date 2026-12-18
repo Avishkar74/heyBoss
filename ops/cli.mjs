@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Command line entry point: one run, the continuation of an interrupted run, or a schedule of runs.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chores } from "./chores/index.mjs";
 import { runChore } from "./harness/loop.mjs";
 import { runSchedule } from "./harness/schedule.mjs";
-import { readState, findUnfinished } from "./harness/runrecord.mjs";
+import { appendLog, readState, findUnfinished } from "./harness/runrecord.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
 import { createSonarCloud } from "./harness/sonar.mjs";
 import { strippedEnv } from "./harness/env.mjs";
@@ -34,6 +35,7 @@ import {
   listRepositories,
   notIgnoredError,
   originOf,
+  parseConnection,
   parseTestCommand,
   pollForToken,
   protectPatterns,
@@ -42,11 +44,13 @@ import {
   sameRepository,
   saveConnection,
   saveToken,
+  validateConnection,
   validateToken,
   verifyLocalClone,
 } from "./connect/github.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const CONFIG_FILE = path.join(here, "nightshift.config.json");
 
 const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
@@ -107,6 +111,8 @@ export const MODE_RULES_API_KEY =
   "triage and review: rules only (ANTHROPIC_API_KEY is set, so the model call would use a metered key, not the Claude plan)";
 
 class UsageError extends Error {}
+// Ends the whole session: a schedule must not go on to another cycle.
+class SessionStop extends Error {}
 
 // Importing this module (the tests do) must not start a run.
 if (invokedDirectly()) {
@@ -117,8 +123,10 @@ if (invokedDirectly()) {
     const home = path.resolve(here, "..");
     // A run or schedule with no chore only gets as far as the usage error, so no connection is read for it.
     const fromConnection = usesLocalPath && (target !== undefined || handler === resumeCommand);
-    const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection });
-    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs") });
+    // Read before anything runs; a build cannot change what this session works from.
+    const session = fromConnection ? openSession({ home }) : undefined;
+    const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection, session });
+    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session });
   } catch (error) {
     if (error instanceof UsageError) {
       console.error(`${error.message}\n${USAGE}`);
@@ -163,17 +171,63 @@ function announceMode(flags) {
   return options;
 }
 
-async function runCommand({ target, flags, repo, home, runsDir }) {
+/**
+ * The connection file of home and the harness config, read once. Every later use comes from these bytes;
+ * verify() stops the session when either file on disk no longer has the hash recorded here.
+ */
+export function openSession({ home, configFile = CONFIG_FILE }) {
+  const read = (file) => {
+    try {
+      return { bytes: fs.readFileSync(file), error: null };
+    } catch (error) {
+      return { bytes: null, error: error?.code === "ENOENT" ? null : (error?.code ?? "read error") };
+    }
+  };
+  const hashOf = ({ bytes, error }) =>
+    bytes === null ? (error === null ? "absent" : `unreadable:${error}`) : crypto.createHash("sha256").update(bytes).digest("hex");
+  const connectionFile = connectionFileFor(home);
+  const files = [connectionFile, configFile].map((file) => {
+    const content = read(file);
+    return { file, ...content, hash: hashOf(content) };
+  });
+  const textOf = ({ file, bytes, error }) => {
+    if (error !== null) throw new Error(`could not read ${file}: ${error}`);
+    return bytes === null ? null : bytes.toString("utf8");
+  };
+  const [connection, config] = files;
+  return {
+    // Parsed on each use, so no caller can alter what the next one gets.
+    connection() {
+      const text = textOf(connection);
+      return text === null ? null : parseConnection(text, connection.file);
+    },
+    config() {
+      const text = textOf(config);
+      if (text === null) throw new Error(`${config.file} does not exist`);
+      return JSON.parse(text);
+    },
+    verify() {
+      for (const { file, hash } of files) {
+        if (hashOf(read(file)) !== hash) {
+          throw new SessionStop(`session stopped: ${file} changed after the session started; no further cycle was run`);
+        }
+      }
+    },
+  };
+}
+
+export async function runCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
   const omegaMode = announceMode(flags);
-  const defaults = await connectionDefaults({ repo, home, flags });
+  session ??= openSession({ home, configFile: deps.configFile });
+  const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
+  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
   return 0;
 }
 
-async function resumeCommand({ target, flags, repo, home, runsDir }) {
+async function resumeCommand({ target, flags, repo, home, runsDir, session }) {
   const runId = target === undefined ? findUnfinished(runsDir) : safeId(target);
   if (runId === null) {
     console.error(`no unfinished run in ${runsDir}`);
@@ -190,13 +244,14 @@ async function resumeCommand({ target, flags, repo, home, runsDir }) {
   }
   const chore = knownChore(state.chore);
   const omegaMode = announceMode(flags);
-  const defaults = await connectionDefaults({ repo, home, flags });
+  session ??= openSession({ home });
+  const defaults = await connectionDefaults({ repo, home, flags, connection: session.connection() });
   announceDefaults(defaults);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
+  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session });
   return 0;
 }
 
-async function scheduleCommand({ target, flags, repo, home, runsDir }) {
+export async function scheduleCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
   const chore = knownChore(target);
   const hours = Number(flags.hours);
   if (!Number.isFinite(hours) || hours <= 0) throw new UsageError("--hours must be a positive number");
@@ -214,25 +269,42 @@ async function scheduleCommand({ target, flags, repo, home, runsDir }) {
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
   const omegaMode = announceMode(flags);
-  let announced = announceDefaults(await connectionDefaults({ repo, home, flags }));
+  session ??= openSession({ home, configFile: deps.configFile });
+  const currentDefaults = () => connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
+  let announced = announceDefaults(await currentDefaults());
 
-  const { cycles } = await runSchedule({
+  // runSchedule records a failed cycle and carries on, so a stop is raised beside it. The cycle that met it
+  // never settles: nothing is recorded as its result and no later cycle starts.
+  let stop;
+  const stopped = new Promise((_, reject) => {
+    stop = reject;
+  });
+  const schedule = runSchedule({
     dir,
     sessionId,
     hours,
     everyMs,
     runCycle: async ({ runId }) => {
-      // Read again each cycle: the connection or the repository's origin may have changed since the last one.
-      const defaults = await connectionDefaults({ repo, home, flags });
-      announced = announceDefaults(defaults, announced);
-      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
-      return { decision, reason, resumed };
+      try {
+        session.verify();
+        // The files are frozen, but the repository's origin is checked again: it may have changed.
+        const defaults = await currentDefaults();
+        announced = announceDefaults(defaults, announced);
+        const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+        return { decision, reason, resumed };
+      } catch (error) {
+        if (!(error instanceof SessionStop)) throw error;
+        appendLog(path.join(dir, "log.ndjson"), "session_stopped", { message: error.message, runId: sessionId });
+        stop(error);
+        return new Promise(() => {});
+      }
     },
     afterCycle:
       remote === undefined
         ? undefined
         : ({ cycle, entry }) => publishCycle({ repo, sessionId, remote, branchFlag: flags["publish-branch"], cycle, entry }),
   });
+  const { cycles } = await Promise.race([schedule, stopped]);
 
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
@@ -241,11 +313,11 @@ async function scheduleCommand({ target, flags, repo, home, runsDir }) {
 
 // Where the test command comes from: --test-command, else the connection file of this repository, else
 // (null) the harness config, unchanged.
-export function testCommandFor({ repo, flags = {} }) {
+export function testCommandFor({ repo, flags = {}, connection }) {
   if (flags["test-command"] !== undefined) {
     return { test: testCommandFlag(flags), source: "--test-command" };
   }
-  const github = readConnection(connectionFileFor(repo))?.github;
+  const github = (connection === undefined ? readConnection(connectionFileFor(repo)) : connection)?.github;
   if (!github?.testCommand) return null;
   return {
     test: parseTestCommand(github.testCommand),
@@ -278,9 +350,11 @@ function protectFlag(flags) {
 }
 
 // The repository to run in: --repo, else the connected local clone, else the harness's own directory.
-export function repoDirFor({ flags = {}, home, fromConnection = true }) {
+export function repoDirFor({ flags = {}, home, fromConnection = true, session }) {
   if (flags.repo !== undefined) return path.resolve(flags.repo);
-  const localPath = fromConnection ? readConnection(connectionFileFor(home))?.github?.localPath : undefined;
+  if (!fromConnection) return path.resolve(home);
+  const saved = session ? session.connection() : readConnection(connectionFileFor(home));
+  const localPath = saved === null ? undefined : validateConnection(saved.github).localPath;
   if (!localPath) return path.resolve(home);
   if (!fs.statSync(localPath, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`the connected local clone ${localPath} does not exist; pass --repo or run connect github again`);
@@ -289,13 +363,13 @@ export function repoDirFor({ flags = {}, home, fromConnection = true }) {
   return path.resolve(localPath);
 }
 
-const stringList = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string" && v !== "") : []);
-
 /**
  * What a run takes from the flags and the connection file in home. The connection's commands and paths are
- * used only when the origin of the repository being run is the connected repository.
+ * used only when the origin of the repository being run is the connected repository. A repository that was
+ * itself taken from the connection (its localPath, no --repo) must be that repository, or the run stops.
+ * `connection` is the content read at session start; without it the file is read here.
  */
-export async function connectionDefaults({ repo, home = repo, flags = {}, exec = run }) {
+export async function connectionDefaults({ repo, home = repo, flags = {}, exec = run, connection }) {
   const defaults = {
     test: flags["test-command"] === undefined ? null : { test: testCommandFlag(flags), source: "--test-command" },
     install: flags["install-command"] === undefined ? null : { install: installCommandFlag(flags), source: "--install-command" },
@@ -304,23 +378,29 @@ export async function connectionDefaults({ repo, home = repo, flags = {}, exec =
     note: null,
   };
   // A malformed file throws even when flags give both commands: its protected paths must not be dropped.
-  const github = readConnection(connectionFileFor(home))?.github;
-  if (!github) return defaults;
-  const connected = github.repo?.fullName;
+  const saved = connection === undefined ? readConnection(connectionFileFor(home)) : connection;
+  if (saved === null) return defaults;
+  const github = validateConnection(saved.github);
+  const connected = github.repo.fullName;
   const origin = await originOf(repo, exec);
   if (!sameRepository(origin, connected)) {
-    defaults.note = `connection defaults ignored: the origin of ${repo} is ${describeOrigin(origin)}, the connected repository is ${connected ?? "not recorded"}`;
+    if (flags.repo === undefined && github.localPath) {
+      throw new SessionStop(
+        `the connected local clone ${repo} has origin ${describeOrigin(origin)}, but the connected repository is ${connected}; nothing was run there. Restore the origin, run connect github again, or pass --repo`,
+      );
+    }
+    defaults.note = `connection defaults ignored: the origin of ${repo} is ${describeOrigin(origin)}, the connected repository is ${connected}`;
     return defaults;
   }
-  defaults.test ??= testCommandFor({ repo: home, flags });
+  defaults.test ??= testCommandFor({ repo: home, flags, connection: saved });
   if (!defaults.install && github.installCommand) {
     defaults.install = {
       install: parseTestCommand(github.installCommand, "the install command"),
       source: `.nightshift/connection.json, connected to ${connected}`,
     };
   }
-  defaults.protectedPaths = stringList(github.protectedPaths);
-  defaults.neverExemptPaths = stringList(github.neverExemptPaths);
+  defaults.protectedPaths = [...github.protectedPaths];
+  defaults.neverExemptPaths = [...github.neverExemptPaths];
   return defaults;
 }
 
@@ -377,6 +457,7 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
       readline ??= createInterface({ input: process.stdin, output: process.stdout });
       return readline.question(question);
     });
+  const exec = deps.exec ?? run;
   const context = {
     flags,
     repo,
@@ -389,8 +470,8 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     fetch: deps.fetch ?? globalThis.fetch,
     sleep: deps.sleep ?? ((ms) => delay(ms)),
     now: deps.now ?? Date.now,
-    isIgnored: deps.isIgnored ?? gitIgnores,
-    exec: deps.exec ?? run,
+    isIgnored: deps.isIgnored ?? ((file) => gitIgnores(file, exec)),
+    exec,
     protect,
   };
   try {
@@ -452,7 +533,7 @@ async function connectGitHub(context) {
 
 // The setup step always runs: without a connection default it runs the harness config's install command.
 function noInstallWarning() {
-  const { install } = JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8"));
+  const { install } = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
   const fallback = install ? `"${[install.cmd, ...install.args].join(" ")}" from nightshift.config.json` : "no command";
   return (
     "warning: no install command known for this repository; pass --install-command. " +
@@ -704,19 +785,19 @@ async function git(cwd, args) {
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
-async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults }) {
+async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps = {}) {
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
 
-  const config = applyDefaults(JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8")), defaults);
+  const config = applyDefaults(session.config(), defaults);
   // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
   const builder = createTirionBuilder({ ...config.tirion });
-  const omega = await startOmega({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, ...omegaMode });
+  const omega = await (deps.startOmega ?? startOmega)({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, ...omegaMode });
   try {
-    const record = await runChore({
+    const record = await (deps.runChore ?? runChore)({
       chore: chores[chore](),
       repo,
       config,

@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { strippedEnv } from "../harness/env.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { run } from "../harness/util.mjs";
 
@@ -341,19 +342,25 @@ export function describeOrigin(url) {
   return parts ? `${parts.host}/${parts.path}` : "a local or unrecognised remote";
 }
 
+// The environment of the git children of `connect github`: no token the operator exported reaches them.
+// Built once, because strippedEnv makes temp directories.
+let connectEnv;
+const connectChildEnv = () => (connectEnv ??= strippedEnv());
+
 /** The origin URL of the git work tree at dir, or null. */
-export async function originOf(dir, exec = run) {
-  const result = await exec("git", ["remote", "get-url", "origin"], { cwd: dir });
+export async function originOf(dir, exec = run, env) {
+  const result = await exec("git", ["remote", "get-url", "origin"], { cwd: dir, env });
   return result.code === 0 ? result.stdout.trim() : null;
 }
 
 /** The top of the user's clone at localPath, after checking that its origin is the repository fullName. */
 export async function verifyLocalClone({ localPath, fullName, exec = run }) {
   const dir = path.resolve(localPath);
-  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: dir });
+  const env = connectChildEnv();
+  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: dir, env });
   if (top.code !== 0 || top.stdout.trim() === "") throw new GitHubError("not_a_work_tree", `${dir} is not a git work tree`);
   const root = path.resolve(top.stdout.trim());
-  const origin = await originOf(root, exec);
+  const origin = await originOf(root, exec, env);
   if (!sameRepository(origin, fullName)) {
     throw new GitHubError(
       "origin_mismatch",
@@ -382,8 +389,8 @@ export function protectPatterns(value) {
 }
 
 /** True when git confirms the file is ignored (a tracked file is not). */
-export async function gitIgnores(file) {
-  const result = await run("git", ["check-ignore", "-q", "--", path.basename(file)], { cwd: path.dirname(file) });
+export async function gitIgnores(file, exec = run) {
+  const result = await exec("git", ["check-ignore", "-q", "--", path.basename(file)], { cwd: path.dirname(file), env: connectChildEnv() });
   return result.code === 0;
 }
 
@@ -474,6 +481,48 @@ export function saveConnection({ file, login, repo, connectedAt, ...settings }) 
   return connection;
 }
 
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isText = (value) => typeof value === "string" && value !== "";
+
+function isProtectable(entry) {
+  if (!isText(entry)) return false;
+  try {
+    protectPatterns(entry);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The "github" value of a connection file, checked against what saveConnection writes. Nothing is coerced
+ * or dropped: a wrong field throws, naming the field and never its content.
+ */
+export function validateConnection(github) {
+  const check = (ok, field) => {
+    if (!ok) throw new GitHubError("bad_connection", `invalid field in the connection file: ${field}; run connect github again`);
+  };
+  check(isPlainObject(github), "github");
+  check(isPlainObject(github.repo) && isText(github.repo.fullName), "github.repo.fullName");
+  check(github.localPath === undefined || github.localPath === null || isText(github.localPath), "github.localPath");
+  for (const key of ["testCommand", "installCommand"]) check(github[key] === null || isText(github[key]), `github.${key}`);
+  for (const key of ["protectedPaths", "neverExemptPaths"]) {
+    check(Array.isArray(github[key]) && github[key].every(isProtectable), `github.${key}`);
+  }
+  return github;
+}
+
+/** The parsed content of a connection file's text. A malformed one throws. */
+export function parseConnection(text, file) {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed?.github && typeof parsed.github === "object") return parsed;
+  } catch {
+    // reported below, without the file's content
+  }
+  throw new GitHubError("bad_connection", `${file} is not a connection file; delete it or run connect github again`);
+}
+
 /** The connection file's content, or null when there is none. An unreadable or malformed file throws. */
 export function readConnection(file) {
   let text;
@@ -483,11 +532,5 @@ export function readConnection(file) {
     if (error?.code === "ENOENT") return null;
     throw new GitHubError("read_failed", `could not read ${file}: ${error?.code ?? "read error"}`);
   }
-  try {
-    const parsed = JSON.parse(text);
-    if (parsed?.github && typeof parsed.github === "object") return parsed;
-  } catch {
-    // reported below, without the file's content
-  }
-  throw new GitHubError("bad_connection", `${file} is not a connection file; delete it or run connect github again`);
+  return parseConnection(text, file);
 }
