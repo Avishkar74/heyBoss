@@ -28,6 +28,13 @@ const isUnsafePath = (file) => {
 // Same normalisation as pathMatches in chore.mjs: NFC, forward slashes, lower case.
 const normalisePath = (p) => String(p).normalize("NFC").replace(/\\/g, "/").toLowerCase();
 
+// Removes every trailing "/" by scanning from the end: linear, whatever the input.
+const trimTrailingSlashes = (text) => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end -= 1;
+  return text.slice(0, end);
+};
+
 const MAX_EXEMPTIONS = 3;
 const NEVER_EXEMPT_PREFIXES = [".git/", ".github/", "ops/", "runs/", ".nightshift/"];
 const NEVER_EXEMPT_FILES = ["nightshift.config.json", "sonar-project.properties"];
@@ -41,7 +48,7 @@ const neverExemptNames = (config) => {
   if (!Array.isArray(extra)) return null;
   const names = extra
     .filter((e) => typeof e === "string" && e !== "")
-    .map((e) => normalisePath(e).replace(/\/+$/, "").split("/").pop());
+    .map((e) => trimTrailingSlashes(normalisePath(e)).split("/").pop());
   return new Set([...NEVER_EXEMPT_FILES, ...names]);
 };
 
@@ -50,7 +57,7 @@ const isNeverExempt = (entry, names) => {
   const p = normalisePath(entry).replace(/^\.\/+/, "");
   if (p.split("/").includes(".git")) return true;
   if (NEVER_EXEMPT_PREFIXES.some((prefix) => p.startsWith(prefix) || p === prefix.slice(0, -1))) return true;
-  const base = p.replace(/\/+$/, "").split("/").pop();
+  const base = trimTrailingSlashes(p).split("/").pop();
   return names.has(base);
 };
 
