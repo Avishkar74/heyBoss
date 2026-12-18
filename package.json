@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
-    "coverage:ops": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=ops/lcov.info \"ops/test/**/*.test.mjs\"",
+    "coverage:ops": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=ops/lcov.info --test-reporter=spec --test-reporter-destination=stdout \"ops/test/**/*.test.mjs\"",
     "coverage": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.js\""
   },
   "dependencies": {
