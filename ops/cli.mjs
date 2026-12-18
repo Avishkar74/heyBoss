@@ -15,7 +15,7 @@ import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
 import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
-import { ENV, deliver, loadReportConfig } from "./report/notify.mjs";
+import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
@@ -27,7 +27,7 @@ const USAGE = `usage:
   node ops/cli.mjs resume [<runId>] [--repo <dir>] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
            [--publish <remote> [--publish-branch <name>]] [--rules-only]
-  node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--repo <dir>]
+  node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
 
@@ -38,7 +38,7 @@ const COMMANDS = {
     handler: scheduleCommand,
     flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "rules-only"],
   },
-  report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "test"] },
+  report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
 };
 
 const REPORT_TARGETS = ["dry-run", "telegram"];
@@ -193,6 +193,10 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   const since = isoFlag(flags, "since");
   const until = isoFlag(flags, "until");
   const runs = path.resolve(flags.runs ?? runsDir);
+  const jsonFile = flags.json === undefined ? undefined : path.resolve(flags.json);
+  if (jsonFile !== undefined && fs.statSync(jsonFile, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new UsageError(`--json needs a file path, not a directory: ${flags.json}`);
+  }
 
   const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
   const config = deps.config ?? loadReportConfig(path.join(here, "nightshift.report.json"));
@@ -200,8 +204,11 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   if (flags.test === true) {
     report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
-    report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until });
+    const built = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
+    // Redacted here, before any use: records written before redaction existed may hold a secret.
+    report = redactReport(built, { env });
     process.stdout.write(renderMarkdown(report));
+    if (jsonFile !== undefined) writeReportJson(jsonFile, report);
   }
 
   const chat = telegram({ chatId: config.telegram.chatId });
@@ -217,6 +224,12 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   for (const result of results) log(describeDelivery(result));
   if (targets.includes("dry-run")) log(`dry-run files: ${outDir}`);
   return results.some((r) => r.status === "failed") ? 1 : 0;
+}
+
+// The report object as built, for readers such as the voice bridge. Delivery is not affected.
+function writeReportJson(file, report) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
 }
 
 // One line per notifier: ok, failed or not configured, with the message ids and the provider's answer.

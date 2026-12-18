@@ -1,0 +1,281 @@
+{
+  "generatedAt": "2026-12-18T14:19:56.678Z",
+  "window": {
+    "since": null,
+    "until": null
+  },
+  "headline": "1 need a human, 1 rejected, 1 went wrong, 0 accepted, 5 skipped, 0 failed, 0 incomplete of 6 runs; chain verified.",
+  "counts": {
+    "runs": 6,
+    "accepted": 0,
+    "rejected": 1,
+    "skipped": 5,
+    "failed": 0,
+    "incomplete": 0,
+    "resumed": 0
+  },
+  "sections": {
+    "needsHuman": [
+      {
+        "runId": "compressed-2-c1",
+        "chore": "docs-drift",
+        "title": "Fix 3 drifted references in docs/api.md",
+        "text": "gate could not decide: stage static-analysis is unavailable: no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+        "evidence": {
+          "commit": "49802219dbe96291dcf115a2f70385f838f52bc9",
+          "attestationSeq": 6,
+          "attestationHash": "019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337",
+          "gateStages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        }
+      }
+    ],
+    "wentWrong": [
+      {
+        "runId": "compressed-1",
+        "chore": "schedule",
+        "title": "session",
+        "text": "session was resumed 1 time(s)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": null,
+          "attestationHash": null,
+          "gateStages": []
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "runId": "compressed-2-c1",
+        "chore": "docs-drift",
+        "title": "Fix 3 drifted references in docs/api.md",
+        "text": "the gate could not decide at stage static-analysis [unavailable]: no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass; the run was rejected, not accepted; recorded reason: gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+        "evidence": {
+          "commit": "49802219dbe96291dcf115a2f70385f838f52bc9",
+          "attestationSeq": 6,
+          "attestationHash": "019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337",
+          "gateStages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        }
+      }
+    ],
+    "changed": [],
+    "ran": [
+      {
+        "runId": "compressed-1-c1",
+        "chore": "dependency-watch",
+        "title": null,
+        "text": "decision all-skipped; candidate (none picked)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": 3,
+          "attestationHash": "1422419a75032ac23a3f0f261df9101b83a4d932ab599fa0f809d6ea161962f5",
+          "gateStages": []
+        }
+      },
+      {
+        "runId": "compressed-1-c2",
+        "chore": "dependency-watch",
+        "title": null,
+        "text": "decision all-skipped; candidate (none picked)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": 4,
+          "attestationHash": "851cae6f297a8e68b412d8cbde6454c15c6653e6b72a6406a5a227e31d074548",
+          "gateStages": []
+        }
+      },
+      {
+        "runId": "compressed-1-c3",
+        "chore": "dependency-watch",
+        "title": null,
+        "text": "decision all-skipped; candidate (none picked)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": 5,
+          "attestationHash": "580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee",
+          "gateStages": []
+        }
+      },
+      {
+        "runId": "compressed-2-c1",
+        "chore": "docs-drift",
+        "title": "Fix 3 drifted references in docs/api.md",
+        "text": "decision reject; candidate Fix 3 drifted references in docs/api.md",
+        "evidence": {
+          "commit": "49802219dbe96291dcf115a2f70385f838f52bc9",
+          "attestationSeq": 6,
+          "attestationHash": "019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337",
+          "gateStages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        }
+      },
+      {
+        "runId": "compressed-2-c2",
+        "chore": "docs-drift",
+        "title": null,
+        "text": "decision all-skipped; candidate (none picked)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": 7,
+          "attestationHash": "cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9",
+          "gateStages": []
+        }
+      },
+      {
+        "runId": "compressed-2-c3",
+        "chore": "docs-drift",
+        "title": null,
+        "text": "decision all-skipped; candidate (none picked)",
+        "evidence": {
+          "commit": null,
+          "attestationSeq": 8,
+          "attestationHash": "8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a",
+          "gateStages": []
+        }
+      }
+    ]
+  },
+  "notes": {
+    "wentWrong": null,
+    "ran": null
+  },
+  "integrity": {
+    "chain": {
+      "ok": true,
+      "entries": 9,
+      "head": "8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a",
+      "problem": null
+    },
+    "attested": [
+      {
+        "runId": "compressed-1-c1",
+        "decision": "all-skipped",
+        "inChain": true,
+        "chainDecision": "all-skipped",
+        "matches": true
+      },
+      {
+        "runId": "compressed-1-c2",
+        "decision": "all-skipped",
+        "inChain": true,
+        "chainDecision": "all-skipped",
+        "matches": true
+      },
+      {
+        "runId": "compressed-1-c3",
+        "decision": "all-skipped",
+        "inChain": true,
+        "chainDecision": "all-skipped",
+        "matches": true
+      },
+      {
+        "runId": "compressed-2-c1",
+        "decision": "reject",
+        "inChain": true,
+        "chainDecision": "reject",
+        "matches": true
+      },
+      {
+        "runId": "compressed-2-c2",
+        "decision": "all-skipped",
+        "inChain": true,
+        "chainDecision": "all-skipped",
+        "matches": true
+      },
+      {
+        "runId": "compressed-2-c3",
+        "decision": "all-skipped",
+        "inChain": true,
+        "chainDecision": "all-skipped",
+        "matches": true
+      }
+    ],
+    "problems": [],
+    "unreadable": []
+  },
+  "sessions": [
+    {
+      "sessionId": "compressed-1",
+      "cycles": {
+        "planned": 3,
+        "recorded": 3,
+        "threw": 0
+      },
+      "started": "2026-12-17T21:54:02.180Z",
+      "ended": "2026-12-17T22:01:14.187Z",
+      "hoursElapsed": 0.12
+    },
+    {
+      "sessionId": "compressed-2",
+      "cycles": {
+        "planned": 3,
+        "recorded": 3,
+        "threw": 0
+      },
+      "started": "2026-12-17T22:08:08.080Z",
+      "ended": "2026-12-17T22:10:32.094Z",
+      "hoursElapsed": 0.04
+    }
+  ]
+}

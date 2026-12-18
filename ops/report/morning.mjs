@@ -25,6 +25,10 @@ const SECTION_TITLES = {
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const messageOf = (error) => String(error?.message ?? error);
+// JSON.parse messages quote the input, and a quoted piece of a secret is one no redaction rule can
+// recognise. A parse failure is therefore reported with a fixed reason and nothing from the file.
+const INVALID_JSON = "invalid JSON";
+const parseReason = (error) => (error instanceof SyntaxError ? INVALID_JSON : messageOf(error));
 const str = (value) => (value === undefined || value === null ? null : String(value));
 const short = (hash) => (typeof hash === "string" && hash !== "" ? hash.slice(0, 12) : null);
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -58,7 +62,7 @@ function readJsonObject(file, unreadable) {
     if (!isObject(value)) throw new Error("not a JSON object");
     return value;
   } catch (error) {
-    unreadable.push({ path: file, message: messageOf(error) });
+    unreadable.push({ path: file, message: parseReason(error) });
     return null;
   }
 }
@@ -80,7 +84,7 @@ function readLog(file, unreadable) {
       if (!isObject(value)) throw new Error("not a JSON object");
       events.push(value);
     } catch (error) {
-      unreadable.push({ path: file, message: `line ${index + 1}: ${messageOf(error)}` });
+      unreadable.push({ path: file, message: `line ${index + 1}: ${parseReason(error)}` });
     }
   });
   return events;
@@ -111,6 +115,32 @@ function loadRecords(runsDir, unreadable) {
   return records;
 }
 
+function isJson(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// verifyChain folds a parse error's message into its own, so its "unreadable" text is never passed on
+// unless it is known to hold nothing from the file: a file system error or the fixed anchor message.
+function chainProblem(file, error) {
+  if (!error.startsWith("unreadable: ")) return error;
+  if (/^unreadable: (E[A-Z]+: |head anchor is malformed$)/.test(error)) return error;
+  try {
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+    const bad = lines.findIndex((line) => line.trim() !== "" && !isJson(line));
+    if (bad !== -1) return `unreadable: ${INVALID_JSON} in ${file} line ${bad + 1}`;
+    const anchor = `${file}.head`;
+    if (fs.existsSync(anchor) && !isJson(fs.readFileSync(anchor, "utf8"))) return `unreadable: ${INVALID_JSON} in ${anchor}`;
+  } catch {
+    // Fall through: the cause cannot be located, so no reason is given.
+  }
+  return `unreadable: ${file} (reason withheld)`;
+}
+
 function checkChain(file) {
   if (typeof file !== "string" || file === "") {
     return { ok: false, entries: 0, head: null, problem: "no attestations file was given" };
@@ -123,7 +153,7 @@ function checkChain(file) {
     ok: result?.ok === true,
     entries: Number.isInteger(result?.length) ? result.length : 0,
     head: str(result?.head),
-    problem: result?.ok === true ? null : str(result?.error) ?? "the chain did not verify",
+    problem: result?.ok === true ? null : chainProblem(file, str(result?.error) ?? "the chain did not verify"),
   };
 }
 

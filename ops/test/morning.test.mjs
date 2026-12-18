@@ -246,6 +246,45 @@ test("a malformed state.json is recorded as unreadable and nothing claims nothin
   assert.doesNotMatch(renderPlainText(report), /nothing recorded as failed/);
 });
 
+test("a parse failure reports a fixed reason and quotes nothing from the file", () => {
+  // Built at run time so that no secret-shaped literal is committed, then cut in the middle.
+  const cut = (prefix, body) => [prefix, body].join("").slice(0, 16);
+  const inState = cut("gh" + "p_", "Qz7Xk9Vw3Jm5Nt8Rb2Hd6");
+  const inLog = cut("sk" + "-ant-", "Yf4Lc8Gs2Pq6Uz9Ea3Ko7");
+  const inChain = cut("xo" + "xb-", "Wn5Di1Bv7Mt3Hx9Jr4Ss8");
+  const inAnchor = cut("AK" + "IA", "V6TQ2ZP8LM4XC9RD");
+
+  const assertNoFragment = (report, content) => {
+    for (const out of [JSON.stringify(report), renderMarkdown(report)]) {
+      for (let i = 0; i + 6 <= content.length; i += 1) {
+        assert.ok(!out.includes(content.slice(i, i + 6)), `leaked a fragment at offset ${i}`);
+      }
+    }
+  };
+
+  const ws = workspace();
+  makeRun(ws, { runId: "r1", decision: "accept" });
+  const stateDir = writeDir(ws.runsDir, "bad-state", inState);
+  const logDir = writeDir(ws.runsDir, "bad-log", { runId: "bad-log", chore: "fake-chore", status: "done", createdAt: T0, steps: {} });
+  fs.writeFileSync(path.join(logDir, "log.ndjson"), `{"event":"run_start"}\n${inLog}\n`);
+  const chainText = fs.readFileSync(ws.chain, "utf8");
+  fs.writeFileSync(ws.chain, `${chainText}${inChain}\n`);
+
+  const report = build(ws);
+  for (const content of [inState, inLog, inChain]) assertNoFragment(report, content);
+  assert.deepEqual(report.integrity.unreadable, [
+    { path: path.join(logDir, "log.ndjson"), message: "line 2: invalid JSON" },
+    { path: path.join(stateDir, "state.json"), message: "invalid JSON" },
+  ]);
+  assert.equal(report.integrity.chain.problem, `unreadable: invalid JSON in ${ws.chain} line 2`);
+
+  fs.writeFileSync(ws.chain, chainText);
+  fs.writeFileSync(`${ws.chain}.head`, inAnchor);
+  const anchored = build(ws);
+  assertNoFragment(anchored, inAnchor);
+  assert.equal(anchored.integrity.chain.problem, `unreadable: invalid JSON in ${ws.chain}.head`);
+});
+
 test("demo and omega directories are skipped", () => {
   const ws = workspace();
   writeDir(ws.runsDir, "demo", "{ not json");

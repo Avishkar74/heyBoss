@@ -1,0 +1,31 @@
+# Exact versions of every package in the working voice venv (pip freeze), used as constraints by scripts/setup.ps1.
+# piper-tts 1.9.2 is a recorded exception to the 7-day release-age rule; see HANDOFF.md.
+anyio==4.16.0
+av==19.0.2
+cffi==2.1.1
+click==8.5.1
+colorama==0.4.6
+ctranslate2==4.9.2
+faster-whisper==1.2.1
+filelock==4.4.2
+flatbuffers==25.12.19
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore2==2.18.1
+httpx2==2.18.1
+huggingface_hub==2.7.0
+idna==3.21
+numpy==2.5.5
+onnxruntime==1.32.0
+packaging==26.4
+pathvalidate==3.3.1
+piper-tts==1.9.2
+protobuf==7.37.0
+pycparser==3.12
+PyYAML==6.0.4
+sounddevice==0.5.6
+tokenizers==0.23.3
+tqdm==4.70.1
+truststore==0.10.5
+typing_extensions==4.16.0

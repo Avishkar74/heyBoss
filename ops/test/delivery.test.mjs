@@ -128,6 +128,44 @@ test("slack and discord are not delivery targets", async () => {
   }
 });
 
+test("--json writes the report that was delivered and leaves the sent-once guard alone", async () => {
+  const file = path.join(tempDir(), "deep", "er", "report.json");
+  const { run, calls, lines, journal } = command({ to: "telegram", json: file });
+  assert.equal(await run(), 0);
+  const written = JSON.parse(fs.readFileSync(file, "utf8"));
+  const [entry] = fs.readFileSync(journal, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(reportIdOf(written), entry.reportId, "the file carries the delivered report's id");
+
+  const sends = calls.length;
+  assert.equal(await run(), 0);
+  assert.equal(calls.length, sends, "not sent twice");
+  assert.match(lines.join("\n"), /already sent report/);
+});
+
+test("--json works with the default dry-run target", async () => {
+  const file = path.join(tempDir(), "report.json");
+  const { run, calls } = command({ json: file });
+  assert.equal(await run(), 0);
+  assert.equal(calls.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).generatedAt, NOW());
+});
+
+test("--json refuses a directory before anything is built or sent", async () => {
+  const dir = tempDir();
+  const { run, calls, journal } = command({ to: "telegram", json: dir });
+  await assert.rejects(run(), /--json needs a file path, not a directory/);
+  assert.equal(calls.length, 0);
+  assert.equal(fs.existsSync(journal), false);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("--json writes nothing with --test", async () => {
+  const file = path.join(tempDir(), "report.json");
+  const { run } = command({ to: "telegram", test: true, json: file });
+  assert.equal(await run(), 0);
+  assert.equal(fs.existsSync(file), false);
+});
+
 test("--test sends the test line, not a report, under its own journal id", async () => {
   const { run, calls, lines, journal } = command({ to: "telegram", test: true });
   assert.equal(await run(), 0);

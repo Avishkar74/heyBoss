@@ -1,0 +1,10 @@
+# Direct dependencies of the voice sidecar, pinned exactly; pip resolves what they depend on.
+# Install with scripts/setup.ps1 (wheels only).
+faster-whisper==1.2.1
+# Recorded exception to the 7-day minimum release age: piper-tts 1.9.2 was 3 days old when
+# first installed. See HANDOFF.md.
+piper-tts==1.9.2
+sounddevice==0.5.6
+numpy==2.5.5
+# Optional online voice (VOICE_TTS=edge); uncomment to install.
+# edge-tts==7.4.2

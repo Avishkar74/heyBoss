@@ -47,6 +47,46 @@ export function secretsIn(env) {
   return SECRET_NAMES.map((name) => env?.[name]).filter(isSet);
 }
 
+const UNREDACTABLE = "[unredactable]";
+
+function redactValue(value, key, env, ancestors) {
+  try {
+    if (typeof value === "string") return redactText(value, { env });
+    if (value === null || typeof value !== "object") return value;
+    if (typeof value.toJSON === "function") {
+      const json = value.toJSON(key);
+      if (json !== value) return redactValue(json, key, env, ancestors);
+    }
+    if (ancestors.has(value)) return "[circular]";
+    ancestors.add(value);
+    try {
+      const out = Array.isArray(value) ? new Array(value.length) : {};
+      for (const name of Object.keys(value)) {
+        let copy;
+        try {
+          copy = redactValue(value[name], name, env, ancestors);
+        } catch {
+          copy = UNREDACTABLE;
+        }
+        // defineProperty, so a key such as "__proto__" stays an ordinary key.
+        Object.defineProperty(out, name, { value: copy, enumerable: true, writable: true, configurable: true });
+      }
+      return out;
+    } finally {
+      ancestors.delete(value);
+    }
+  } catch {
+    return UNREDACTABLE;
+  }
+}
+
+// The report boundary: a deep copy with every string value redacted by the value rules, whatever wrote
+// the run record. Keys are never changed and no value is blanked for its key's name, so fields such as
+// sessions and sessionId keep their content. Never throws.
+export function redactReport(report, { env = process.env } = {}) {
+  return redactValue(report, "", env, new Set());
+}
+
 export function sha256(text) {
   return crypto.createHash("sha256").update(String(text)).digest("hex");
 }
