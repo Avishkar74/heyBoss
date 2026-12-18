@@ -86,6 +86,17 @@ Smaller edges:
 - Omega agents are deterministic governed processes with persistent memory, not reasoning agents (see above).
 - Omega's sandbox cannot enforce network "none" on Windows.
 
+## An operational finding: a stale shell environment changed which provider an agent used
+
+This is the kind of failure the project exists to catch, and it happened to us. A long-lived terminal tab inherited an environment from before a credential variable was removed. Everything started from that tab silently kept the old environment, and one cause produced two different symptoms:
+
+- **Tirion's intermittent sign-in failures.** The same Tirion command failed with "isn't signed in" and "This Claude plan is unavailable" in one session and worked later. In the stale tab `claude auth status` reported `authMethod: api_key` with `apiKeySource: ANTHROPIC_API_KEY`, not the Claude plan.
+- **Omega's apparent lack of a model provider.** `omega doctor` and `omega auth status` reported no connected provider and 35 unconfigured vendors, and an earlier check from a different shell concluded Omega had nothing to reason with. Omega's configuration in fact names the `claude-code` backend (`~/.omega/config.json`: `"backend": "claude-code"`, `"model": "claude-opus-5-5"`), which borrows whatever login the local `claude` CLI holds and stores no token of its own. So Omega's answer depends on the shell's Claude login, and a check run in the wrong shell gives the wrong answer.
+
+Confirmed from a fresh shell: after the variable was removed and a new terminal tab was opened, `claude auth status` reported `authMethod: claude.ai` with a Pro subscription, and Omega's `claude-code` backend then answered a real triage decision (`providerId: claude-code:claude-opus-5-5`, `api: claude-code.cli`). Omega's own `omega doctor` and `omega auth status` read the same in the fresh tab as in the stale one ("none connected"), because that backend stores no token of its own; the difference was in which login the local `claude` CLI held.
+
+What we take from it: the provider an agent runs on is a property of the shell environment, not of the repository, and it can change without any error. Two checks come out of this. First, every Tirion and Omega call is run from the operator's terminal and its provider and model line is quoted, so the provider is visible and not assumed (this is a rule in `CLAUDE.md`). Second, after changing credentials, open a fresh shell and confirm `claude auth status` before trusting any result from a long-running tab. We did not detect this automatically: the harness has no check that the provider matches the one the operator intended, and adding one is future work.
+
 ## Running it
 
 ```
