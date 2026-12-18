@@ -87,4 +87,4 @@ node ops/cli.mjs run docs-drift
 node ops/demo/kill-resume.mjs   # the real kill-and-resume demo
 ```
 
-See `DEMO.md` for the three-minute walkthrough and `HANDOFF.md` for current status. MIT licensed.
+See [DEMO.md](DEMO.md) for the three-minute walkthrough and [HANDOFF.md](HANDOFF.md) for current status. MIT licensed.
