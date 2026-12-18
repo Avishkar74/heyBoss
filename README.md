@@ -69,12 +69,12 @@ Tirion wrote every shipped source file under `ops/`; I (the operator's assistant
 
 ## What is not built or not proven (honest edges)
 
-- **The accept path has not been demonstrated.** Accepting needs a SonarQube Cloud analysis of the exact commit. CI analysis currently fails because Automatic Analysis is enabled on the project; it has to be switched off by the project owner. Until a green analysis exists, every run ends in reject on *unavailability*.
+- **The accept path has not been demonstrated.** Accepting needs a SonarQube Cloud analysis of the exact commit, and on the free plan that analysis exists only for pull requests and for main (pushes to other branches upload and are ignored). The loop's rejections so far read "unavailable" for that reason: its worktree branches are never analysed. A real accept needs the harness to open a pull request for the change, which it does not yet do.
 - **The gate's role is proven on unavailability, and on the passing early stages, not on a quality rejection.** Neither chore currently produces a change that Sonar or the tests would genuinely reject, and we did not stage one. Do not read the reject decisions as the gate catching bad code.
 - **A cycle that reaches the build step has run once with a real change** (docs-drift). Dependency-watch cycles in the compressed run were all skipped by Omega's memory; that shows memory working, not a build.
 - **Six hours unattended has not been run.** It can only be claimed after six real hours pass; today it is "designed, compressed run demonstrated". The log will live in `runs/` with GitHub-side push times.
 - A step killed mid-run reruns from its start, so only *completed* steps are skipped; steps must be safe to run twice. The gate checkpoints as one step.
-- The SonarQube main-branch gate and coverage are not yet passing: the analysis cannot run until Automatic Analysis is disabled, and a pull request is required to read a non-main gate on the free plan.
+- **What the Sonar gate's coverage figure covers.** The main-branch gate passes (analysis of the merge commit, six conditions, new-code coverage 100.0), but `sonar.sources` is `src` and the coverage report comes from `npm run coverage`, which runs only the app's tests. So the 100% is about the sample app's two source files. It says nothing about `ops/`, the harness, which is covered by its own suite (`npm --prefix ops test`, 216 tests) but is not measured or gated by SonarQube. Do not read the green gate as coverage of the code the harness runs on. We chose to say this rather than widen the analysis to `ops/`, because the harness tests need Windows process control and a signed-in Tirion that the hosted CI runner does not have.
 - Build-step credential isolation: see the Limitation above.
 - Omega agents are deterministic, not reasoning agents (above).
 
