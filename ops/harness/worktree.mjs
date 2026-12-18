@@ -45,7 +45,7 @@ function hardened(args) {
 async function git(cwd, args, env, { raw = false } = {}) {
   const result = await run("git", hardened(args), { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
   if (result.code !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()}`);
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()} (exit ${result.code}, timedOut ${result.timedOut === true})`);
   }
   return raw ? result.stdout : result.stdout.trim();
 }

@@ -27,6 +27,11 @@ test("changes in the worktree are listed and never touch the main checkout", asy
   await discard(repo, wt);
 });
 
+test("a failing git call reports its exit code and whether it timed out", async () => {
+  const missing = path.join(os.tmpdir(), `wt-missing-${process.pid}-${Date.now()}`);
+  await assert.rejects(changedFiles({ path: missing, baseCommit: "HEAD" }), /^Error: git add -A failed: .*\(exit -1, timedOut false\)$/s);
+});
+
 test("discard removes the checkout and the branch cleanly", async () => {
   const repo = await makeRepo();
   const wt = await createWorktree({ repo, runId: "r2" });
