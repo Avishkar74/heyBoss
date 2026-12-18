@@ -2,6 +2,8 @@
 // Command line entry point: one run, the continuation of an interrupted run, or a schedule of runs.
 import fs from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chores } from "./chores/index.mjs";
 import { runChore } from "./harness/loop.mjs";
@@ -19,27 +21,59 @@ import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mj
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
+import { redactText } from "./harness/redact.mjs";
+import {
+  CLIENT_ID_KEY,
+  DEVICE_PAGE_URL,
+  TOKEN_KEY,
+  connectionFileFor,
+  detectTestCommand,
+  gitIgnores,
+  listRepositories,
+  notIgnoredError,
+  parseTestCommand,
+  pollForToken,
+  readConnection,
+  requestDeviceCode,
+  saveConnection,
+  saveToken,
+  validateToken,
+} from "./connect/github.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const USAGE = `usage:
-  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--rules-only]
-  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--rules-only]
+  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>]] [--rules-only]
+           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--test-command "<cmd>"] [--reauth] [--yes]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
-  run: { handler: runCommand, flags: ["repo", "run-id", "rules-only"] },
-  resume: { handler: resumeCommand, flags: ["repo", "rules-only"] },
+  run: { handler: runCommand, flags: ["repo", "run-id", "test-command", "rules-only"] },
+  resume: { handler: resumeCommand, flags: ["repo", "test-command", "rules-only"] },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "rules-only"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "rules-only"],
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
+  // Here --repo names a GitHub repository (owner/name), not a local directory.
+  connect: { handler: connectCommand, flags: ["client-id", "repo", "test-command", "reauth", "yes"], repoIsName: true },
 };
+
+const GITHUB_SCOPE = "repo";
+const LIST_LIMIT = 50;
+const PICK_ATTEMPTS = 50;
+
+const REGISTRATION_STEPS = `No GitHub client id. Register your own OAuth app once:
+  1. Open GitHub Settings, then Developer settings, then OAuth Apps.
+  2. Choose "New OAuth App" and fill in the form (device flow does not use the callback URL).
+  3. Tick "Enable Device Flow" and register the application.
+  4. Copy the Client ID.
+  5. Set ${CLIENT_ID_KEY}=<client id> in .env.local, or pass --client-id <id>.`;
 
 const REPORT_TARGETS = ["dry-run", "telegram"];
 
@@ -51,7 +85,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes"]);
 
 export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
 export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
@@ -64,15 +98,15 @@ class UsageError extends Error {}
 if (invokedDirectly()) {
   let exitCode = 0;
   try {
-    const { handler, target, flags } = parseCommandLine(process.argv.slice(2));
-    const repo = path.resolve(flags.repo ?? path.join(here, ".."));
+    const { handler, target, flags, repoIsName } = parseCommandLine(process.argv.slice(2));
+    const repo = path.resolve((repoIsName ? undefined : flags.repo) ?? path.join(here, ".."));
     exitCode = await handler({ target, flags, repo, runsDir: path.join(repo, "runs") });
   } catch (error) {
     if (error instanceof UsageError) {
       console.error(`${error.message}\n${USAGE}`);
       exitCode = 2;
     } else {
-      console.error(`run aborted: ${error?.message ?? error}`);
+      console.error(`run aborted: ${redactText(error?.message ?? error)}`);
       exitCode = 1;
     }
   }
@@ -115,7 +149,8 @@ async function runCommand({ target, flags, repo, runsDir }) {
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
   const omegaMode = announceMode(flags);
-  await runOne({ chore, runId, repo, runsDir, omegaMode });
+  const testCommand = announceTestCommand(repo, flags);
+  await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
   return 0;
 }
 
@@ -136,7 +171,8 @@ async function resumeCommand({ target, flags, repo, runsDir }) {
   }
   const chore = knownChore(state.chore);
   const omegaMode = announceMode(flags);
-  await runOne({ chore, runId, repo, runsDir, omegaMode });
+  const testCommand = announceTestCommand(repo, flags);
+  await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
   return 0;
 }
 
@@ -158,6 +194,7 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
   const omegaMode = announceMode(flags);
+  const testCommand = announceTestCommand(repo, flags);
 
   const { cycles } = await runSchedule({
     dir,
@@ -165,7 +202,7 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
     hours,
     everyMs,
     runCycle: async ({ runId }) => {
-      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode });
+      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
       return { decision, reason, resumed };
     },
     afterCycle:
@@ -177,6 +214,195 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
   return 0;
+}
+
+// Where the test command comes from: --test-command, else the connection file of this repository, else
+// (null) the harness config, unchanged.
+export function testCommandFor({ repo, flags = {} }) {
+  if (flags["test-command"] !== undefined) {
+    return { test: testCommandFlag(flags), source: "--test-command" };
+  }
+  const github = readConnection(connectionFileFor(repo))?.github;
+  if (!github?.testCommand) return null;
+  return {
+    test: parseTestCommand(github.testCommand),
+    source: `.nightshift/connection.json, connected to ${github.repo?.fullName ?? "an unnamed repository"}`,
+  };
+}
+
+function testCommandFlag(flags) {
+  try {
+    return parseTestCommand(flags["test-command"]);
+  } catch (error) {
+    throw new UsageError(`--test-command: ${error.message}`);
+  }
+}
+
+function announceTestCommand(repo, flags) {
+  const found = testCommandFor({ repo, flags });
+  if (found) console.log(redactText(`test command: ${[found.test.cmd, ...found.test.args].join(" ")} (from ${found.source})`));
+  return found;
+}
+
+// Connects a GitHub account and records which repository to watch. The second argument exists for tests.
+export async function connectCommand({ target, flags, repo }, deps = {}) {
+  if (target !== "github") throw new UsageError(target === undefined ? "connect what? try: connect github" : `unknown connection: ${target}`);
+  if (flags["test-command"] !== undefined) testCommandFlag(flags);
+
+  const secrets = [];
+  const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
+  const clean = (text) => redactText(text, { env, extra: secrets });
+  const write = deps.write ?? ((line) => console.log(line));
+  const writeError = deps.writeError ?? ((line) => console.error(line));
+  const say = (text) => write(clean(text));
+
+  const clientId = String(flags["client-id"] ?? env[CLIENT_ID_KEY] ?? "").trim();
+  if (clientId === "") {
+    writeError(REGISTRATION_STEPS);
+    return 1;
+  }
+
+  const interactive = deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  let readline;
+  const prompt =
+    deps.prompt ??
+    ((question) => {
+      readline ??= createInterface({ input: process.stdin, output: process.stdout });
+      return readline.question(question);
+    });
+  const context = {
+    flags,
+    repo,
+    env,
+    clientId,
+    secrets,
+    say,
+    interactive,
+    ask: async (question) => String(await prompt(clean(question))).trim(),
+    fetch: deps.fetch ?? globalThis.fetch,
+    sleep: deps.sleep ?? ((ms) => delay(ms)),
+    now: deps.now ?? Date.now,
+    isIgnored: deps.isIgnored ?? gitIgnores,
+  };
+  try {
+    await connectGitHub(context);
+    return 0;
+  } catch (error) {
+    writeError(clean(`connect failed: ${error?.message ?? error}`));
+    return 1;
+  } finally {
+    readline?.close();
+  }
+}
+
+async function connectGitHub(context) {
+  const { flags, repo, say, fetch, now } = context;
+  const { token, login } = await signIn(context);
+
+  const repositories = await listRepositories({ token, fetch });
+  if (repositories.truncated) say(`note: showing only the ${repositories.length} most recently pushed repositories`);
+  const chosen = await chooseRepository(context, repositories);
+  if (!chosen.canPush) say(`warning: this account cannot push to ${chosen.fullName}`);
+  const { command, source } = await chooseTestCommand(context, token, chosen);
+
+  const file = connectionFileFor(repo);
+  saveConnection({
+    file,
+    login,
+    repo: chosen,
+    testCommand: command,
+    testCommandSource: source,
+    connectedAt: new Date(now()).toISOString(),
+  });
+  say("");
+  say(`connected:    ${login}`);
+  say(`repository:   ${chosen.fullName} (${chosen.private ? "private" : "public"})`);
+  say(`branch:       ${chosen.defaultBranch}`);
+  say(`test command: ${command} (${source}; stored, not run)`);
+  say(`saved to:     ${file}`);
+}
+
+// Reuses a stored token that still works; otherwise runs the device flow and saves the new one.
+async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored }) {
+  const existing = String(env[TOKEN_KEY] ?? "").trim();
+  if (existing !== "") secrets.push(existing);
+  if (existing !== "" && flags.reauth !== true) {
+    try {
+      const { login } = await validateToken({ token: existing, fetch });
+      say(`already connected as ${login}`);
+      return { token: existing, login };
+    } catch (error) {
+      say(`the stored token was not accepted (${error.message}); signing in again`);
+    }
+  }
+
+  const envFile = path.join(repo, ".env.local");
+  // Checked before the user is asked to approve anything; saveToken checks again.
+  if (!(await isIgnored(envFile))) throw notIgnoredError(envFile);
+  say(`Requesting the "${GITHUB_SCOPE}" scope: needed to watch private repositories and open pull requests.`);
+  const device = await requestDeviceCode({ clientId, scope: GITHUB_SCOPE, fetch });
+  secrets.push(device.deviceCode);
+  say(`Open ${DEVICE_PAGE_URL} and enter the code: ${device.userCode}`);
+  const token = await pollForToken({ clientId, ...device, fetch, sleep, now });
+  secrets.push(token);
+  const { login, scopes } = await validateToken({ token, fetch });
+  await saveToken({ envFile, token, isIgnored });
+  say(`signed in as ${login} (scopes: ${scopes.join(", ") || "none reported"}); token saved to ${envFile}`);
+  return { token, login };
+}
+
+async function chooseRepository({ flags, say, ask, interactive }, repositories) {
+  if (repositories.length === 0) throw new Error("this account has no repositories to choose from");
+  if (flags.repo !== undefined) {
+    const wanted = flags.repo.toLowerCase();
+    const found = repositories.find((r) => r.fullName.toLowerCase() === wanted);
+    if (!found) throw new Error(`repository ${flags.repo} is not among the repositories this account can access`);
+    return found;
+  }
+  if (!interactive) throw new Error("no terminal to choose a repository in; pass --repo <owner/name>");
+
+  let shown = repositories;
+  for (let attempt = 0; attempt < PICK_ATTEMPTS; attempt += 1) {
+    shown.slice(0, LIST_LIMIT).forEach((r, i) => say(`${String(i + 1).padStart(3)}. ${r.fullName}${r.private ? " (private)" : ""}`));
+    if (shown.length > LIST_LIMIT) say(`     ... ${shown.length - LIST_LIMIT} more; type text to filter`);
+    const answer = await ask("Number to choose, or text to filter (empty shows all): ");
+    if (/^\d+$/.test(answer)) {
+      const picked = shown.slice(0, LIST_LIMIT)[Number(answer) - 1];
+      if (picked) return picked;
+      say(`there is no number ${answer} in the list`);
+      continue;
+    }
+    const matches = repositories.filter((r) => r.fullName.toLowerCase().includes(answer.toLowerCase()));
+    if (matches.length === 0) say(`no repository matches "${answer}"`);
+    else shown = matches;
+  }
+  throw new Error("no repository was chosen");
+}
+
+async function chooseTestCommand({ flags, say, ask, interactive, fetch }, token, { fullName, defaultBranch }) {
+  if (flags["test-command"] !== undefined) return { command: flags["test-command"].trim(), source: "--test-command" };
+
+  let detected = null;
+  try {
+    detected = await detectTestCommand({ token, fullName, defaultBranch, fetch });
+  } catch (error) {
+    say(`could not detect a test command: ${error.message}`);
+  }
+  if (detected && flags.yes === true) return detected;
+  if (!interactive) {
+    throw new Error(
+      detected
+        ? `no terminal to confirm the detected test command "${detected.command}"; pass --yes to accept it, or --test-command`
+        : "no test command was detected and there is no terminal to ask in; pass --test-command",
+    );
+  }
+  if (detected) {
+    const answer = await ask(`Use test command "${detected.command}" (from ${detected.source})? [Y/n] `);
+    if (/^(y|yes)?$/i.test(answer)) return detected;
+  }
+  const command = await ask("Test command for this repository: ");
+  parseTestCommand(command);
+  return { command, source: "entered" };
 }
 
 // Builds the morning report, prints it, and delivers it. With --test, delivers one test line instead,
@@ -316,12 +542,13 @@ async function git(cwd, args) {
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
-async function runOne({ chore, runId, repo, runsDir, omegaMode }) {
+async function runOne({ chore, runId, repo, runsDir, omegaMode, testCommand }) {
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
 
   const config = JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8"));
+  if (testCommand) config.test = testCommand.test;
   // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
@@ -388,11 +615,11 @@ function parseCommandLine(argv) {
 
   // A chore name on its own is short for "run <chore>".
   const command = Object.hasOwn(COMMANDS, words[0] ?? "") ? words.shift() : "run";
-  const { handler, flags: allowed } = COMMANDS[command];
+  const { handler, flags: allowed, repoIsName = false } = COMMANDS[command];
   const unknown = Object.keys(flags).find((name) => !allowed.includes(name));
   if (unknown !== undefined) throw new UsageError(`unknown option for ${command}: --${unknown}`);
   if (words.length > 1) throw new UsageError(`unexpected argument: ${words[1]}`);
-  return { handler, target: words[0], flags };
+  return { handler, target: words[0], flags, repoIsName };
 }
 
 function knownChore(name) {

@@ -120,6 +120,19 @@ test("an unknown option is rejected", async () => {
   });
 });
 
+test("connect and --test-command reject bad arguments with exit 2", async () => {
+  await each([
+    [["connect"], /connect what\?/],
+    [["connect", "elsewhere"], /unknown connection: elsewhere/],
+    [["connect", "github", "--bogus", "1"], /unknown option for connect: --bogus/],
+    [["connect", "github", "--test-command", "a && b"], /--test-command: .*without a shell/],
+  ], async ([args, message]) => {
+    const r = await cli(args);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.match(r.stderr, message);
+  });
+});
+
 test("report --json writes the report file, and refuses a directory", async () => {
   const repo = tempDir();
   const file = path.join(repo, "out", "report.json");
