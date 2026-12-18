@@ -2,10 +2,14 @@
 
 import contextlib
 import io
+import json
 import pathlib
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -268,6 +272,41 @@ class CaptureTest(unittest.TestCase):
         samples = stt.capture_question(frames, speech_probs=self.probabilities(0, 0))
         self.assertEqual(samples.size, 0)
         self.assertEqual(len(list(frames)), 600 - 250)
+
+
+class SelfTestTest(unittest.TestCase):
+    class Speaker:
+        name = "piper"
+
+        def speak(self, _text, playback):
+            playback.put(np.zeros(10, dtype=np.int16), 22050)
+
+    def run_self_test(self, wavs):
+        """(exit code, verdict) with only the named speech fixtures present."""
+        clap = main.TESTS_DIR / "double_clap.wav"
+        out, errors = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            shutil.copy(clap, folder / clap.name)
+            for name in wavs:  # any readable WAV: the transcriber is a fake
+                shutil.copy(clap, folder / name)
+            with mock.patch.object(main, "TESTS_DIR", folder), \
+                    mock.patch.object(main, "make_tts", lambda _name: self.Speaker()), \
+                    mock.patch.object(main.stt, "Transcriber", FakeTranscriber), \
+                    contextlib.redirect_stderr(errors):
+                code = main.self_test(out)
+        return code, json.loads(out.getvalue())
+
+    def test_passes_with_both_speech_fixtures(self):
+        code, verdict = self.run_self_test(("hello.wav", "question.wav"))
+        self.assertEqual((code, verdict["self_test"]), (0, "pass"))
+
+    def test_a_missing_speech_fixture_fails(self):
+        for present, missing in (("hello.wav", "question.wav"), ("question.wav", "hello.wav")):
+            code, verdict = self.run_self_test((present,))
+            self.assertEqual((code, verdict["self_test"]), (1, "fail"))
+            self.assertEqual(verdict["checks"][missing], "fail")
+            self.assertEqual(verdict["checks"][present], "pass")
 
 
 class EvaluateTest(unittest.TestCase):

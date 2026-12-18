@@ -576,12 +576,9 @@ def self_test(out):
     checks["trigger"] = _check(
         lambda: len(list(ClapTrigger(wav_frames(TESTS_DIR / "double_clap.wav")))) == 1)
     for name in ("hello.wav", "question.wav"):
-        path = TESTS_DIR / name
-        if not path.is_file():
-            checks[name] = "skipped"
-        else:
-            checks[name] = _check(
-                lambda: bool(loaded and loaded[0].transcribe(stt.read_wav(path))))
+        path = TESTS_DIR / name  # a missing fixture fails in read_wav, never skips
+        checks[name] = _check(
+            lambda: bool(loaded and loaded[0].transcribe(stt.read_wav(path))))
     result = "fail" if "fail" in checks.values() else "pass"
     out.write(json.dumps({"self_test": result, "checks": checks, "engine": engine.name}) + "\n")
     out.flush()

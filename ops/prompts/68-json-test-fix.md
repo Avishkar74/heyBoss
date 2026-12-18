@@ -1,0 +1,5 @@
+Fix one failing test from prompt 67; change nothing else. Do not run anything; `node --check` is fine. No NOSONAR.
+
+`ops/test/delivery.test.mjs` test "--json works with the default dry-run target" fails: it asserts `JSON.parse(file).generatedAt === NOW()`, but `buildMorningReport` stamps `generatedAt` with the real clock, not the injected `now` (observed: the written file had 2026-12-18T18:06:42.329Z). The export is correct; the assertion is wrong. Do NOT change production code to make the clock injectable and do NOT weaken the test into a no-op. Instead assert what is actually guaranteed: the file parses, `generatedAt` is a valid ISO-8601 string within a few seconds of the real current time, and the parsed object deep-equals the report the dry-run target printed/received (compare a stable field set such as the keys and the `sections`/counts the report builder returns). Check the other two `--json` tests in the same file for the same mistake and fix only if they have it.
+
+Report what you changed.

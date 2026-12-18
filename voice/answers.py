@@ -1,6 +1,12 @@
-"""Rules-only follow-up answers, built from the report and nothing else."""
+"""Rules-only follow-up answers, built from the report and nothing else.
 
+python -m voice.answers --report FILE --question TEXT prints {"answer": "..."}.
+"""
+
+import argparse
+import json
 import re
+import sys
 
 from .briefing import (
     chain_line,
@@ -94,3 +100,24 @@ def answer_question(question, report):
         answer = " ".join(lines)
     assert answer.isascii()
     return answer
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m voice.answers", description=__doc__)
+    parser.add_argument("--report", required=True, help="report JSON file")
+    parser.add_argument("--question", required=True)
+    args = parser.parse_args(argv)
+    try:
+        with open(args.report, encoding="utf-8-sig") as handle:
+            report = json.load(handle)
+        if not isinstance(report, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as error:
+        print(f"cannot read report: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps({"answer": answer_question(args.question, report)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

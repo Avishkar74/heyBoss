@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import pathlib
 import re
@@ -7,6 +9,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from voice import answers  # noqa: E402
 from voice.answers import answer_question  # noqa: E402
 from voice.briefing import build_briefing, to_speech  # noqa: E402
 
@@ -147,6 +150,16 @@ class AnswerTests(unittest.TestCase):
         for question, expected in cases:
             with self.subTest(question=question):
                 self.assertIn(expected, answer_question(question, self.data))
+
+    def test_command_line_prints_the_same_answer_as_one_json_line(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = answers.main(["--report", str(FIXTURE), "--question", "what got rejected"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(out.getvalue()),
+                         {"answer": answer_question("what got rejected", data)})
 
     def test_unknown_question(self):
         self.assertEqual(answer_question("what's on my calendar", self.data), "I don't have that.")

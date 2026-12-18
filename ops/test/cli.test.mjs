@@ -120,6 +120,19 @@ test("an unknown option is rejected", async () => {
   });
 });
 
+test("report --json writes the report file, and refuses a directory", async () => {
+  const repo = tempDir();
+  const file = path.join(repo, "out", "report.json");
+  const ok = await cli(["report", "--json", file, "--repo", repo], { cwd: repo });
+  assert.equal(ok.code, 0, ok.out);
+  assert.equal(typeof JSON.parse(fs.readFileSync(file, "utf8")).headline, "string");
+
+  const refused = await cli(["report", "--json", repo, "--repo", repo], { cwd: repo });
+  assert.equal(refused.code, 2);
+  assert.match(refused.stderr, /--json needs a file path, not a directory/);
+  assert.match(refused.stderr, /--json <file>/);
+});
+
 test("--publish-branch without --publish is rejected", async () => {
   const r = await cliIn(["schedule", "docs-drift", "--hours", "1", "--every", "1h", "--publish-branch", "night"]);
   assert.equal(r.code, 2);
