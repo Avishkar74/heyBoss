@@ -157,3 +157,10 @@ Method: Opus read each module against .spec and its tests, I read attest and gat
 - env.mjs: CORRECT AS WRITTEN, reviewed and accepted (allow-list plus secret-name filter). Note: USERPROFILE/APPDATA/LOCALAPPDATA pass through, so a test child can still find on-disk credentials; env stripping does not confine the filesystem.
 - util.mjs: NEEDED A FIX (timeout killed only the direct child). Edited (prompt 32): taskkill /T /F on Windows, process group on POSIX. HONEST GAP: the tree-kill test (util-treekill.test.mjs, prompt 37 deflaked) checks that the heartbeat stops but was shown to pass against the OLD implementation as well, so it does not prove the fix; attempts to make it discriminating (prompt 35) were abandoned. The fix is justified by inspection and by the real taskkill kills in the demo, not by that test.
 Full ops suite after all of the above: 216/216.
+
+## 2026-12-18: order change, flaky-test hunter first
+
+- Operator order: chores first. nightshift/morning-report is parked (committed and pushed, prompts 38-40 only, no code); nightshift/flaky-hunter is cut fresh from main a08cc7b. Rules: one branch per chore, merge only on its own green PR gate plus the full suite, next branch off main.
+- Prompts 41 (chore: detect by repeated runs, fix the test only, checks same-tests / no-weakening / stable / only-the-test) and 42 (gate: narrow `unprotect` exemption, exact file only, never ops/ .git/ .github/ runs/ config files, max 3). Design risk to flag: a flaky-test fix must edit a test, which protectedPaths forbids; the exemption is the only gate change and 42 spells its limits. Not generated yet.
+- Tirion is blocked: `tirion auth status` shows every provider "not configured" and claude-plan/claude_code say "Claude Code isn't signed in" (needs `claude auth login` in the operator's own terminal, interactive). Prompt 38 failed twice (stop rule), no further attempts until signed in.
+- Main Sonar analysis confirmed published (project_analyses/search lists revision a08cc7b at 2026-12-18T07:53:05Z; API sends no-store, so not a cache effect). README now states the gate's coverage covers the app only (`sonar.sources=src`), not ops/.
