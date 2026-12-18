@@ -309,6 +309,45 @@ class SelfTestTest(unittest.TestCase):
             self.assertEqual(verdict["checks"][present], "pass")
 
 
+class NullSinkTest(unittest.TestCase):
+    def test_off_unless_asked_for(self):
+        self.assertFalse(main.parse_args([]).null_sink)
+        self.assertTrue(main.parse_args(["--null-sink"]).null_sink)
+
+    def test_null_sink_touches_no_device_and_still_plays_everything(self):
+        streams = []
+
+        class Recorded(main._NullStream):
+            def __init__(self):
+                super().__init__()
+                streams.append(self)
+
+        def forbidden():
+            raise AssertionError("--null-sink looked for a speaker")
+
+        events = []
+        with mock.patch.object(main, "pick_output", forbidden), \
+                mock.patch.object(main, "_NullStream", Recorded):
+            playback, name = main.open_output(main.parse_args(["--null-sink"]), events.append)
+            with playback:
+                playback.put(np.ones(2205, dtype=np.int16), 22050)
+                self.assertTrue(playback.finish(timeout=5))
+                # the state machine still sees that audio was played and has ended
+                self.assertIsNotNone(playback.first_audio_at)
+                self.assertIsNotNone(playback.last_end)
+        self.assertEqual(name, "null")
+        self.assertEqual(sum(stream.samples for stream in streams), 2205)
+        self.assertEqual(events, [])
+
+    def test_without_it_the_picked_speaker_is_used(self):
+        with mock.patch.object(main, "pick_output", lambda: (3, "speakers")), \
+                mock.patch.object(main, "Playback") as playback_class:
+            playback, name = main.open_output(main.parse_args([]), self.fail)
+        playback_class.assert_called_once_with(device=3)
+        self.assertIs(playback, playback_class.return_value)
+        self.assertEqual(name, "speakers")
+
+
 class EvaluateTest(unittest.TestCase):
     def test_pass_and_fail(self):
         status, median, line = live_test.evaluate([900, 1000, 1100, 4000, 800], "clap")

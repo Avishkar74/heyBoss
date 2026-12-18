@@ -2,7 +2,7 @@
 // and answers its follow-up question. The briefing comes from voice/briefing.py and the answer from
 // voice/answers.py, both from the report file; this module adds no content of its own.
 //
-// node src/voice/bridge.mjs --report <file> [--no-listen]
+// node src/voice/bridge.mjs --report <file> [--no-listen] [--wav <file>] [--null-sink]
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { reportIdOf } from "../../ops/report/notify.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const USAGE = "usage: node src/voice/bridge.mjs --report <file> [--no-listen]";
+const USAGE = "usage: node src/voice/bridge.mjs --report <file> [--no-listen] [--wav <file>] [--null-sink]";
 
 // Silence from the sidecar for this long means done is not coming. A full briefing is spoken
 // between two events, so this is well over a minute.
@@ -52,7 +52,7 @@ class Exchange {
     this.session = session;
     this.child = child;
     this.settle = settle;
-    this.summary = { events: [], degraded: [], questions: [] };
+    this.summary = { events: [], degraded: [], questions: [], answers: [] };
     this.buffer = "";
     this.finished = false;
     this.timer = null;
@@ -144,6 +144,7 @@ class Exchange {
       const { answer } = JSON.parse(out);
       if (typeof answer !== "string") throw new Error("voice.answers gave no answer");
       this.send({ cmd: "answer", id: event.id, text: answer });
+      this.summary.answers.push(answer);
     } catch (error) {
       // Nothing is sent: the sidecar then says it does not have the answer.
       this.log(`voice answer failed: ${oneLine(error.message)}`);
@@ -194,8 +195,9 @@ class Exchange {
 }
 
 /**
- * One briefing and at most one follow-up question. Resolves with {events, degraded, questions} on
- * done; rejects if the report cannot be briefed, the sidecar dies first or it goes silent.
+ * One briefing and at most one follow-up question. Resolves with {events, degraded, questions,
+ * answers} on done; rejects if the report cannot be briefed, the sidecar dies first or it goes silent.
+ * wav makes the sidecar read that file instead of the microphone; nullSink makes it play nothing.
  */
 export async function runVoice({
   reportFile,
@@ -206,6 +208,8 @@ export async function runVoice({
   stderr = process.stderr,
   answerTimeoutMs = DONE_TIMEOUT_MS,
   listen = true,
+  wav = null,
+  nullSink = false,
   proc = process,
 } = {}) {
   if (!reportFile) throw new Error("a report file is required");
@@ -214,6 +218,9 @@ export async function runVoice({
   session.id = readReportId(session.reportFile);
 
   const args = ["-u", "-m", "voice.main", ...(listen ? [] : ["--no-listen"])];
+  // Resolved here because the sidecar runs from the repository root.
+  if (wav) args.push("--wav", path.resolve(wav));
+  if (nullSink) args.push("--null-sink");
   const child = spawn(python, args, { cwd: ROOT, stdio: ["pipe", "pipe", "inherit"] });
   return new Promise((resolve, reject) => {
     const exchange = new Exchange(session, child, { resolve, reject });
@@ -222,9 +229,11 @@ export async function runVoice({
 }
 
 export function parseArgs(argv) {
-  const options = { reportFile: null, listen: true };
+  const options = { reportFile: null, listen: true, wav: null, nullSink: false };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--no-listen") options.listen = false;
+    else if (argv[i] === "--null-sink") options.nullSink = true;
+    else if (argv[i] === "--wav" && argv[i + 1]) options.wav = argv[(i += 1)];
     else if (argv[i] === "--report" && argv[i + 1]) options.reportFile = argv[(i += 1)];
     else return null;
   }

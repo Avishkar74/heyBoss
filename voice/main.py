@@ -1,4 +1,4 @@
-"""The voice sidecar: python -u -m voice.main [--wav F] [--trigger T] [--no-listen]
+"""The voice sidecar: python -u -m voice.main [--wav F] [--trigger T] [--no-listen] [--null-sink]
 
 Speaks JSON lines over stdio as described in voice/protocol.md. One thread runs
 the state machine; helpers only feed it (stdin commands, mic frames, hotkey
@@ -594,11 +594,22 @@ def output_device(report):
         return None, "none"
 
 
+def open_output(args, emit):
+    """(playback, output name). With --null-sink no output device is looked for or opened."""
+    if args.null_sink:
+        return Playback(stream_factory=lambda _rate, _device: _NullStream()), "null"
+    device, output = output_device(
+        lambda error: emit({"ev": "error", "where": "audio", "message": short_reason(error)}))
+    return Playback(device=device), output
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="python -m voice.main", description=__doc__)
     parser.add_argument("--wav", type=pathlib.Path, help="read input from a WAV, not the mic")
     parser.add_argument("--trigger", choices=TRIGGERS, help="overrides VOICE_TRIGGER")
     parser.add_argument("--no-listen", action="store_true", help="only speak what is sent")
+    parser.add_argument("--null-sink", action="store_true",
+                        help="discard the audio instead of playing it")
     parser.add_argument("--self-test", action="store_true")
     return parser.parse_args(argv)
 
@@ -622,13 +633,12 @@ def main(argv=None):
 
 def _serve(args, emit):
     wanted = (args.trigger or os.environ.get("VOICE_TRIGGER") or "clap").strip().lower()
-    device, output = output_device(
-        lambda error: emit({"ev": "error", "where": "audio", "message": short_reason(error)}))
+    playback, output = open_output(args, emit)
     options = {}
     if args.wav is not None:
         wav = open_wav(args.wav)
         options["opener"] = lambda: wav
-    sidecar = Sidecar(emit, make_tts(), Playback(device=device), wanted=wanted,
+    sidecar = Sidecar(emit, make_tts(), playback, wanted=wanted,
                       listen=not args.no_listen, output=output, **options)
     # Unbuffered, so that exiting while the reader is blocked holds no stdin lock.
     stdin = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)

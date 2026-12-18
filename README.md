@@ -83,6 +83,19 @@ A Python sidecar in `voice/` speaks the morning briefing and answers follow-up q
 
 What is checked and how: the harness (JavaScript under `ops/` and `src/`) is gate-checked by SonarQube Cloud. **The voice layer is Python and sits outside the Sonar analysis; it is covered by its own unit tests (`python -m unittest discover -s voice/tests -t .`), not by Sonar.** It was not added to the analysis to make a number look bigger.
 
+Setup on Windows, safe to re-run (it says what it downloads):
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```
+
+End-to-end check of the Node-to-Python seam with no microphone and no speakers, run by hand and not part of `npm test` (CI has no venv, models or audio stack). The input is synthetic (clap noise bursts plus Piper speech), not a recording, and the audio output is discarded:
+
+```
+voice\.venv\Scripts\python.exe -m voice.tools.make_wake_and_ask   # once
+node scripts/voice-e2e.mjs                                         # voice-e2e: PASS or FAIL <reason>
+```
+
 What is not proven yet: the clap-to-first-audio acceptance (under 1.5 s) has not been measured with a real clap; the clap detector was tuned on synthetic clap files, not a recording; and no human has yet confirmed hearing the output. See HANDOFF.md.
 
 ## Limitations (read this before you trust anything above)

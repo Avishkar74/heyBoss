@@ -97,6 +97,7 @@ test("a full exchange: split lines, briefing on ready, answer on question, resol
   await run.event({ ev: "done", id });
   const summary = await run.result;
   assert.deepStrictEqual(summary.questions, ["-what got rejected"]);
+  assert.deepStrictEqual(summary.answers, ["One run was rejected."]);
   assert.deepStrictEqual(summary.degraded, []);
   assert.deepStrictEqual(summary.events.map((e) => e.ev), ["ready", "ready", "question", "error", "done"]);
   assert.ok(run.child.stdin.writableEnded);
@@ -171,7 +172,7 @@ test("a failed answer sends nothing and the exchange carries on", async () => {
   assert.strictEqual(run.commands().length, 1);
   assert.match(run.stderr.text, /voice answer failed: voice.answers failed: cannot read report/);
   await run.event({ ev: "done", id });
-  await run.result;
+  assert.deepStrictEqual((await run.result).answers, []);
   run.child.emit("close", 0, null);
 });
 
@@ -179,6 +180,32 @@ test("a failed briefing rejects before anything is spawned", async () => {
   const run = await start({ spawnSync: () => ({ status: 1, stdout: "", stderr: "cannot read report: bad" }) });
   await assert.rejects(run.result, /voice.briefing failed: cannot read report: bad/);
   assert.deepStrictEqual(run.spawned, []);
+});
+
+test("--wav and --null-sink are passed to the sidecar, the file as an absolute path", async () => {
+  const run = await start({ wav: "some.wav", nullSink: true });
+  assert.deepStrictEqual(run.spawned, [
+    ["py", "-u", "-m", "voice.main", "--wav", path.resolve("some.wav"), "--null-sink"],
+  ]);
+  run.child.emit("close", 1, null);
+  await assert.rejects(run.result, /exited before done/);
+});
+
+test("parseArgs reads --wav and --null-sink, and rejects --wav without a file", async () => {
+  const { parseArgs } = await load();
+  assert.deepStrictEqual(parseArgs(["--report", "r.json", "--wav", "a.wav", "--null-sink"]), {
+    reportFile: "r.json",
+    listen: true,
+    wav: "a.wav",
+    nullSink: true,
+  });
+  assert.deepStrictEqual(parseArgs(["--report", "r.json"]), {
+    reportFile: "r.json",
+    listen: true,
+    wav: null,
+    nullSink: false,
+  });
+  assert.strictEqual(parseArgs(["--report", "r.json", "--wav"]), null);
 });
 
 test("the Python interpreter: VOICE_PYTHON, else the venv for the platform", async () => {
