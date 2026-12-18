@@ -1,6 +1,19 @@
 {
-  "telegram": { "chatId": null },
-  "slack": { "channelId": null },
-  "discord": { "channelId": null },
-  "window": { "overnightFromHour": 18, "overnightToHour": 9 }
+  "telegram": {
+    "chatId": null
+  },
+  "slack": {
+    "channelId": "C0CTRPQDZ2R",
+    "workspace": "nightshift-uqg9295.slack.com",
+    "channelName": "#nightshift"
+  },
+  "discord": {
+    "channelId": "1583393967460847648",
+    "guildId": "1583393965800034467",
+    "channelName": "#general"
+  },
+  "window": {
+    "overnightFromHour": 18,
+    "overnightToHour": 9
+  }
 }
