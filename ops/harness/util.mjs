@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 export function sha256(text) {
@@ -20,11 +21,16 @@ export function canonical(value) {
   return JSON.stringify(value);
 }
 
-// npm.cmd cannot be spawned without a shell on Windows, so run the CLI script with node instead.
-function resolveCommand(cmd, args) {
-  if (cmd === "npm" || cmd === "npx") {
-    const cli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", `${cmd}-cli.js`);
-    return { cmd: process.execPath, args: [cli, ...args] };
+// npm.cmd cannot be spawned without a shell on Windows, so run the CLI script with node instead. That layout
+// (<node dir>/node_modules/npm) is Windows-only; elsewhere, or when the script is missing, PATH resolves npm.
+export function resolveCommand(
+  cmd,
+  args,
+  { platform = process.platform, execPath = process.execPath, exists = fs.existsSync } = {},
+) {
+  if ((cmd === "npm" || cmd === "npx") && platform === "win32") {
+    const cli = path.win32.join(path.win32.dirname(execPath), "node_modules", "npm", "bin", `${cmd}-cli.js`);
+    if (exists(cli)) return { cmd: execPath, args: [cli, ...args] };
   }
   return { cmd, args };
 }
