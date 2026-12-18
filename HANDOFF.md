@@ -215,3 +215,19 @@ Sonar analyses the JavaScript harness only. The Python voice layer is deliberate
 ### `report --json` clock test (2026-12-18)
 
 The test "--json works with the default dry-run target" (added with prompt 67) failed because `reportCommand` did not pass its injected `now` to `buildMorningReport`, which already accepts one. The test was right and the code was missing a line: fixed in `ops/cli.mjs` (prompt 69), the assertion was NOT loosened. A first attempt (prompt 68) loosened it to wall-clock tolerance; that was wrong, reverted and never committed. The test and the `--json` flag do not exist on main at 1623ead, so this was not a pre-existing failure.
+
+## PLAN: first-run connection experience (operator, 2026-12-19; settled order)
+
+1. **GitHub connection** (branch `nightshift/connect-github`): `node ops/cli.mjs connect github`. Device flow, no hosted callback: prints a short code, the user enters it at github.com/login/device. The token is validated against GitHub's API before it is accepted, written to the user's own git-ignored `.env.local`, and never echoed. Then it lists the user's repositories, the user picks the one to watch, and the harness is configured for it, including its test command. It must work for any user: nothing may assume this repo, org, account or token.
+2. **`doctor` command**: checks every prerequisite in one pass and prints green only for what it actually checked, otherwise a specific fix. Proven by breaking each prerequisite on purpose and confirming the right red line appears; it must never report green without checking.
+3. **Setup wizard**: automates the automatable prerequisites (Slack, Discord, Telegram, Gmail, Calendar, as already specified), after the doctor exists.
+4. **Dashboard**: NOT started. The operator will hand over the spec to be committed byte for byte as `docs/dashboard-spec.md`, as was done for the voice plan.
+
+### Open items for the GitHub step
+
+- Device flow needs a GitHub **OAuth App client id** (a public identifier, no client secret). Registering the app (GitHub Settings, Developer settings, OAuth Apps, enable Device Flow) is the operator's act; it is not done and no client id is invented. The command reads `NIGHTSHIFT_GITHUB_CLIENT_ID` (or `--client-id`) and prints the exact registration steps when it is missing. Tests use a fake GitHub only; a live device-flow run is NOT claimed until the operator registers the app and runs it.
+- Only github.com is supported (no GitHub Enterprise host).
+
+### The one open item that needs the operator in the room
+
+The live clap test (`voice\.venv\Scripts\python.exe -m voice.live_test`, then commit `voice/live_test_result.json`) is owed by the operator at the laptop. It is not simulated and not retried until it passes; the printed reason on INCOMPLETE is the finding. Until it runs, the clap-to-first-audio criterion is NOT met.
