@@ -6,12 +6,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connectCommand, testCommandFor } from "../cli.mjs";
+import { applyDefaults, connectCommand, connectionDefaults, repoDirFor, testCommandFor } from "../cli.mjs";
 import {
   DEVICE_CODE_URL,
   TOKEN_URL,
   connectionFileFor,
+  detectProject,
   detectTestCommand,
+  githubNameOf,
   listRepositories,
   parseTestCommand,
   pollForToken,
@@ -57,7 +59,7 @@ const file = (text) => ({ type: "file", content: Buffer.from(text).toString("bas
 const npmManifest = JSON.stringify({ scripts: { test: "node --test" } });
 
 // A fake GitHub for one user. `polls` are the token endpoint's answers before it grants the token.
-function fakeGitHub({ login, repos, files = { "package.json": npmManifest }, polls = [], token = newToken(), pageSize = 100 }) {
+function fakeGitHub({ login, repos, files = { "package.json": npmManifest }, dirs = [], polls = [], token = newToken(), pageSize = 100 }) {
   const calls = [];
   const deviceCode = "dc-" + random();
   const fetch = async (url, init = {}) => {
@@ -86,14 +88,31 @@ function fakeGitHub({ login, repos, files = { "package.json": npmManifest }, pol
       return reply(200, body, next ? { link: `<https://api.github.com/user/repos?page=${page + 1}>; rel="next"` } : {});
     }
     const name = /\/contents\/?(.*)$/.exec(parsed.pathname)?.[1];
-    if (name === "") return reply(200, Object.keys(files).map((n) => ({ type: "file", name: n })));
+    if (name === "") {
+      return reply(200, [...Object.keys(files).map((n) => ({ type: "file", name: n })), ...dirs.map((n) => ({ type: "dir", name: n }))]);
+    }
     return Object.hasOwn(files, name) ? reply(200, file(files[name])) : reply(404, {});
   };
   return { fetch, calls, token, deviceCode };
 }
 
-// Runs connectCommand against a fake GitHub and captures everything it says.
-async function connect(github, { flags = {}, env, repo = tempDir(), answers = [], interactive = false, isIgnored = ignored } = {}) {
+// A fake git for a clone at `dir` whose origin is `origin` (null: no origin). Every call is recorded.
+function fakeGit({ dir, origin }) {
+  const calls = [];
+  const exec = async (cmd, args, options = {}) => {
+    calls.push({ cmd, args, options });
+    if (args[0] === "rev-parse") return { code: 0, stdout: `${dir ?? options.cwd}\n`, stderr: "" };
+    return origin === null ? { code: 2, stdout: "", stderr: "no such remote" } : { code: 0, stdout: `${origin}\n`, stderr: "" };
+  };
+  return { exec, calls };
+}
+
+// Runs connectCommand against a fake GitHub and captures everything it says. Unless told otherwise, the
+// user has a clone of whichever repository is chosen: the fake git's origin follows --repo.
+async function connect(github, { flags = {}, env, repo = tempDir(), answers = [], interactive = false, isIgnored = ignored, git, local = tempDir() } = {}) {
+  if (local !== null) flags = { local, ...flags };
+  const chosen = flags.repo;
+  const exec = git?.exec ?? fakeGit({ origin: `https://github.com/${chosen ?? "org/beta-two"}.git` }).exec;
   const out = [];
   const questions = [];
   const time = clock();
@@ -113,6 +132,7 @@ async function connect(github, { flags = {}, env, repo = tempDir(), answers = []
       },
       interactive,
       isIgnored,
+      exec,
     },
   );
   const connectionFile = connectionFileFor(repo);
@@ -284,7 +304,8 @@ test("saveToken refuses a file git does not ignore", async () => {
 test("a full connection works for two unrelated users", async () => {
   for (const [login, fullName] of [["alice", "alice/notes"], ["bob-7", "Some-Org/service.api"]]) {
     const github = fakeGitHub({ login, repos: ["x/other", fullName] });
-    const result = await connect(github, { flags: { repo: fullName.toUpperCase(), yes: true } });
+    const local = tempDir();
+    const result = await connect(github, { local, flags: { repo: fullName.toUpperCase(), yes: true } });
     assert.equal(result.code, 0, result.out);
     assert.match(result.out, /Open https:\/\/github\.com\/login\/device and enter the code: ABCD-1234/);
     assert.match(result.out, /"repo" scope/);
@@ -293,8 +314,13 @@ test("a full connection works for two unrelated users", async () => {
       github: {
         login,
         repo: { fullName, defaultBranch: "trunk", private: true, cloneUrl: `https://github.com/${fullName}.git` },
+        localPath: path.resolve(local),
         testCommand: "npm test",
         testCommandSource: "package.json",
+        installCommand: null,
+        installCommandSource: null,
+        protectedPaths: [".github/", ".git/"],
+        neverExemptPaths: ["package.json"],
         connectedAt: "2026-01-01T00:00:05.000Z",
       },
     });
@@ -393,6 +419,15 @@ test("canary: the token appears nowhere but .env.local", async () => {
       ]) {
         await fetchFailure().catch((error) => seen.push(error.message, String(error.stack)));
       }
+      // A clone whose origin URL carries the token, for the right repository and for a wrong one.
+      for (const name of ["u/a", "u/other"]) {
+        const git = fakeGit({ origin: `https://x:${token}@github.com/${name}.git` });
+        const cloned = await connect(github, { git, flags: { repo: "u/a", yes: true } });
+        seen.push(cloned.out, cloned.connectionText);
+        for (const entry of fs.readdirSync(cloned.repo, { recursive: true, withFileTypes: true })) {
+          if (entry.isFile() && entry.name !== ".env.local") seen.push(fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8"));
+        }
+      }
       seen.push(ok.out, ok.connectionText, echoed.out, thrown.out);
     }
   } finally {
@@ -401,6 +436,192 @@ test("canary: the token appears nowhere but .env.local", async () => {
   }
   const everything = [...streams, ...seen].join("\n");
   for (const token of secrets) assert.ok(!everything.includes(token), "the token leaked");
+});
+
+test("the local clone is accepted for https, ssh and .git forms of the origin, whatever the case", async () => {
+  for (const origin of [
+    "https://github.com/Some-Org/Service.api",
+    "https://github.com/some-org/service.api.git",
+    "https://someone@GitHub.com/SOME-ORG/SERVICE.API.git/",
+    "git@github.com:some-org/service.api.git",
+    "ssh://git@github.com/Some-Org/service.api",
+    "ssh://git@ssh.github.com:443/some-org/service.api.git",
+  ]) {
+    const local = tempDir();
+    const github = fakeGitHub({ login: "u", repos: ["Some-Org/service.api"] });
+    const result = await connect(github, { local, git: fakeGit({ origin }), flags: { repo: "some-org/service.api", yes: true } });
+    assert.equal(result.code, 0, `${origin}: ${result.out}`);
+    assert.equal(result.connection.github.localPath, path.resolve(local), origin);
+  }
+});
+
+test("a clone of another repository is refused with both names", async () => {
+  for (const [origin, shown] of [
+    ["git@github.com:other/thing.git", "other/thing"],
+    ["https://gitlab.example/u/a.git", "gitlab.example/u/a.git"],
+    [null, "no origin remote"],
+  ]) {
+    const github = fakeGitHub({ login: "u", repos: ["u/a"] });
+    const result = await connect(github, { git: fakeGit({ origin }), flags: { repo: "u/a", yes: true } });
+    assert.equal(result.code, 1, shown);
+    assert.ok(result.out.includes(`its origin is ${shown}, the chosen repository is u/a`), result.out);
+    assert.equal(result.connection, null);
+  }
+  assert.equal(githubNameOf("C:\\work\\a"), null);
+});
+
+test("without a terminal and without --local the clone command is printed", async () => {
+  const github = fakeGitHub({ login: "u", repos: ["u/a"] });
+  const git = fakeGit({ origin: "https://github.com/u/a" });
+  const result = await connect(github, { local: null, git, flags: { repo: "u/a", yes: true } });
+  assert.equal(result.code, 1);
+  assert.match(result.out, /git clone https:\/\/github\.com\/u\/a\.git /);
+  assert.match(result.out, /--local <path>/);
+  assert.equal(result.connection, null);
+  assert.equal(git.calls.length, 0);
+});
+
+test("the token is never an argument of a child process", async () => {
+  const github = fakeGitHub({ login: "u", repos: ["u/a"] });
+  const git = fakeGit({ origin: "git@github.com:u/a.git" });
+  const result = await connect(github, { git, flags: { repo: "u/a", yes: true } });
+  assert.equal(result.code, 0, result.out);
+  assert.ok(git.calls.length > 0);
+  for (const { cmd, args } of git.calls) {
+    assert.ok(![cmd, ...args].join(" ").includes(github.token));
+    assert.ok(!args.includes("clone"));
+  }
+});
+
+test("the install command comes only from package-lock.json, and --install-command wins", async () => {
+  const lock = { "package.json": npmManifest, "package-lock.json": "{}" };
+  for (const [files, expected] of [
+    [lock, { command: "npm ci --ignore-scripts", source: "package-lock.json" }],
+    [{ "package.json": npmManifest }, null],
+    [{ "pyproject.toml": "", "requirements.txt": "" }, null],
+    [{ "go.mod": "" }, null],
+    [{ "Cargo.toml": "", "Cargo.lock": "" }, null],
+  ]) {
+    const github = fakeGitHub({ login: "u", repos: [], files });
+    const found = await detectProject({ token: github.token, fullName: "u/a", defaultBranch: "trunk", fetch: github.fetch });
+    assert.deepEqual(found.install, expected, Object.keys(files).join());
+  }
+
+  const flags = { repo: "u/a", yes: true };
+  const chosen = await connect(fakeGitHub({ login: "u", repos: ["u/a"], files: lock }), { flags: { ...flags, "install-command": "make deps" } });
+  assert.equal(chosen.connection.github.installCommand, "make deps");
+  assert.equal(chosen.connection.github.installCommandSource, "--install-command");
+
+  const unknown = await connect(fakeGitHub({ login: "u", repos: ["u/a"] }), { flags });
+  assert.match(unknown.out, /no install command known for this repository; pass --install-command/);
+  await assert.rejects(
+    connect(fakeGitHub({ login: "u", repos: ["u/a"] }), { flags: { ...flags, "install-command": "a && b" } }),
+    /--install-command: the install command runs without a shell/,
+  );
+});
+
+test("test locations and manifests are detected, --protect adds to them, and none found is a warning", async () => {
+  const files = { "package.json": npmManifest, "main_test.go": "", "requirements-dev.txt": "", "README.md": "" };
+  const github = fakeGitHub({ login: "u", repos: ["u/a"], files, dirs: ["Tests", "spec", "src"] });
+  const flags = { repo: "u/a", yes: true };
+  const result = await connect(github, { flags: { ...flags, protect: ["qa\\cases", "fixtures/"] } });
+  assert.equal(result.code, 0, result.out);
+  assert.deepEqual(result.connection.github.protectedPaths, [
+    "main_test.go", "Tests/", "spec/", ".github/", ".git/", "qa/cases", "qa/cases/", "fixtures/",
+  ]);
+  assert.deepEqual(result.connection.github.neverExemptPaths, ["package.json", "requirements-dev.txt"]);
+  assert.doesNotMatch(result.out, /may be able to edit your tests/);
+
+  const bare = await connect(fakeGitHub({ login: "u", repos: ["u/a"] }), { flags });
+  assert.match(bare.out, /may be able to edit your tests; name them with --protect <path>/);
+
+  for (const bad of ["/etc", "C:\\tests", "\\\\host\\share", "a/../b", "..", ".", "tests/*"]) {
+    await assert.rejects(connect(fakeGitHub({ login: "u", repos: ["u/a"] }), { flags: { ...flags, protect: [bad] } }), /--protect: /, bad);
+  }
+});
+
+// Writes a connection file into a fresh directory standing for the harness's own.
+function connectedHome(github) {
+  const home = tempDir();
+  const target = connectionFileFor(home);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, JSON.stringify({ github }));
+  return home;
+}
+
+const stored = {
+  repo: { fullName: "o/r" },
+  testCommand: "cargo test",
+  installCommand: "make deps",
+  protectedPaths: ["spec/"],
+  neverExemptPaths: ["Cargo.toml"],
+};
+const base = {
+  test: { cmd: "npm", args: ["test"] },
+  install: { cmd: "npm", args: ["ci"] },
+  protectedPaths: ["test/", ".git/"],
+  neverExemptPaths: ["package.json"],
+};
+
+test("connection defaults apply to the connected repository, after the flags", async () => {
+  const home = connectedHome(stored);
+  const { exec } = fakeGit({ origin: "git@github.com:O/R.git" });
+  const config = applyDefaults(base, await connectionDefaults({ repo: tempDir(), home, exec }));
+  assert.deepEqual(config, {
+    test: { cmd: "cargo", args: ["test"] },
+    install: { cmd: "make", args: ["deps"] },
+    protectedPaths: ["test/", ".git/", "spec/"],
+    neverExemptPaths: ["package.json", "Cargo.toml"],
+  });
+  const flags = { "test-command": "go test", "install-command": "go mod download" };
+  const flagged = applyDefaults(base, await connectionDefaults({ repo: tempDir(), home, flags, exec }));
+  assert.deepEqual(flagged.test, { cmd: "go", args: ["test"] });
+  assert.deepEqual(flagged.install, { cmd: "go", args: ["mod", "download"] });
+});
+
+test("connection paths cannot remove an entry or create a list the configuration lacks", async () => {
+  const home = connectedHome({ ...stored, protectedPaths: [], neverExemptPaths: [] });
+  const { exec } = fakeGit({ origin: "https://github.com/o/r" });
+  const defaults = await connectionDefaults({ repo: tempDir(), home, exec });
+  assert.deepEqual(applyDefaults(base, defaults).protectedPaths, base.protectedPaths);
+  assert.deepEqual(applyDefaults(base, defaults).neverExemptPaths, base.neverExemptPaths);
+  const { neverExemptPaths: _omitted, ...without } = base;
+  assert.equal("neverExemptPaths" in applyDefaults(without, defaults), false);
+});
+
+test("another repository ignores the connection defaults and says so", async () => {
+  const home = connectedHome(stored);
+  for (const origin of ["https://github.com/o/other", null]) {
+    const defaults = await connectionDefaults({ repo: tempDir(), home, exec: fakeGit({ origin }).exec });
+    assert.match(defaults.note, /^connection defaults ignored: .*the connected repository is o\/r$/);
+    assert.doesNotMatch(defaults.note, /\n/);
+    assert.deepEqual(applyDefaults(base, defaults), base);
+  }
+});
+
+test("the connected local clone is the default repository; --repo wins and no file changes nothing", () => {
+  const clone = tempDir();
+  const home = connectedHome({ ...stored, localPath: clone });
+  assert.equal(repoDirFor({ home }), path.resolve(clone));
+  assert.equal(repoDirFor({ home, flags: { repo: home } }), path.resolve(home));
+  assert.equal(repoDirFor({ home, fromConnection: false }), path.resolve(home));
+  const empty = tempDir();
+  assert.equal(repoDirFor({ home: empty }), path.resolve(empty));
+  assert.throws(() => repoDirFor({ home: connectedHome({ ...stored, localPath: path.join(clone, "gone") }) }), /does not exist/);
+});
+
+test("two users and repositories get independent connection files", async () => {
+  const results = [];
+  for (const [login, fullName, dirs] of [["carol", "carol/site", ["e2e"]], ["dan", "dan-co/tool", ["__tests__"]]]) {
+    const local = tempDir();
+    const github = fakeGitHub({ login, repos: [fullName], dirs });
+    results.push({ local, fullName, result: await connect(github, { local, flags: { repo: fullName, yes: true } }) });
+  }
+  const [first, second] = results.map(({ result }) => result.connection.github);
+  assert.notEqual(results[0].result.repo, results[1].result.repo);
+  assert.deepEqual([first.login, first.repo.fullName, first.protectedPaths[0]], ["carol", "carol/site", "e2e/"]);
+  assert.deepEqual([second.login, second.repo.fullName, second.protectedPaths[0]], ["dan", "dan-co/tool", "__tests__/"]);
+  assert.deepEqual([first.localPath, second.localPath], results.map(({ local }) => path.resolve(local)));
 });
 
 test("parseTestCommand splits on spaces and quotes and refuses shell operators", () => {

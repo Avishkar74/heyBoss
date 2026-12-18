@@ -126,6 +126,8 @@ test("connect and --test-command reject bad arguments with exit 2", async () => 
     [["connect", "elsewhere"], /unknown connection: elsewhere/],
     [["connect", "github", "--bogus", "1"], /unknown option for connect: --bogus/],
     [["connect", "github", "--test-command", "a && b"], /--test-command: .*without a shell/],
+    [["connect", "github", "--install-command", "a | b"], /--install-command: .*without a shell/],
+    [["connect", "github", "--protect", "ok", "--protect", "../up"], /--protect: .*must not contain/],
   ], async ([args, message]) => {
     const r = await cli(args);
     assert.equal(r.code, 2, args.join(" "));

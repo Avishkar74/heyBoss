@@ -211,12 +211,44 @@ const TEST_FILES = [
   ["Cargo.toml", "cargo test"],
 ];
 
-/** { command, source } judged from the files at the repository root, or null. Nothing is cloned or run. */
-export async function detectTestCommand({ token, fullName, defaultBranch, fetch }) {
+// The entries at the repository root, with the target to read further files from.
+async function readRoot({ token, fullName, defaultBranch, fetch }) {
   if (!FULL_NAME.test(fullName)) throw new GitHubError("bad_repository", "not a repository name of the form owner/name");
   const target = { token, fetch, fullName, ref: defaultBranch };
   const root = await contents(target);
-  const files = new Set((Array.isArray(root) ? root : []).filter((e) => e?.type === "file").map((e) => e.name));
+  const entries = (Array.isArray(root) ? root : []).filter((e) => typeof e?.name === "string" && e.name !== "");
+  return { target, entries, files: new Set(entries.filter((e) => e.type === "file").map((e) => e.name)) };
+}
+
+const TEST_LOCATIONS = new Set(["test", "tests", "__tests__", "spec", "e2e"]);
+const MANIFESTS = new Set(["package.json", "package-lock.json", "pyproject.toml", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock"]);
+const isRequirements = (name) => name.startsWith("requirements") && name.endsWith(".txt");
+
+// The protected-path patterns for one root entry that holds tests; none for any other entry.
+function testPatterns({ name, type }) {
+  if (type === "file" && name.endsWith("_test.go")) return [name];
+  if (!TEST_LOCATIONS.has(name.toLowerCase())) return [];
+  if (type === "dir") return [`${name}/`];
+  // A symlink or submodule may stand for a directory, so both forms are protected.
+  return type === "file" ? [name] : [name, `${name}/`];
+}
+
+/**
+ * What the repository root says about installing and guarding the project. Only package-lock.json yields an
+ * install command: for other ecosystems installing runs build scripts, so nothing is guessed.
+ */
+export async function detectProject({ token, fullName, defaultBranch, fetch }) {
+  const { entries, files } = await readRoot({ token, fullName, defaultBranch, fetch });
+  return {
+    install: files.has("package-lock.json") ? { command: "npm ci --ignore-scripts", source: "package-lock.json" } : null,
+    testLocations: entries.flatMap(testPatterns),
+    manifests: [...files].filter((name) => MANIFESTS.has(name) || isRequirements(name)),
+  };
+}
+
+/** { command, source } judged from the files at the repository root, or null. Nothing is cloned or run. */
+export async function detectTestCommand({ token, fullName, defaultBranch, fetch }) {
+  const { target, files } = await readRoot({ token, fullName, defaultBranch, fetch });
   if (files.has("package.json") && hasNpmTest(await contents({ ...target, file: "package.json" }))) {
     return { command: "npm test", source: "package.json" };
   }
@@ -228,12 +260,12 @@ export async function detectTestCommand({ token, fullName, defaultBranch, fetch 
  * Splits a test command into { cmd, args } for a spawn without a shell. Quotes group words; shell
  * operators are refused, because without a shell the part after them would silently not run.
  */
-export function parseTestCommand(text) {
+export function parseTestCommand(text, label = "the test command") {
   const words = [];
   let word = null;
   let quote = null;
   for (const char of String(text ?? "")) {
-    if (char === "\n" || char === "\r") throw new GitHubError("bad_command", "the test command must be a single line");
+    if (char === "\n" || char === "\r") throw new GitHubError("bad_command", `${label} must be a single line`);
     if (quote !== null) {
       if (char === quote) quote = null;
       else word += char;
@@ -244,16 +276,109 @@ export function parseTestCommand(text) {
       if (word !== null) words.push(word);
       word = null;
     } else if ("&|;<>".includes(char)) {
-      throw new GitHubError("bad_command", "the test command runs without a shell: & | ; < > are not supported (put them in a script)");
+      throw new GitHubError("bad_command", `${label} runs without a shell: & | ; < > are not supported (put them in a script)`);
     } else {
       word = (word ?? "") + char;
     }
   }
-  if (quote !== null) throw new GitHubError("bad_command", "the test command has an unclosed quote");
+  if (quote !== null) throw new GitHubError("bad_command", `${label} has an unclosed quote`);
   if (word !== null) words.push(word);
-  if (words.length === 0 || words[0] === "") throw new GitHubError("bad_command", "the test command is empty");
+  if (words.length === 0 || words[0] === "") throw new GitHubError("bad_command", `${label} is empty`);
   const [cmd, ...args] = words;
   return { cmd, args };
+}
+
+const GITHUB_HOSTS = new Set(["github.com", "ssh.github.com"]);
+const REMOTE_PROTOCOLS = new Set(["https:", "http:", "ssh:", "git:", "git+ssh:"]);
+const SCP_REMOTE = /^(?:[^@/\s]+@)?([^@:/\s]+):(.*)$/;
+
+// { host, path } of a remote URL, without any user name or password; null when it is not a network URL.
+function remoteParts(url) {
+  const text = String(url ?? "").trim();
+  let host;
+  let pathname;
+  if (text.includes("://")) {
+    let parsed;
+    try {
+      parsed = new URL(text);
+    } catch {
+      return null;
+    }
+    if (!REMOTE_PROTOCOLS.has(parsed.protocol)) return null;
+    host = parsed.hostname;
+    pathname = parsed.pathname;
+  } else {
+    const scp = SCP_REMOTE.exec(text);
+    if (!scp) return null;
+    [, host, pathname] = scp;
+  }
+  let start = 0;
+  let end = pathname.length;
+  while (start < end && pathname[start] === "/") start += 1;
+  while (end > start && pathname[end - 1] === "/") end -= 1;
+  return { host: host.toLowerCase(), path: pathname.slice(start, end) };
+}
+
+/** owner/name of a github.com remote URL (https or ssh form, ".git" removed), or null. */
+export function githubNameOf(url) {
+  const parts = remoteParts(url);
+  if (!parts || !GITHUB_HOSTS.has(parts.host)) return null;
+  const name = parts.path.toLowerCase().endsWith(".git") ? parts.path.slice(0, -4) : parts.path;
+  return FULL_NAME.test(name) ? name : null;
+}
+
+export const sameRepository = (url, fullName) => {
+  const name = githubNameOf(url);
+  return name !== null && name.toLowerCase() === String(fullName ?? "").toLowerCase();
+};
+
+/** An origin URL as it may appear in a message: never the URL itself, which may hold a credential. */
+export function describeOrigin(url) {
+  if (url === null) return "no origin remote";
+  const name = githubNameOf(url);
+  if (name !== null) return name;
+  const parts = remoteParts(url);
+  return parts ? `${parts.host}/${parts.path}` : "a local or unrecognised remote";
+}
+
+/** The origin URL of the git work tree at dir, or null. */
+export async function originOf(dir, exec = run) {
+  const result = await exec("git", ["remote", "get-url", "origin"], { cwd: dir });
+  return result.code === 0 ? result.stdout.trim() : null;
+}
+
+/** The top of the user's clone at localPath, after checking that its origin is the repository fullName. */
+export async function verifyLocalClone({ localPath, fullName, exec = run }) {
+  const dir = path.resolve(localPath);
+  const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: dir });
+  if (top.code !== 0 || top.stdout.trim() === "") throw new GitHubError("not_a_work_tree", `${dir} is not a git work tree`);
+  const root = path.resolve(top.stdout.trim());
+  const origin = await originOf(root, exec);
+  if (!sameRepository(origin, fullName)) {
+    throw new GitHubError(
+      "origin_mismatch",
+      `${root} is not a clone of the chosen repository: its origin is ${describeOrigin(origin)}, the chosen repository is ${fullName}`,
+    );
+  }
+  return root;
+}
+
+const PATH_GLOBS = /[*?[\]{}!]/;
+
+/**
+ * The protected-path patterns for one --protect value. A pattern ending in "/" covers a directory and any
+ * other names one file, so a value without the slash yields both.
+ */
+export function protectPatterns(value) {
+  const text = String(value ?? "").trim().replaceAll("\\", "/");
+  const bad = (why) => new GitHubError("bad_path", `"${value}" ${why}`);
+  if (text.startsWith("/") || /^[A-Za-z]:/.test(text)) throw bad("is absolute; give a path relative to the repository root");
+  const segments = text.split("/").filter((s) => s !== "" && s !== ".");
+  if (segments.includes("..")) throw bad('must not contain ".."');
+  if (segments.length === 0) throw bad("does not name a file or directory");
+  if (PATH_GLOBS.test(text)) throw bad("has wildcard characters, which are not supported");
+  const clean = segments.join("/");
+  return text.endsWith("/") ? [`${clean}/`] : [clean, `${clean}/`];
 }
 
 /** True when git confirms the file is ignored (a tracked file is not). */
@@ -327,14 +452,20 @@ export async function saveToken({ envFile, token, isIgnored = gitIgnores }) {
 export const connectionFileFor = (repoDir) => path.join(repoDir, ".nightshift", "connection.json");
 
 // Only the named fields are written, so nothing else (a token, above all) can reach the file.
-export function saveConnection({ file, login, repo, testCommand, testCommandSource, connectedAt }) {
+export function saveConnection({ file, login, repo, connectedAt, ...settings }) {
   const { fullName, defaultBranch, private: isPrivate, cloneUrl } = repo;
+  const { localPath, testCommand, testCommandSource, installCommand, installCommandSource, protectedPaths, neverExemptPaths } = settings;
   const connection = {
     github: {
       login,
       repo: { fullName, defaultBranch, private: isPrivate, cloneUrl },
+      localPath,
       testCommand,
       testCommandSource,
+      installCommand,
+      installCommandSource,
+      protectedPaths,
+      neverExemptPaths,
       connectedAt,
     },
   };

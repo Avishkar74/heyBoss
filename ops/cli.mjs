@@ -27,41 +27,53 @@ import {
   DEVICE_PAGE_URL,
   TOKEN_KEY,
   connectionFileFor,
+  describeOrigin,
+  detectProject,
   detectTestCommand,
   gitIgnores,
   listRepositories,
   notIgnoredError,
+  originOf,
   parseTestCommand,
   pollForToken,
+  protectPatterns,
   readConnection,
   requestDeviceCode,
+  sameRepository,
   saveConnection,
   saveToken,
   validateToken,
+  verifyLocalClone,
 } from "./connect/github.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const USAGE = `usage:
-  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--rules-only]
-  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--rules-only]
-  node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--test-command "<cmd>"] [--reauth] [--yes]
+           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
+           [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
-  run: { handler: runCommand, flags: ["repo", "run-id", "test-command", "rules-only"] },
-  resume: { handler: resumeCommand, flags: ["repo", "test-command", "rules-only"] },
+  run: { handler: runCommand, flags: ["repo", "run-id", "test-command", "install-command", "rules-only"], usesLocalPath: true },
+  resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only"], usesLocalPath: true },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "rules-only"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "install-command", "rules-only"],
+    usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
   // Here --repo names a GitHub repository (owner/name), not a local directory.
-  connect: { handler: connectCommand, flags: ["client-id", "repo", "test-command", "reauth", "yes"], repoIsName: true },
+  connect: {
+    handler: connectCommand,
+    flags: ["client-id", "repo", "local", "test-command", "install-command", "protect", "reauth", "yes"],
+    repoIsName: true,
+  },
 };
 
 const GITHUB_SCOPE = "repo";
@@ -86,6 +98,8 @@ const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
 const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes"]);
+// Flags that may be given more than once: their value is a list.
+const REPEATABLE_FLAGS = new Set(["protect"]);
 
 export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
 export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
@@ -98,9 +112,13 @@ class UsageError extends Error {}
 if (invokedDirectly()) {
   let exitCode = 0;
   try {
-    const { handler, target, flags, repoIsName } = parseCommandLine(process.argv.slice(2));
-    const repo = path.resolve((repoIsName ? undefined : flags.repo) ?? path.join(here, ".."));
-    exitCode = await handler({ target, flags, repo, runsDir: path.join(repo, "runs") });
+    const { handler, target, flags, repoIsName, usesLocalPath } = parseCommandLine(process.argv.slice(2));
+    // The harness's own directory: where connect saves its connection file.
+    const home = path.resolve(here, "..");
+    // A run or schedule with no chore only gets as far as the usage error, so no connection is read for it.
+    const fromConnection = usesLocalPath && (target !== undefined || handler === resumeCommand);
+    const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection });
+    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs") });
   } catch (error) {
     if (error instanceof UsageError) {
       console.error(`${error.message}\n${USAGE}`);
@@ -145,16 +163,17 @@ function announceMode(flags) {
   return options;
 }
 
-async function runCommand({ target, flags, repo, runsDir }) {
+async function runCommand({ target, flags, repo, home, runsDir }) {
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
   const omegaMode = announceMode(flags);
-  const testCommand = announceTestCommand(repo, flags);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
+  const defaults = await connectionDefaults({ repo, home, flags });
+  announceDefaults(defaults);
+  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
   return 0;
 }
 
-async function resumeCommand({ target, flags, repo, runsDir }) {
+async function resumeCommand({ target, flags, repo, home, runsDir }) {
   const runId = target === undefined ? findUnfinished(runsDir) : safeId(target);
   if (runId === null) {
     console.error(`no unfinished run in ${runsDir}`);
@@ -171,12 +190,13 @@ async function resumeCommand({ target, flags, repo, runsDir }) {
   }
   const chore = knownChore(state.chore);
   const omegaMode = announceMode(flags);
-  const testCommand = announceTestCommand(repo, flags);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
+  const defaults = await connectionDefaults({ repo, home, flags });
+  announceDefaults(defaults);
+  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
   return 0;
 }
 
-async function scheduleCommand({ target, flags, repo, runsDir }) {
+async function scheduleCommand({ target, flags, repo, home, runsDir }) {
   const chore = knownChore(target);
   const hours = Number(flags.hours);
   if (!Number.isFinite(hours) || hours <= 0) throw new UsageError("--hours must be a positive number");
@@ -194,7 +214,7 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
   const omegaMode = announceMode(flags);
-  const testCommand = announceTestCommand(repo, flags);
+  let announced = announceDefaults(await connectionDefaults({ repo, home, flags }));
 
   const { cycles } = await runSchedule({
     dir,
@@ -202,7 +222,10 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
     hours,
     everyMs,
     runCycle: async ({ runId }) => {
-      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, testCommand });
+      // Read again each cycle: the connection or the repository's origin may have changed since the last one.
+      const defaults = await connectionDefaults({ repo, home, flags });
+      announced = announceDefaults(defaults, announced);
+      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults });
       return { decision, reason, resumed };
     },
     afterCycle:
@@ -238,16 +261,100 @@ function testCommandFlag(flags) {
   }
 }
 
-function announceTestCommand(repo, flags) {
-  const found = testCommandFor({ repo, flags });
-  if (found) console.log(redactText(`test command: ${[found.test.cmd, ...found.test.args].join(" ")} (from ${found.source})`));
-  return found;
+function installCommandFlag(flags) {
+  try {
+    return parseTestCommand(flags["install-command"], "the install command");
+  } catch (error) {
+    throw new UsageError(`--install-command: ${error.message}`);
+  }
+}
+
+function protectFlag(flags) {
+  try {
+    return [flags.protect ?? []].flat().flatMap(protectPatterns);
+  } catch (error) {
+    throw new UsageError(`--protect: ${error.message}`);
+  }
+}
+
+// The repository to run in: --repo, else the connected local clone, else the harness's own directory.
+export function repoDirFor({ flags = {}, home, fromConnection = true }) {
+  if (flags.repo !== undefined) return path.resolve(flags.repo);
+  const localPath = fromConnection ? readConnection(connectionFileFor(home))?.github?.localPath : undefined;
+  if (!localPath) return path.resolve(home);
+  if (!fs.statSync(localPath, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`the connected local clone ${localPath} does not exist; pass --repo or run connect github again`);
+  }
+  console.log(redactText(`repository: ${localPath} (from .nightshift/connection.json)`));
+  return path.resolve(localPath);
+}
+
+const stringList = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string" && v !== "") : []);
+
+/**
+ * What a run takes from the flags and the connection file in home. The connection's commands and paths are
+ * used only when the origin of the repository being run is the connected repository.
+ */
+export async function connectionDefaults({ repo, home = repo, flags = {}, exec = run }) {
+  const defaults = {
+    test: flags["test-command"] === undefined ? null : { test: testCommandFlag(flags), source: "--test-command" },
+    install: flags["install-command"] === undefined ? null : { install: installCommandFlag(flags), source: "--install-command" },
+    protectedPaths: [],
+    neverExemptPaths: [],
+    note: null,
+  };
+  // A malformed file throws even when flags give both commands: its protected paths must not be dropped.
+  const github = readConnection(connectionFileFor(home))?.github;
+  if (!github) return defaults;
+  const connected = github.repo?.fullName;
+  const origin = await originOf(repo, exec);
+  if (!sameRepository(origin, connected)) {
+    defaults.note = `connection defaults ignored: the origin of ${repo} is ${describeOrigin(origin)}, the connected repository is ${connected ?? "not recorded"}`;
+    return defaults;
+  }
+  defaults.test ??= testCommandFor({ repo: home, flags });
+  if (!defaults.install && github.installCommand) {
+    defaults.install = {
+      install: parseTestCommand(github.installCommand, "the install command"),
+      source: `.nightshift/connection.json, connected to ${connected}`,
+    };
+  }
+  defaults.protectedPaths = stringList(github.protectedPaths);
+  defaults.neverExemptPaths = stringList(github.neverExemptPaths);
+  return defaults;
+}
+
+// The configuration of a run. Connection paths are only ever added to the configured lists. A list the
+// configuration lacks stays absent, because the gate fails closed without it.
+export function applyDefaults(config, defaults) {
+  const out = { ...config };
+  if (defaults.test) out.test = defaults.test.test;
+  if (defaults.install) out.install = defaults.install.install;
+  for (const key of ["protectedPaths", "neverExemptPaths"]) {
+    if (Array.isArray(config[key])) out[key] = [...new Set([...config[key], ...defaults[key]])];
+  }
+  return out;
+}
+
+// Prints what the run takes from flags and the connection, unless it is what was printed last. Returns the text.
+function announceDefaults({ test, install, protectedPaths, note }, previous = "") {
+  const line = (label, command, source) => `${label}: ${[command.cmd, ...command.args].join(" ")} (from ${source})`;
+  const lines = [];
+  if (note) lines.push(note);
+  if (test) lines.push(line("test command", test.test, test.source));
+  if (install) lines.push(line("install command", install.install, install.source));
+  if (protectedPaths.length > 0) lines.push(`also protected (from the connection): ${protectedPaths.join(", ")}`);
+  const text = redactText(lines.join("\n"));
+  if (text !== "" && text !== previous) console.log(text);
+  return text;
 }
 
 // Connects a GitHub account and records which repository to watch. The second argument exists for tests.
 export async function connectCommand({ target, flags, repo }, deps = {}) {
   if (target !== "github") throw new UsageError(target === undefined ? "connect what? try: connect github" : `unknown connection: ${target}`);
   if (flags["test-command"] !== undefined) testCommandFlag(flags);
+  if (flags["install-command"] !== undefined) installCommandFlag(flags);
+  const protect = protectFlag(flags);
 
   const secrets = [];
   const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
@@ -283,6 +390,8 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     sleep: deps.sleep ?? ((ms) => delay(ms)),
     now: deps.now ?? Date.now,
     isIgnored: deps.isIgnored ?? gitIgnores,
+    exec: deps.exec ?? run,
+    protect,
   };
   try {
     await connectGitHub(context);
@@ -303,23 +412,76 @@ async function connectGitHub(context) {
   if (repositories.truncated) say(`note: showing only the ${repositories.length} most recently pushed repositories`);
   const chosen = await chooseRepository(context, repositories);
   if (!chosen.canPush) say(`warning: this account cannot push to ${chosen.fullName}`);
+  const localPath = await chooseLocalClone(context, chosen);
   const { command, source } = await chooseTestCommand(context, token, chosen);
+  const project = await inspectProject(context, token, chosen);
+  const install =
+    flags["install-command"] === undefined
+      ? project.install
+      : { command: flags["install-command"].trim(), source: "--install-command" };
+  const protectedPaths = [...new Set([...project.testLocations, ".github/", ".git/", ...context.protect])];
 
   const file = connectionFileFor(repo);
   saveConnection({
     file,
     login,
     repo: chosen,
+    localPath,
     testCommand: command,
     testCommandSource: source,
+    installCommand: install?.command ?? null,
+    installCommandSource: install?.source ?? null,
+    protectedPaths,
+    neverExemptPaths: project.manifests,
     connectedAt: new Date(now()).toISOString(),
   });
   say("");
   say(`connected:    ${login}`);
   say(`repository:   ${chosen.fullName} (${chosen.private ? "private" : "public"})`);
   say(`branch:       ${chosen.defaultBranch}`);
+  say(`local clone:  ${localPath}`);
   say(`test command: ${command} (${source}; stored, not run)`);
+  if (install) say(`install:      ${install.command} (${install.source}; stored, not run)`);
+  say(`protected:    ${protectedPaths.join(", ")}`);
   say(`saved to:     ${file}`);
+  if (!install) say(noInstallWarning());
+  if (project.testLocations.length === 0 && context.protect.length === 0) {
+    say("warning: no test location was detected; the agent may be able to edit your tests; name them with --protect <path>");
+  }
+}
+
+// The setup step always runs: without a connection default it runs the harness config's install command.
+function noInstallWarning() {
+  const { install } = JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8"));
+  const fallback = install ? `"${[install.cmd, ...install.args].join(" ")}" from nightshift.config.json` : "no command";
+  return (
+    "warning: no install command known for this repository; pass --install-command. " +
+    `Until then the install step is not skipped: it runs ${fallback}, and where that fails the run is rejected`
+  );
+}
+
+// The user clones the repository themselves, so the token is never handed to git.
+async function chooseLocalClone({ flags, say, ask, interactive, exec }, { fullName, cloneUrl }) {
+  const clone = `git clone ${cloneUrl || `https://github.com/${fullName}.git`}`;
+  let localPath = flags.local;
+  if (localPath === undefined && interactive) {
+    say(`A local clone of ${fullName} is needed. If you have none, run this yourself: ${clone}`);
+    // Surrounding quotes come with a pasted path.
+    localPath = (await ask("Path of your local clone: ")).replace(/^(["'])(.*)\1$/, "$2");
+  }
+  if (!localPath) {
+    throw new Error(`no local clone of ${fullName} given. Clone it yourself with: ${clone} then run connect again with --local <path>`);
+  }
+  return verifyLocalClone({ localPath, fullName, exec });
+}
+
+async function inspectProject({ say, fetch }, token, { fullName, defaultBranch }) {
+  try {
+    return await detectProject({ token, fullName, defaultBranch, fetch });
+  } catch (error) {
+    say(`could not inspect the repository root: ${error.message}`);
+    return { install: null, testLocations: [], manifests: [] };
+  }
 }
 
 // Reuses a stored token that still works; otherwise runs the device flow and saves the new one.
@@ -542,13 +704,12 @@ async function git(cwd, args) {
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
-async function runOne({ chore, runId, repo, runsDir, omegaMode, testCommand }) {
+async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults }) {
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
 
-  const config = JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8"));
-  if (testCommand) config.test = testCommand.test;
+  const config = applyDefaults(JSON.parse(fs.readFileSync(path.join(here, "nightshift.config.json"), "utf8")), defaults);
   // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
@@ -609,17 +770,17 @@ function parseCommandLine(argv) {
     }
     const value = argv[i + 1];
     if (!value || value.startsWith("--")) throw new UsageError(`${argv[i]} needs a value`);
-    flags[name] = value;
+    flags[name] = REPEATABLE_FLAGS.has(name) ? [...(flags[name] ?? []), value] : value;
     i += 1;
   }
 
   // A chore name on its own is short for "run <chore>".
   const command = Object.hasOwn(COMMANDS, words[0] ?? "") ? words.shift() : "run";
-  const { handler, flags: allowed, repoIsName = false } = COMMANDS[command];
+  const { handler, flags: allowed, repoIsName = false, usesLocalPath = false } = COMMANDS[command];
   const unknown = Object.keys(flags).find((name) => !allowed.includes(name));
   if (unknown !== undefined) throw new UsageError(`unknown option for ${command}: --${unknown}`);
   if (words.length > 1) throw new UsageError(`unexpected argument: ${words[1]}`);
-  return { handler, target: words[0], flags, repoIsName };
+  return { handler, target: words[0], flags, repoIsName, usesLocalPath };
 }
 
 function knownChore(name) {
