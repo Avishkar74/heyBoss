@@ -77,11 +77,13 @@ Delivery was proven on 2026-12-18 through the same command a real night uses: `r
 
 One property of Telegram's Bot API cannot be avoided: the bot token is part of the request URL (`/bot<token>/sendMessage`). The harness never logs, journals or reports it, and its redaction covers it, but it is in the URL and therefore visible to anything that records full request URLs on this machine, such as a proxy. The token comes only from `.env.local`, which is not committed.
 
-## The voice layer (in progress, Python, outside Sonar)
+## The voice layer (Python sidecar outside Sonar, Node bridge inside it)
 
 A Python sidecar in `voice/` speaks the morning briefing and answers follow-up questions. It is ears and mouth only: the briefing text is generated from the run record (`voice/briefing.py`), never softer than the record, and answers come from the record by rules (`voice/answers.py`) or the sidecar says "I don't have that." Trigger is a double clap, with a hotkey (Ctrl+Alt+J) fallback; if the microphone is missing, blocked or cannot open, the sidecar says so in its event stream and out loud and falls back to the hotkey instead of pretending it heard something.
 
-What is checked and how: the harness (JavaScript under `ops/` and `src/`) is gate-checked by SonarQube Cloud. **The voice layer is Python and sits outside the Sonar analysis; it is covered by its own unit tests (`python -m unittest discover -s voice/tests -t .`), not by Sonar.** It was not added to the analysis to make a number look bigger.
+What is checked and how: the harness (JavaScript under `ops/` and `src/`, including the Node bridge `src/voice/bridge.mjs`) is gate-checked by SonarQube Cloud. **The Python voice code in `voice/` sits outside the Sonar analysis; it is covered by its own unit tests (`python -m unittest discover -s voice/tests -t .`), not by Sonar.** It was not added to the analysis to make a number look bigger.
+
+Reports stay clean on the way to the voice: every string in the morning report is redacted at the report boundary (`redactReport`, value-based, applied before the markdown, the `--json` file and delivery are produced), and corrupt files are reported with a fixed reason that quotes nothing from the file. Redaction also happens when run records are written, so this is defence in depth, not a single point.
 
 Setup on Windows, safe to re-run (it says what it downloads):
 
@@ -96,7 +98,15 @@ voice\.venv\Scripts\python.exe -m voice.tools.make_wake_and_ask   # once
 node scripts/voice-e2e.mjs                                         # voice-e2e: PASS or FAIL <reason>
 ```
 
-What is not proven yet: the clap-to-first-audio acceptance (under 1.5 s) has not been measured with a real clap; the clap detector was tuned on synthetic clap files, not a recording; and no human has yet confirmed hearing the output. See HANDOFF.md.
+What the end-to-end check proves, and what it does not: `node scripts/voice-e2e.mjs` passed 4 of 4 runs on this laptop with the real Node bridge, the real sidecar, Piper and Whisper. It proves the state machine and the JSON-lines seam (trigger, briefing, question, answer, done) with input from a WAV and output discarded. It does not prove real playback timing, a real microphone or a real clap.
+
+What is not proven yet:
+- The clap-to-first-audio acceptance (under 1.5 s) has not been measured with a real clap. The measurement is `python -m voice.live_test`, and the figure is whatever `voice/live_test_result.json` says once it is committed; a summary must quote that file, not this README.
+- The clap detector was tuned on synthetic clap audio (`voice/tools/make_clap_fixtures.py`) and has not yet been confirmed against a real room. When it has, it will have been confirmed against one real room on one laptop, and the measurement is what it is. It is not "works reliably".
+- `hello.wav`, `question.wav` and `wake_and_ask.wav` are synthetic fixtures (Piper speech, generated noise), not recordings of a person.
+- No human has yet confirmed hearing the output; timings only show audio was handed to the sound device.
+- `piper-tts` 1.9.2 is a recorded exception to the 7-day minimum release age (HANDOFF.md). All other pins, direct and transitive, are in `voice/constraints.txt`, a freeze of the working environment.
+- The sidecar's microphone fallback (hotkey, then commands only) is covered by unit tests with fakes, not by a run against a blocked microphone.
 
 ## Limitations (read this before you trust anything above)
 
