@@ -231,3 +231,9 @@ The test "--json works with the default dry-run target" (added with prompt 67) f
 ### The one open item that needs the operator in the room
 
 The live clap test (`voice\.venv\Scripts\python.exe -m voice.live_test`, then commit `voice/live_test_result.json`) is owed by the operator at the laptop. It is not simulated and not retried until it passes; the printed reason on INCOMPLETE is the finding. Until it runs, the clap-to-first-audio criterion is NOT met.
+
+### Connect-github review trail and the intermittent ops test (2026-12-19)
+
+- Opus read-only review `ops/reviews/connect-scope-review.md`: DO NOT MERGE UNTIL FIXED (D1 connection file integrity, D2 localPath origin, D3 malformed fields). Fixed by prompt 77. Re-review `ops/reviews/connect-scope-rereview.md`: D2 and D3 fixed; D1 fixed within a process but not across a restart (R1, high); R2 low (control characters echoed). Fixed by prompt 79. A further narrow re-check is required before merge.
+- Honest residual even after R1: the builder is only confined by Tirion's own sandbox. If it can write outside its worktree it can write the harness home, and the hash baseline stored beside the run record is then only as strong as that confinement. The README must say so.
+- The uncaptured intermittent ops failure now has evidence. In 1 of 5 deliberate full-suite runs (and once earlier, two tests at once) a gate/loop test failed in setup with `Error: baseRef does not name a commit: HEAD` (invalid_base_ref) from `createWorktree`; each passes alone. `makeRepo` in ops/test/helpers.mjs ignored the exit codes of `git init/add/commit`, so a failed or killed git step produced a repository with no commit and the stderr was lost. Prompt 79 makes the helper and the worktree error report the step, exit code, timeout flag and stderr. Root cause of the underlying git failure is NOT yet known; the next occurrence will show it. No test was skipped or loosened.
