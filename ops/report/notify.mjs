@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { canonical } from "../harness/util.mjs";
 
 // Every credential and identifier a notifier or source may use. Secrets are env var names;
 // identifiers come from ops/nightshift.report.json and are named "config:<key>".
@@ -49,8 +50,16 @@ export function sha256(text) {
   return crypto.createHash("sha256").update(String(text)).digest("hex");
 }
 
+// The id names the report's content, not the moment it was built: generatedAt is left out, so two builds
+// of the same night's data give the same id and the journal stops a repeated send. Any change in runs,
+// decisions, reasons or integrity changes the canonical JSON and so the id.
 export function reportIdOf(report) {
-  return sha256(JSON.stringify(report ?? null));
+  let content = report ?? null;
+  if (content !== null && typeof content === "object" && !Array.isArray(content)) {
+    const { generatedAt: _generatedAt, ...rest } = content;
+    content = rest;
+  }
+  return sha256(canonical(content));
 }
 
 // Identifiers (not secrets) from ops/nightshift.report.json. A missing file or key gives null.

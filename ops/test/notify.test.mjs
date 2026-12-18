@@ -182,6 +182,36 @@ test("the journal prevents a second send of the same report", async () => {
   assert.equal(calls.length, 2);
 });
 
+function reportWithDecision(decision, generatedAt) {
+  const report = makeReport();
+  report.generatedAt = generatedAt;
+  report.sections.ran.push({ runId: "run-0", chore: "fake", title: null, text: `decision ${decision}; candidate (none picked)`, evidence: null });
+  return report;
+}
+
+test("the report id ignores generatedAt, so a rebuilt report of the same night is not sent twice", async () => {
+  const early = reportWithDecision("accept", "2026-12-18T07:00:00.000Z");
+  const late = reportWithDecision("accept", "2026-12-18T09:30:00.000Z");
+  assert.notEqual(early.generatedAt, late.generatedAt);
+  assert.equal(reportIdOf(early), reportIdOf(late));
+
+  const journal = path.join(tempDir(), "deliveries.jsonl");
+  const { fetch, calls } = fakeFetch();
+  const options = { env: configuredEnv(), fetch, now: NOW, journal };
+  const [first] = await deliver(early, [telegram({ chatId: CHAT })], options);
+  const [second] = await deliver(late, [telegram({ chatId: CHAT })], options);
+  assert.equal(first.status, "sent");
+  assert.equal(second.status, "skipped");
+  assert.match(second.reason, /already sent/);
+  assert.equal(calls.length, 1);
+});
+
+test("changing one decision changes the report id", () => {
+  const accepted = reportWithDecision("accept", "2026-12-18T07:00:00.000Z");
+  const rejected = reportWithDecision("reject", "2026-12-18T07:00:00.000Z");
+  assert.notEqual(reportIdOf(accepted), reportIdOf(rejected));
+});
+
 // ---- dry-run ---------------------------------------------------------------------------------
 
 test("dry-run writes exactly the payload and the text, with zero fetch calls", async () => {
