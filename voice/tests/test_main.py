@@ -4,6 +4,7 @@ import contextlib
 import io
 import pathlib
 import sys
+import threading
 import unittest
 
 import numpy as np
@@ -57,10 +58,13 @@ class FakeTrigger:
         self.events = list(events)
         self.playback = playback
         self.armed_quiet = []
+        self.on_arm = None
 
     def __iter__(self):
         if self.playback is not None:
             self.armed_quiet.append(self.playback.quiet)
+        if self.on_arm is not None:
+            self.on_arm()
         while self.events:
             yield self.events.pop(0)
 
@@ -107,9 +111,27 @@ class SidecarTest(unittest.TestCase):
 
     def run_sidecar(self, app):
         errors = io.StringIO()
+        results, failures = [], []
+
+        def run():
+            try:
+                results.append(app.run())
+            except BaseException as error:  # re-raised on the test thread
+                failures.append(error)
+
+        thread = threading.Thread(target=run, name="sidecar-under-test", daemon=True)
         with contextlib.redirect_stderr(errors):
-            self.assertEqual(app.run(), 0)
+            thread.start()
+            thread.join(5)
+            if thread.is_alive():
+                app.close_input()
+                thread.join(0.5)
+                self.fail("the sidecar did not exit within 5 s; events so far: "
+                          f"{self.names()}")
         app.close()
+        if failures:
+            raise failures[0]
+        self.assertEqual(results, [0])
         return errors.getvalue()
 
     def names(self):
@@ -181,18 +203,13 @@ class SidecarTest(unittest.TestCase):
             trigger_factory=lambda _name, _source: detector)
         self.reactions["trigger"] = lambda _event: app.submit(
             {"cmd": "briefing", "id": "a", "text": "Brief."})
-        original = self.playback.wait_quiet
-
-        def wait_quiet(ms=300):
-            original(ms)
-            if len(detector.armed_quiet) == 2:
-                app.close_input()
-
-        self.playback.wait_quiet = wait_quiet
+        # The second arm follows the spoken briefing. The trigger has nothing left
+        # by then, so the sidecar would idle until its input closes: close it there.
+        detector.on_arm = lambda: len(detector.armed_quiet) == 2 and app.close_input()
         self.playback.quiet = False
         self.run_sidecar(app)
-        self.assertGreaterEqual(len(detector.armed_quiet), 1)
-        self.assertTrue(all(detector.armed_quiet))
+        self.assertEqual(detector.armed_quiet, [True, True])
+        self.assertEqual(self.tts.said, ["Brief."])
         self.assertEqual(self.of("trigger"), [{"ev": "trigger", "kind": "clap", "score": 0.9}])
 
     def test_stop_before_a_briefing_is_handled_silences_it(self):
