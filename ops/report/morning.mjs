@@ -1,6 +1,8 @@
 // The morning handover report, built as data from the run records and the attestation chain.
 // Every sentence is assembled by code from a field that exists in a state.json, a log.ndjson
 // or an attestation entry. Nothing here knows what any unit of work does.
+// The text is built from the run record (decisions, reasons, ids, counts), not from free text, which
+// is why injection into a delivered message is unlikely; the plain-text send is the second defence.
 //
 // Order is fixed: what needs a human, what went wrong, what was rejected, what changed, what ran.
 import fs from "node:fs";
@@ -595,6 +597,14 @@ export function renderMarkdown(report) {
   return render(report, true);
 }
 
+// Removes control characters (all but the line feed) and the invisible bidirectional marks that can
+// disguise text. Everything else is left character for character.
+export function stripControls(text) {
+  return String(text ?? "").replace(/(?!\n)[\p{Cc}\p{Bidi_Control}]/gu, "");
+}
+
 export function renderPlainText(report) {
+  // A delivery test goes through the same notifiers as a report, but is only its one line.
+  if (typeof report?.testMessage === "string") return `${report.testMessage}\n`;
   return render(report, false);
 }

@@ -15,7 +15,7 @@ import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
 import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
-import { deliver, loadReportConfig } from "./report/notify.mjs";
+import { ENV, deliver, loadReportConfig } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
@@ -27,7 +27,8 @@ const USAGE = `usage:
   node ops/cli.mjs resume [<runId>] [--repo <dir>] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
            [--publish <remote> [--publish-branch <name>]] [--rules-only]
-  node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to dry-run|telegram] [--out <dir>] [--repo <dir>]
+  node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--repo <dir>]
+           targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -37,7 +38,7 @@ const COMMANDS = {
     handler: scheduleCommand,
     flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "rules-only"],
   },
-  report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out"] },
+  report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "test"] },
 };
 
 const REPORT_TARGETS = ["dry-run", "telegram"];
@@ -50,7 +51,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test"]);
 
 export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
 export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
@@ -178,39 +179,60 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   return 0;
 }
 
-// Builds the morning report, prints it, and delivers it. A missing credential is not a failure:
-// only a delivery that was attempted and failed gives exit code 1.
-async function reportCommand({ target, flags, repo, runsDir }) {
+// Builds the morning report, prints it, and delivers it. With --test, delivers one test line instead,
+// through the same notifiers. A missing credential is not a failure: only a delivery that was
+// attempted and failed gives exit code 1. The second argument exists for tests.
+export async function reportCommand({ target, flags, repo, runsDir }, deps = {}) {
   if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
-  const to = flags.to ?? "dry-run";
-  if (!REPORT_TARGETS.includes(to)) throw new UsageError(`--to must be one of: ${REPORT_TARGETS.join(", ")}`);
-  if (flags.out !== undefined && to !== "dry-run") throw new UsageError("--out applies only to --to dry-run");
+  const { fetch = globalThis.fetch, now = () => new Date().toISOString(), log = console.log } = deps;
+  const targets = [...new Set((flags.to ?? "dry-run").split(",").map((name) => name.trim()))];
+  if (!targets.every((name) => REPORT_TARGETS.includes(name))) {
+    throw new UsageError(`--to takes a comma-separated list of: ${REPORT_TARGETS.join(", ")}`);
+  }
+  if (flags.out !== undefined && !targets.includes("dry-run")) throw new UsageError("--out applies only to --to dry-run");
   const since = isoFlag(flags, "since");
   const until = isoFlag(flags, "until");
   const runs = path.resolve(flags.runs ?? runsDir);
 
-  const env = loadEnvFile(path.join(repo, ".env.local"));
-  const config = loadReportConfig(path.join(here, "nightshift.report.json"));
-  const report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until });
-  process.stdout.write(renderMarkdown(report));
-
-  const real = telegram({ chatId: config.telegram.chatId });
-  let notifier = real;
-  if (to === "dry-run") {
-    notifier = dryRun(real, { outDir: path.resolve(flags.out ?? path.join(runs, "morning")) });
+  const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
+  const config = deps.config ?? loadReportConfig(path.join(here, "nightshift.report.json"));
+  let report;
+  if (flags.test === true) {
+    report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
-    const { ok, missing } = real.check(env);
-    if (!ok) {
-      console.log(`\ndeliver ${real.name}: not configured, missing ${missing.join(", ")}`);
-      return 0;
-    }
+    report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until });
+    process.stdout.write(renderMarkdown(report));
   }
 
-  const results = await deliver(report, [notifier], { env, journal: path.join(runs, "morning", "deliveries.jsonl") });
-  console.log("");
-  for (const { name, status, reason } of results) console.log(`deliver ${name}: ${status}${reason ? `: ${reason}` : ""}`);
-  if (to === "dry-run") console.log(`dry-run files: ${notifier.outDir}`);
+  const chat = telegram({ chatId: config.telegram.chatId });
+  const outDir = path.resolve(flags.out ?? path.join(runs, "morning"));
+  const available = {
+    "dry-run": dryRun(chat, { outDir }),
+    telegram: chat,
+  };
+  const notifiers = targets.map((name) => available[name]);
+
+  const results = await deliver(report, notifiers, { env, fetch, now, journal: path.join(runs, "morning", "deliveries.jsonl") });
+  log("");
+  for (const result of results) log(describeDelivery(result));
+  if (targets.includes("dry-run")) log(`dry-run files: ${outDir}`);
   return results.some((r) => r.status === "failed") ? 1 : 0;
+}
+
+// One line per notifier: ok, failed or not configured, with the message ids and the provider's answer.
+function describeDelivery({ name, status, reason, ids, httpStatus, error, missing }) {
+  if (missing.length > 0) {
+    const settings = missing.map((setting) => (setting === ENV.TELEGRAM_CHAT_ID ? "chat id" : setting));
+    return `deliver ${name}: not configured, missing ${settings.join(", ")}`;
+  }
+  const parts = [
+    `deliver ${name}: ${status === "failed" ? "failed" : "ok"}`,
+    `ids=${ids.join(",") || "-"}`,
+    `status=${httpStatus ?? "-"}`,
+  ];
+  if (error) parts.push(`error=${error.replace(/\s+/g, " ")}`);
+  else if (reason !== "sent") parts.push(`(${reason})`);
+  return parts.join(" ");
 }
 
 function isoFlag(flags, name) {

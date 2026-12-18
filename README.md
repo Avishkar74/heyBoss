@@ -69,6 +69,14 @@ Tirion wrote every shipped source file under `ops/`; I (the operator's assistant
 - A docs-drift cycle that reached the build step, produced a real Tirion commit, and was judged by the gate: scope, setup and tests passed; static analysis was *unavailable*, so the decision was reject.
 - The attestation chain verifies.
 
+## The morning report and its delivery
+
+`node ops/cli.mjs report` builds the report from the run record and the attestation chain only (decisions, reasons, ids, counts), so it contains no free text from outside the record. Telegram is the only delivery channel. Slack and Discord are read sources for the report, not places it is sent. The send is plain text with no `parse_mode`, so Markdown or HTML-looking text in a report shows literally and cannot create formatting or a link. Control and bidirectional-override characters are stripped first.
+
+Delivery was proven on 2026-12-18 through the same command a real night uses: `report --test --to telegram` returned Telegram message id 3 (HTTP 200), and the full report returned message id 4. The journal in `runs/morning/deliveries.jsonl` records the ids, and the report id in the journal is the hash of the exact report the dry-run payload shows for the same record. What this does not prove: that the text arrived intact on the phone (the ids show Telegram accepted it), and nothing has yet been delivered by an unattended night run.
+
+One property of Telegram's Bot API cannot be avoided: the bot token is part of the request URL (`/bot<token>/sendMessage`). The harness never logs, journals or reports it, and its redaction covers it, but it is in the URL and therefore visible to anything that records full request URLs on this machine, such as a proxy. The token comes only from `.env.local`, which is not committed.
+
 ## Limitations (read this before you trust anything above)
 
 These are the weaknesses a sceptical reader would find. We list them first.
