@@ -87,6 +87,16 @@ class MakeTtsTest(unittest.TestCase):
                 for key, factory in factories.items():
                     self.assertEqual(factory.called, key == name)
 
+    def test_make_tts_warms_piper_once_and_discards_the_audio(self):
+        engine = tts.PiperStream.__new__(tts.PiperStream)
+        engine._voice = mock.Mock()
+        engine._voice.synthesize.return_value = [
+            mock.Mock(audio_int16_array=np.zeros(10, dtype=np.int16), sample_rate=22050)]
+        with mock.patch.dict(tts.ENGINES, {"piper": lambda: engine}):
+            self.assertIs(tts.make_tts("piper"), engine)
+        engine._voice.synthesize.assert_called_once_with(tts.WARM_TEXT)
+        self.assertGreaterEqual(engine.warm_ms, 0)
+
     def test_edge_without_edge_tts(self):
         with mock.patch.dict(sys.modules, {"edge_tts": None}):
             with self.assertRaises(tts.TtsUnavailable):

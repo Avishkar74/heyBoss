@@ -41,6 +41,7 @@ def main(argv=None):
         print(json.dumps({
             "engine": tts.name,
             "model_load_ms": round(tts.load_ms, 1),
+            "warm_ms": round(tts.warm_ms, 1),
             "first_audio_ms": None if first is None else _ms(first - started),
             "total_ms": _ms(total),
             "sentences": sentences,

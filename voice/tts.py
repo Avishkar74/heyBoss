@@ -17,6 +17,7 @@ PIPER_MODEL = pathlib.Path(__file__).with_name("models") / "piper" / "en_US-less
 EDGE_VOICE = "en-US-GuyNeural"
 EDGE_RATE = 24000
 SAPI_TIMEOUT_SECONDS = 120
+WARM_TEXT = "Ready."
 
 _ENDERS = ".!?"
 _CLOSERS = "\"')]"
@@ -63,6 +64,9 @@ class Tts(abc.ABC):
     def stream(self, text):
         """Yield (int16 numpy array, sample_rate), one per synthesized piece."""
 
+    def warm(self):
+        """Pay any first-synthesis cost now; nothing to do for most engines."""
+
     def speak(self, text, playback):
         """Queue the text on playback and return the number of sentences queued.
 
@@ -94,6 +98,11 @@ class PiperStream(Tts):
             self._voice = PiperVoice.load(model, config_path=config)
         except Exception as error:  # not installed, or a half-downloaded model
             raise TtsUnavailable(f"Piper could not load: {error}") from error
+
+    def warm(self):
+        """Synthesize a throwaway string and discard the audio."""
+        for _ in self.stream(WARM_TEXT):
+            pass
 
     def stream(self, text):
         if not text.strip():
@@ -185,7 +194,8 @@ def make_tts(name=None):
     """The engine named by the argument or VOICE_TTS, else Piper; SAPI if it is unavailable.
 
     The result's .name is the engine actually in use; .load_ms is how long it
-    took to construct, including a failed first choice.
+    took to construct, including a failed first choice; .warm_ms is the warm-up
+    that follows, which load_ms does not include.
     """
     wanted = (name or os.environ.get("VOICE_TTS") or "piper").strip().lower()
     started = time.perf_counter()
@@ -197,5 +207,12 @@ def make_tts(name=None):
         reason = " ".join(str(error).split())
         print(f"voice: {wanted} unavailable ({reason}); using sapi", file=sys.stderr, flush=True)
         engine = ENGINES["sapi"]()
-    engine.load_ms = (time.perf_counter() - started) * 1000
+    loaded = time.perf_counter()
+    engine.load_ms = (loaded - started) * 1000
+    try:
+        engine.warm()
+    except Exception as error:  # speaking will report it if it is permanent
+        reason = " ".join(str(error).split())
+        print(f"voice: warm-up failed ({reason})", file=sys.stderr, flush=True)
+    engine.warm_ms = (time.perf_counter() - loaded) * 1000
     return engine
