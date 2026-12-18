@@ -15,7 +15,7 @@ import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
 import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
-import { ENV, deliver, loadReportConfig } from "./report/notify.mjs";
+import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
@@ -204,7 +204,9 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   if (flags.test === true) {
     report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
-    report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
+    const built = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
+    // Redacted here, before any use: records written before redaction existed may hold a secret.
+    report = redactReport(built, { env });
     process.stdout.write(renderMarkdown(report));
     if (jsonFile !== undefined) writeReportJson(jsonFile, report);
   }
