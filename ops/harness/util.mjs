@@ -1,9 +1,18 @@
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 export function sha256(text) {
   return crypto.createHash("sha256").update(String(text)).digest("hex");
+}
+
+// UTF-16 code unit order, the same order as the default Array.prototype.sort on strings. Not localeCompare:
+// canonical() feeds hashes, so its output must never depend on locale or change for existing inputs.
+function compareCodeUnits(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 
 // Keys are sorted and undefined-valued keys dropped, so equal data always yields equal text.
@@ -14,17 +23,22 @@ export function canonical(value) {
   if (value !== null && typeof value === "object") {
     const keys = Object.keys(value)
       .filter((key) => value[key] !== undefined)
-      .sort();
+      .sort(compareCodeUnits);
     return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value);
 }
 
-// npm.cmd cannot be spawned without a shell on Windows, so run the CLI script with node instead.
-function resolveCommand(cmd, args) {
-  if (cmd === "npm" || cmd === "npx") {
-    const cli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", `${cmd}-cli.js`);
-    return { cmd: process.execPath, args: [cli, ...args] };
+// npm.cmd cannot be spawned without a shell on Windows, so run the CLI script with node instead. That layout
+// (<node dir>/node_modules/npm) is Windows-only; elsewhere, or when the script is missing, PATH resolves npm.
+export function resolveCommand(
+  cmd,
+  args,
+  { platform = process.platform, execPath = process.execPath, exists = fs.existsSync } = {},
+) {
+  if ((cmd === "npm" || cmd === "npx") && platform === "win32") {
+    const cli = path.win32.join(path.win32.dirname(execPath), "node_modules", "npm", "bin", `${cmd}-cli.js`);
+    if (exists(cli)) return { cmd: execPath, args: [cli, ...args] };
   }
   return { cmd, args };
 }
@@ -49,6 +63,36 @@ function collector(maxBytes) {
 
 const isWindows = process.platform === "win32";
 
+// Absolute path to taskkill.exe, so the kill never resolves a program through PATH.
+export function taskkillPath(env = process.env) {
+  return path.win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows", "System32", "taskkill.exe");
+}
+
+// Absolute path of the first git(.exe) found in env's PATH entries, or null. Relative entries are ignored.
+const isFile = (file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+
+export function findGit({ env = process.env, platform = process.platform, exists = isFile } = {}) {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  const searchPath = env.PATH ?? env.Path ?? env.path ?? "";
+  const name = platform === "win32" ? "git.exe" : "git";
+  for (const dir of searchPath.split(p.delimiter)) {
+    let entry = dir.trim();
+    if (entry.length >= 2 && entry.startsWith('"') && entry.endsWith('"')) entry = entry.slice(1, -1);
+    if (entry === "" || !p.isAbsolute(entry)) continue;
+    const candidate = p.join(entry, name);
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+let cachedGit = null;
+// findGit for this process, resolved once; throws when no git is on PATH.
+export function gitPath() {
+  cachedGit ??= findGit();
+  if (cachedGit === null) throw new Error("git was not found in any absolute PATH entry");
+  return cachedGit;
+}
+
 // Kills the child and every process it started. Windows: taskkill walks the tree by parent pid, so it must run
 // before the child itself dies; its failure is ignored apart from a direct kill as fallback. POSIX: the child
 // was spawned detached, so it leads its own process group and the negative pid signals the whole group.
@@ -58,7 +102,7 @@ function killTree(child) {
   if (isWindows) {
     let killer;
     try {
-      killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
+      killer = spawn(taskkillPath(), ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
     } catch {
       child.kill("SIGKILL");
       return;

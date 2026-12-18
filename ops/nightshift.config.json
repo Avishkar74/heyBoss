@@ -12,6 +12,10 @@
       "test"
     ]
   },
+  "neverExemptPaths": [
+    "package.json",
+    "package-lock.json"
+  ],
   "protectedPaths": [
     "test/",
     "ops/",

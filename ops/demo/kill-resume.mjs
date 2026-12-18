@@ -9,6 +9,7 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
+import { gitPath, taskkillPath } from "../harness/util.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -115,7 +116,7 @@ function createFixture(repo) {
 }
 
 function git(cwd, ...args) {
-  const result = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true });
+  const result = spawnSync(gitPath(), args, { cwd, encoding: "utf8", windowsHide: true });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
   return result.stdout;
@@ -203,7 +204,7 @@ function delayUnlessAborted(ms, signal) {
 
 function killTree(pid) {
   if (process.platform === "win32") {
-    const result = spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { encoding: "utf8", windowsHide: true });
+    const result = spawnSync(taskkillPath(), ["/PID", String(pid), "/T", "/F"], { encoding: "utf8", windowsHide: true });
     const text = `${result.stdout ?? ""}${result.stderr ?? ""}${result.error?.message ?? ""}`.trim();
     for (const line of text.split(/\r?\n/).filter(Boolean)) say(`   taskkill: ${line}`);
     return;
@@ -220,7 +221,8 @@ function killTree(pid) {
 }
 
 function descendants(pid) {
-  const listing = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+  // Only reached off Windows; an absolute path, so PATH never picks the program.
+  const listing = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
   if (listing.error) throw listing.error;
   const rows = listing.stdout.trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
   const found = [pid];
@@ -267,15 +269,25 @@ async function resumeWatched({ repo, runId, stateFile, worktree, atKill }) {
   const watcher = createWatcher({ worktree, stateFile, files: atKill.files });
   watcher.poll();
 
-  let resumed = null;
+  // Set by the child's callbacks; the loop below reads `settled` to know when to stop.
+  const exit = { settled: false, resumed: null };
   const child = spawn(process.execPath, [cli, "resume", runId, "--repo", repo], { cwd: repo, stdio: "inherit" });
-  child.on("exit", (status, signal) => (resumed ??= { status, signal }));
-  child.on("error", (error) => (resumed ??= { error }));
-  while (resumed === null) {
+  const exited = new Promise((resolve) => {
+    const settle = (outcome) => {
+      if (exit.settled) return;
+      exit.resumed = outcome;
+      exit.settled = true;
+      resolve();
+    };
+    child.on("exit", (status, signal) => settle({ status, signal }));
+    child.on("error", (error) => settle({ error }));
+  });
+  while (!exit.settled) {
     watcher.poll();
-    await delay(WATCH_POLL_MS);
+    await Promise.race([exited, delay(WATCH_POLL_MS)]);
   }
   watcher.poll();
+  const { resumed } = exit;
   if (resumed.error) throw resumed.error;
   return { resumed, watch: watcher.result() };
 }
@@ -351,7 +363,7 @@ function createWatcher({ worktree, stateFile, files }) {
 function committedHash(repo, commit, file) {
   if (git(repo, "ls-tree", "-z", commit, "--", file) === "") return null;
   const args = ["show", `${commit}:${file}`];
-  const result = spawnSync("git", args, { cwd: repo, windowsHide: true, maxBuffer: MAX_BLOB_BYTES });
+  const result = spawnSync(gitPath(), args, { cwd: repo, windowsHide: true, maxBuffer: MAX_BLOB_BYTES });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
   return sha256(result.stdout);

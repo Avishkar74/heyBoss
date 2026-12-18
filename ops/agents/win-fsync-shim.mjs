@@ -9,7 +9,12 @@
 
 import fs from "node:fs";
 
-export let shimInstalled = false;
+// Set once during install; read it through isShimInstalled().
+export const shim = { installed: false };
+
+export function isShimInstalled() {
+  return shim.installed;
+}
 
 if (process.platform === "win32") {
   // Any file works; we only need a FileHandle instance to reach its prototype.
@@ -25,7 +30,7 @@ if (process.platform === "win32") {
         throw err;
       }
     };
-    shimInstalled = true;
+    shim.installed = true;
   } finally {
     await handle.close();
   }
