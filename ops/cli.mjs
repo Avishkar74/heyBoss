@@ -56,6 +56,11 @@ const BASELINE_FILE = "connect-baseline.json";
 // Logged when a baseline is written, so a baseline that later goes missing is not taken for an older run.
 const BASELINE_EVENT = "connect_baseline_recorded";
 const BASELINE_KEYS = ["connection", "config"];
+// Kept beside the connection file in home: the hashes the operator last had, checked by every run.
+const ANCHOR_FILE = "connect-anchor.json";
+const UNREADABLE_ANCHOR = Symbol("unreadable anchor");
+const CHANGED_EVENT = "connect_file_changed";
+const LIMITS = "This check detects accidental or naive edits, not a hostile writer";
 
 const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
@@ -64,6 +69,7 @@ const USAGE = `usage:
            [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
            [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
+  node ops/cli.mjs connect accept [--yes]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
@@ -121,31 +127,6 @@ class SessionStop extends Error {}
 
 // A connection-derived value as it may be printed: one line, with no control or bidi characters.
 const printable = (value) => stripControls(value).replace(/[\n\p{Zl}\p{Zp}]/gu, "");
-
-// Importing this module (the tests do) must not start a run.
-if (invokedDirectly()) {
-  let exitCode = 0;
-  try {
-    const { handler, target, flags, repoIsName, usesLocalPath } = parseCommandLine(process.argv.slice(2));
-    // The harness's own directory: where connect saves its connection file.
-    const home = path.resolve(here, "..");
-    // A run or schedule with no chore only gets as far as the usage error, so no connection is read for it.
-    const fromConnection = usesLocalPath && (target !== undefined || handler === resumeCommand);
-    // Read before anything runs; a build cannot change what this session works from.
-    const session = fromConnection ? openSession({ home }) : undefined;
-    const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection, session });
-    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session });
-  } catch (error) {
-    if (error instanceof UsageError) {
-      console.error(`${error.message}\n${USAGE}`);
-      exitCode = 2;
-    } else {
-      console.error(`run aborted: ${redactText(error?.message ?? error)}`);
-      exitCode = 1;
-    }
-  }
-  process.exit(exitCode);
-}
 
 function invokedDirectly() {
   const entry = process.argv[1];
@@ -271,7 +252,8 @@ function checkBaseline(dir, session) {
   }
 }
 
-// Written once, atomically. An existing baseline is never rewritten.
+// Written once, atomically. An existing baseline is never rewritten. The baseline and the home anchor detect
+// accidental or naive edits, not a hostile writer: whoever can write the connection file can write them too.
 function recordBaseline(dir, session) {
   const file = path.join(dir, BASELINE_FILE);
   if (fs.existsSync(file)) return;
@@ -286,11 +268,73 @@ function recordBaseline(dir, session) {
   appendLog(path.join(dir, "log.ndjson"), BASELINE_EVENT);
 }
 
-// After a run: its decision stands, since it worked from the copy read earlier, but a changed file is an error.
-function reportChanged(session) {
+const anchorFileFor = (home) => path.join(path.dirname(connectionFileFor(home)), ANCHOR_FILE);
+
+// The saved anchor, null when there is none, or UNREADABLE_ANCHOR.
+function readAnchor(file) {
+  let saved;
+  try {
+    saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    return error?.code === "ENOENT" ? null : UNREADABLE_ANCHOR;
+  }
+  return BASELINE_KEYS.every((key) => typeof saved?.[key] === "string") ? saved : UNREADABLE_ANCHOR;
+}
+
+// Atomic. Without `replace` an existing anchor is left alone and false is returned.
+function writeAnchor(file, { connection, config }, { replace = false } = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify({ connection, config }, null, 2)}\n`, { flag: "wx", flush: true });
+    if (!replace && fs.existsSync(file)) return false;
+    fs.renameSync(temp, file);
+    return true;
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+// The names, never the paths or contents, of the files whose hash differs from the anchor's.
+const differing = (saved, current, session) =>
+  BASELINE_KEYS.filter((key) => saved[key] !== current[key]).map((key) => path.basename(session.files[key]));
+
+// Refuses a run whose files differ from the last accepted ones. With no anchor yet, these are trusted.
+function checkAnchor(home, session) {
+  const file = anchorFileFor(home);
+  const current = session.baseline();
+  let saved = readAnchor(file);
+  if (saved === null) {
+    let created = false;
+    try {
+      created = writeAnchor(file, current);
+    } catch (error) {
+      // Another process may have created it between the read and the rename.
+      if (!fs.existsSync(file)) throw error;
+    }
+    if (created) {
+      console.log(printable(`connect anchor created: ${file} (trusted on first use). ${LIMITS}`));
+      return;
+    }
+    saved = readAnchor(file);
+  }
+  const refuse = (why) =>
+    new SessionStop(printable(`refusing to run: ${why}. Read the change, then run: node ops/cli.mjs connect accept. ${LIMITS}`));
+  if (saved === null || saved === UNREADABLE_ANCHOR) throw refuse(`${ANCHOR_FILE} is unreadable or malformed`);
+  const names = differing(saved, current, session);
+  if (names.length > 0) throw refuse(`${names.join(" and ")} changed since ${ANCHOR_FILE} was written`);
+}
+
+// After a run: its decision stands, since it worked from the copy read earlier, but a changed file is an error,
+// and it is recorded in the log of each of logDirs.
+function reportChanged(session, ...logDirs) {
   const changed = session.changed();
   for (const file of changed) {
     console.error(printable(`error: ${file} changed during the run; the run used the copy read before it. Restore the file before the next run`));
+  }
+  if (changed.length > 0) {
+    const files = changed.map((file) => path.basename(file));
+    for (const dir of logDirs) appendLog(path.join(dir, "log.ndjson"), CHANGED_EVENT, { files });
   }
   return changed.length > 0;
 }
@@ -301,7 +345,9 @@ export async function runCommand({ target, flags, repo, home, runsDir, session }
   const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
   // A run id that already has a record continues that run.
+  assertRecordIsFor(path.join(runsDir, runId), runId, chore);
   checkBaseline(path.join(runsDir, runId), session);
+  checkAnchor(home, session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
   return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
@@ -312,7 +358,7 @@ async function runChecked(options, deps) {
   try {
     await runOne(options, deps);
   } finally {
-    changed = reportChanged(options.session);
+    changed = reportChanged(options.session, path.join(options.runsDir, options.runId));
   }
   return changed ? 1 : 0;
 }
@@ -336,6 +382,7 @@ export async function resumeCommand({ target, flags, repo, home, runsDir, sessio
   const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
   checkBaseline(path.join(runsDir, runId), session);
+  checkAnchor(home, session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
   return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
@@ -361,6 +408,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
   checkBaseline(dir, session);
+  checkAnchor(home, session);
   const currentDefaults = () => connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   let announced = announceDefaults(await currentDefaults());
   recordBaseline(dir, session);
@@ -389,10 +437,12 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
           const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
           return { decision, reason, resumed };
         } finally {
-          changed = reportChanged(session) || changed;
+          changed = reportChanged(session, path.join(runsDir, runId), dir) || changed;
         }
       } catch (error) {
         if (!(error instanceof SessionStop)) throw error;
+        // A change between cycles is met here rather than after a run.
+        if (!changed) changed = reportChanged(session, dir);
         appendLog(path.join(dir, "log.ndjson"), "session_stopped", { message: error.message, runId: sessionId });
         stop(error);
         return new Promise(() => {});
@@ -481,7 +531,8 @@ export async function connectionDefaults({ repo, home = repo, flags = {}, exec =
   if (saved === null) return defaults;
   const github = validateConnection(saved.github);
   const connected = github.repo.fullName;
-  const origin = await originOf(repo, exec);
+  // GIT_DIR, GIT_WORK_TREE and GIT_CONFIG_* must not decide which repository is read.
+  const origin = await originOf(repo, exec, strippedEnv());
   if (!sameRepository(origin, connected)) {
     if (flags.repo === undefined && github.localPath) {
       throw new SessionStop(
@@ -532,6 +583,7 @@ function announceDefaults({ test, install, protectedPaths, note }, previous = ""
 
 // Connects a GitHub account and records which repository to watch. The second argument exists for tests.
 export async function connectCommand({ target, flags, repo }, deps = {}) {
+  if (target === "accept") return acceptAnchor({ flags, repo }, deps);
   if (target !== "github") throw new UsageError(target === undefined ? "connect what? try: connect github" : `unknown connection: ${target}`);
   if (flags["test-command"] !== undefined) testCommandFlag(flags);
   if (flags["install-command"] !== undefined) installCommandFlag(flags);
@@ -574,6 +626,7 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     isIgnored: deps.isIgnored ?? ((file) => gitIgnores(file, exec)),
     exec,
     protect,
+    configFile: deps.configFile,
   };
   try {
     await connectGitHub(context);
@@ -584,6 +637,52 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
   } finally {
     readline?.close();
   }
+}
+
+// Rewrites the anchor to the files as they are now, after naming what changed and being told to.
+async function acceptAnchor({ flags, repo }, deps) {
+  const unknown = Object.keys(flags).find((name) => name !== "yes");
+  if (unknown !== undefined) throw new UsageError(`unknown option for connect accept: --${unknown}`);
+  const write = deps.write ?? ((line) => console.log(line));
+  const writeError = deps.writeError ?? ((line) => console.error(line));
+  const session = openSession({ home: repo, configFile: deps.configFile });
+  const current = session.baseline();
+  const file = anchorFileFor(repo);
+  const saved = readAnchor(file);
+  if (saved === null) write("no anchor yet; the current files will be anchored");
+  else if (saved === UNREADABLE_ANCHOR) write("the anchor is unreadable, so which file changed is unknown");
+  else {
+    const names = differing(saved, current, session);
+    if (names.length === 0) {
+      write("neither file changed; the anchor is left as it is");
+      return 0;
+    }
+    write(`changed: ${names.join(", ")}`);
+  }
+  if (flags.yes !== true) {
+    if (!(deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY))) {
+      writeError("no terminal to confirm in; pass --yes after reading the change");
+      return 1;
+    }
+    let readline;
+    const prompt =
+      deps.prompt ??
+      ((question) => {
+        readline = createInterface({ input: process.stdin, output: process.stdout });
+        return readline.question(question);
+      });
+    try {
+      if (!/^(y|yes)$/i.test(String(await prompt("Accept the current files? [y/N] ")).trim())) {
+        writeError("not accepted; the anchor is unchanged");
+        return 1;
+      }
+    } finally {
+      readline?.close();
+    }
+  }
+  writeAnchor(file, current, { replace: true });
+  write(`anchor updated. ${LIMITS}`);
+  return 0;
 }
 
 async function connectGitHub(context) {
@@ -617,6 +716,15 @@ async function connectGitHub(context) {
     neverExemptPaths: project.manifests,
     connectedAt: new Date(now()).toISOString(),
   });
+  // The operator is present, so the files as they are now become the anchor.
+  const session = openSession({ home: repo, configFile: context.configFile });
+  const anchorFile = anchorFileFor(repo);
+  const previous = readAnchor(anchorFile);
+  const current = session.baseline();
+  if (previous !== null && previous !== UNREADABLE_ANCHOR && previous.config !== current.config) {
+    say(`note: ${path.basename(session.files.config)} had changed since the last anchor; it is accepted now`);
+  }
+  writeAnchor(anchorFile, current, { replace: true });
   say("");
   say(`connected:    ${login}`);
   say(`repository:   ${chosen.fullName} (${chosen.private ? "private" : "public"})`);
@@ -988,4 +1096,31 @@ function parseDuration(text) {
 
 function timestamp() {
   return new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+}
+
+// The entry point stays last in this file: a handler runs while the module is still being evaluated, so a
+// top-level const or let declared below this block would not be initialised yet.
+// Importing this module (the tests do) must not start a run.
+if (invokedDirectly()) {
+  let exitCode = 0;
+  try {
+    const { handler, target, flags, repoIsName, usesLocalPath } = parseCommandLine(process.argv.slice(2));
+    // The harness's own directory: where connect saves its connection file.
+    const home = path.resolve(here, "..");
+    // A run or schedule with no chore only gets as far as the usage error, so no connection is read for it.
+    const fromConnection = usesLocalPath && (target !== undefined || handler === resumeCommand);
+    // Read before anything runs; a build cannot change what this session works from.
+    const session = fromConnection ? openSession({ home }) : undefined;
+    const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection, session });
+    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session });
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`${error.message}\n${USAGE}`);
+      exitCode = 2;
+    } else {
+      console.error(`run aborted: ${redactText(error?.message ?? error)}`);
+      exitCode = 1;
+    }
+  }
+  process.exit(exitCode);
 }

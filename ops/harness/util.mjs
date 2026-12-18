@@ -192,16 +192,19 @@ function runOnce(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000
 const START_FAILED_CODE = 3221225794;
 const START_RETRY_DELAYS_MS = [250, 500];
 
-function failedToStart({ code, stdout, stderr, timedOut }) {
-  return isWindows && code === START_FAILED_CODE && stdout === "" && stderr === "" && !timedOut;
+// Only git is retried: node and test commands run repository code, which must never be repeated.
+export function isRetryableStartFailure(cmd, { code, stdout, stderr, timedOut }) {
+  const name = path.win32.basename(String(cmd)).toLowerCase();
+  return (name === "git" || name === "git.exe") && code === START_FAILED_CODE && stdout === "" && stderr === "" && !timedOut;
 }
 
 // Never rejects: resolves with the exit code, captured output, whether the timeout fired and the start retries made.
 export async function run(cmd, args = [], options) {
   let result = await runOnce(cmd, args, options);
   let startRetries = 0;
-  // Retrying is safe: the program provably did not start, so repeating it cannot repeat a side effect.
-  while (startRetries < START_RETRY_DELAYS_MS.length && failedToStart(result)) {
+  // A silent exit with this code is taken to mean the program never started. That is a heuristic, not a
+  // proof, so it is applied to git alone.
+  while (isWindows && startRetries < START_RETRY_DELAYS_MS.length && isRetryableStartFailure(cmd, result)) {
     await new Promise((resolve) => setTimeout(resolve, START_RETRY_DELAYS_MS[startRetries]));
     result = await runOnce(cmd, args, options);
     startRetries += 1;

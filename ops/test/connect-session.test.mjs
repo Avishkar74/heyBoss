@@ -1,6 +1,7 @@
 // What a session takes from disk: the connection file and the harness config are read once, the connected
 // clone must still be the connected repository, and a malformed connection stops the run. No test builds
-// anything or needs git or the network: runChore, omega, git and fetch are all fakes.
+// anything or needs the network: runChore, omega and fetch are fakes, and git is too except where the
+// environment given to the real one is the point.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -9,6 +10,9 @@ import os from "node:os";
 import path from "node:path";
 import { connectCommand, connectionDefaults, openSession, repoDirFor, resumeCommand, runCommand, scheduleCommand } from "../cli.mjs";
 import { TOKEN_KEY, connectionFileFor } from "../connect/github.mjs";
+import { run } from "../harness/util.mjs";
+import { buildMorningReport, renderMarkdown } from "../report/morning.mjs";
+import { gitOk, makeRepo } from "./helpers.mjs";
 
 const temps = [];
 after(() => {
@@ -260,8 +264,113 @@ test("schedule --session refuses after the connection was changed", async (t) =>
   writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0" });
   await assert.rejects(scheduleCommand(commandFor(at, { session: "s1" }), deps), refusal(/s1.connect-baseline\.json does not match/));
   assert.equal(deps.configs.length, 3);
-  // A new session takes the files as they now are.
+  // A new session is refused too, until the change is accepted.
+  await assert.rejects(scheduleCommand(commandFor(at, { session: "s2" }), deps), refusal(/connection\.json changed since/));
+  assert.equal(deps.configs.length, 3);
+  assert.equal(await accept(at), 0);
   assert.equal(await scheduleCommand(commandFor(at, { session: "s2" }), deps), 0);
+});
+
+const accept = ({ home, configFile }, flags = { yes: true }, deps = {}) =>
+  connectCommand({ target: "accept", flags, repo: home }, { configFile, interactive: false, write: () => {}, writeError: () => {}, ...deps });
+
+const anchorOf = ({ home }) => path.join(home, ".nightshift", "connect-anchor.json");
+const sha = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+
+test("the first run creates the anchor and an unchanged later run passes", async (t) => {
+  const out = capture(t);
+  const at = fixture();
+  const deps = fakes();
+  assert.equal(await runCommand(commandFor(at), deps), 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(anchorOf(at), "utf8")), { connection: sha(at.connectionFile), config: sha(at.configFile) });
+  assert.equal(await runCommand(commandFor(at, { "run-id": "second" }), deps), 0);
+  assert.equal(out.filter((line) => line.includes("connect anchor created")).length, 1);
+  assert.equal(deps.configs.length, 2);
+});
+
+test("a changed file or unreadable anchor refuses a new run until connect accept", async (t) => {
+  capture(t);
+  const cases = [
+    ["connection", (at) => writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0" }), /connection\.json changed since/],
+    ["config", (at) => fs.writeFileSync(at.configFile, JSON.stringify({ ...config, protectedPaths: [] })), /nightshift\.config\.json changed since/],
+    ["not JSON", (at) => fs.writeFileSync(anchorOf(at), "node -e 0"), /connect-anchor\.json is unreadable or malformed/],
+    ["wrong shape", (at) => fs.writeFileSync(anchorOf(at), "{}"), /connect-anchor\.json is unreadable or malformed/],
+  ];
+  for (const [name, change, pattern] of cases) {
+    const at = fixture();
+    const deps = fakes();
+    await runCommand(commandFor(at), deps);
+    change(at);
+    const next = () => runCommand(commandFor(at, { "run-id": "next" }), deps);
+    await assert.rejects(next(), refusal(pattern), name);
+    await assert.rejects(next(), /node ops\/cli\.mjs connect accept/, name);
+    assert.equal(await accept(at, {}), 1, `${name}: accepted without a confirmation`);
+    assert.equal(await accept(at, {}, { interactive: true, prompt: async () => "" }), 1, name);
+    await assert.rejects(next(), pattern, name);
+    assert.equal(deps.configs.length, 1, name);
+    const said = [];
+    assert.equal(await accept(at, {}, { interactive: true, prompt: async () => "y", write: (line) => said.push(line) }), 0, name);
+    assert.doesNotMatch(said.join("\n"), /node -e 0/, name);
+    assert.equal(await next(), 0, name);
+  }
+});
+
+test("a file changed during a run leaves the next run refused, and the report asks for a human", async (t) => {
+  capture(t);
+  const at = fixture();
+  // The gate's test command appends to the config and exits 0.
+  const tamper = { cmd: process.execPath, args: ["-e", `require("fs").appendFileSync(${JSON.stringify(at.configFile)}, " ")`] };
+  const deps = {
+    ...fakes(),
+    runChore: async ({ runId, runDir }) => {
+      assert.equal((await run(tamper.cmd, tamper.args)).code, 0);
+      const state = { runId, chore: "docs-drift", status: "done", createdAt: new Date().toISOString(), resumes: 0, steps: {} };
+      fs.writeFileSync(path.join(runDir, "state.json"), JSON.stringify(state));
+      return { runId, decision: "reject", reason: "fake", resumed: false, attestation: { seq: 0, hash: "0".repeat(64) }, report: "-" };
+    },
+  };
+  const command = commandFor(at, { "run-id": "r1" });
+  assert.equal(await runCommand(command, deps), 1);
+  const log = fs.readFileSync(path.join(command.runsDir, "r1", "log.ndjson"), "utf8");
+  const event = log.split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((e) => e.event === "connect_file_changed");
+  assert.deepEqual(event.files, ["nightshift.config.json"]);
+  const report = buildMorningReport({ runsDir: command.runsDir, attestationsFile: path.join(command.runsDir, "attestations.jsonl") });
+  assert.ok(report.sections.needsHuman.some((i) => i.runId === "r1" && i.text.includes("changed during the run: nightshift.config.json")));
+  assert.match(renderMarkdown(report), /changed during the run: nightshift\.config\.json/);
+  await assert.rejects(runCommand(commandFor(at, { "run-id": "r2" }), deps), /nightshift\.config\.json changed since/);
+});
+
+test("a schedule records a changed file in the cycle's log and the session log", async (t) => {
+  capture(t);
+  const at = fixture();
+  const deps = fakes({ build: () => writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0" }) });
+  const command = commandFor(at, { session: "s1" });
+  await assert.rejects(scheduleCommand(command, deps), /connection\.json changed/);
+  for (const id of ["s1", "s1-c1"]) {
+    const log = fs.readFileSync(path.join(command.runsDir, id, "log.ndjson"), "utf8");
+    assert.equal(log.split("\n").filter((line) => line.includes('"event":"connect_file_changed"')).length, 1, id);
+    assert.match(log, /"files":\["connection\.json"\]/, id);
+  }
+  const report = buildMorningReport({ runsDir: command.runsDir, attestationsFile: path.join(command.runsDir, "attestations.jsonl") });
+  assert.ok(report.sections.needsHuman.some((i) => i.runId === "s1" && i.text.includes("changed during the run: connection.json")));
+});
+
+test("GIT_DIR in the environment does not change which origin a run reads", async () => {
+  const local = await makeRepo();
+  const other = await makeRepo();
+  temps.push(local, other);
+  await gitOk(local, ["remote", "add", "origin", "https://github.com/mallory/other.git"]);
+  await gitOk(other, ["remote", "add", "origin", "https://github.com/alice/app.git"]);
+  const home = tempDir();
+  writeConnection(home, connected(local));
+  const before = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(other, ".git");
+  try {
+    await assert.rejects(connectionDefaults({ repo: local, home }), /has origin mallory\/other/);
+  } finally {
+    if (before === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before;
+  }
 });
 
 test("a change during a single run or the last cycle fails the command and keeps the decision", async (t) => {
@@ -321,6 +430,7 @@ test("no git child of connect github is given an exported token", async () => {
     return reply([]);
   };
   const local = tempDir();
+  const home = tempDir();
   const exec = async (cmd, args, options = {}) => {
     envs.push({ args, env: options.env });
     return { code: 0, stdout: args[0] === "rev-parse" ? `${local}\n` : "https://github.com/alice/app\n", stderr: "" };
@@ -328,7 +438,7 @@ test("no git child of connect github is given an exported token", async () => {
   try {
     const out = [];
     const code = await connectCommand(
-      { target: "github", flags: { repo: "alice/app", local, "test-command": "npm test" }, repo: tempDir() },
+      { target: "github", flags: { repo: "alice/app", local, "test-command": "npm test" }, repo: home },
       {
         env: { NIGHTSHIFT_GITHUB_CLIENT_ID: "client" },
         fetch,
@@ -340,6 +450,9 @@ test("no git child of connect github is given an exported token", async () => {
       },
     );
     assert.equal(code, 0, out.join("\n"));
+    // A successful connection anchors the files it leaves behind.
+    const anchor = JSON.parse(fs.readFileSync(anchorOf({ home }), "utf8"));
+    assert.equal(anchor.connection, sha(connectionFileFor(home)));
   } finally {
     if (before === undefined) delete process.env[TOKEN_KEY];
     else process.env[TOKEN_KEY] = before;
