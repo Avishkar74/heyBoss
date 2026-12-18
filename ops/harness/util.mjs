@@ -7,6 +7,14 @@ export function sha256(text) {
   return crypto.createHash("sha256").update(String(text)).digest("hex");
 }
 
+// UTF-16 code unit order, the same order as the default Array.prototype.sort on strings. Not localeCompare:
+// canonical() feeds hashes, so its output must never depend on locale or change for existing inputs.
+function compareCodeUnits(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
 // Keys are sorted and undefined-valued keys dropped, so equal data always yields equal text.
 export function canonical(value) {
   if (Array.isArray(value)) {
@@ -15,7 +23,7 @@ export function canonical(value) {
   if (value !== null && typeof value === "object") {
     const keys = Object.keys(value)
       .filter((key) => value[key] !== undefined)
-      .sort();
+      .sort(compareCodeUnits);
     return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value);
@@ -55,6 +63,11 @@ function collector(maxBytes) {
 
 const isWindows = process.platform === "win32";
 
+// Absolute path to taskkill.exe, so the kill never resolves a program through PATH.
+export function taskkillPath(env = process.env) {
+  return path.win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows", "System32", "taskkill.exe");
+}
+
 // Kills the child and every process it started. Windows: taskkill walks the tree by parent pid, so it must run
 // before the child itself dies; its failure is ignored apart from a direct kill as fallback. POSIX: the child
 // was spawned detached, so it leads its own process group and the negative pid signals the whole group.
@@ -64,7 +77,7 @@ function killTree(child) {
   if (isWindows) {
     let killer;
     try {
-      killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
+      killer = spawn(taskkillPath(), ["/PID", String(pid), "/T", "/F"], { shell: false, windowsHide: true, stdio: "ignore" });
     } catch {
       child.kill("SIGKILL");
       return;
