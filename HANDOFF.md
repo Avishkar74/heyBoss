@@ -5,6 +5,8 @@
 Project: Nightshift harness for the Nightshift hackathon, deadline 23 Dec 11:59pm IST. Branch `nightshift/harness`. Never push to main, no releases, no other folders. Do not touch the user's other Docker containers or his shell profile/config outside the repo.
 Idea: a chore-agnostic loop (detect, triage, propose, build, verify, decide, attest) with chores as plugins. Chore 1 = dependency-watch, chore 2 = docs-drift. Omega agents (triage, reviewer, reporter) with persistent memory; Tirion makes every code change; a gate the agents cannot influence decides. See README.md for design, trust model and limitations (README is STALE: it predates the authorship rule and the regeneration).
 
+> **MODEL POLICY (user, 2026-12-18, supersedes every "Opus" instruction below).** Session and Tirion run on Sonnet 5.5 medium (`--build-base-model claude-sonnet-5-5 --reasoning-effort medium`) to conserve the weekly limit. Opus is used only for a read-only review of a small diff that touches `gate.mjs`, `attest.mjs`, the scope check or the attestation chain, before it merges. Everything else, including chores, the report, the CLI and tests, is Sonnet medium. Also in CLAUDE.md.
+
 ## Authorship rule (from the user; overrides earlier work; confirmed "all code means all code")
 Every source file that ships must be produced by **Tirion**, including tests and chore modules. The assistant writes prompts, reviews output, runs tests and the gate, and may write only config, package.json, README, HANDOFF. Where Tirion's output is wrong, fix the PROMPT and re-run; never patch by hand. Do not re-run a call that already produced correct code. Already regenerated files do not need redoing.
 
