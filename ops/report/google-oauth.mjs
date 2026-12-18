@@ -24,7 +24,14 @@ export class OAuthError extends Error {
   }
 }
 
-const base64url = (buffer) => Buffer.from(buffer).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// Strips trailing "=" padding with a linear scan from the end.
+export function stripTrailingEquals(text) {
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 61) end -= 1;
+  return end === text.length ? text : text.slice(0, end);
+}
+
+const base64url = (buffer) => stripTrailingEquals(Buffer.from(buffer).toString("base64").replace(/\+/g, "-").replace(/\//g, "_"));
 
 export function challengeOf(verifier) {
   return base64url(crypto.createHash("sha256").update(String(verifier), "ascii").digest());

@@ -422,7 +422,7 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
     sections.wentWrong.push(...found.wentWrong);
   }
 
-  const count = (test) => runs.filter(test).length;
+  const count = (predicate) => runs.filter((run) => predicate(run)).length;
   const counts = {
     runs: runs.length,
     accepted: count((r) => r.decision === "accept"),
