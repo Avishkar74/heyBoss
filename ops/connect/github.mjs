@@ -23,6 +23,8 @@ const SLOW_DOWN_SECONDS = 5;
 const DEFAULT_INTERVAL_SECONDS = 5;
 const FULL_NAME = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}$)[\w.-]+$/;
 const TOKEN_CHARS = /^[\w.-]+$/;
+// C0, DEL, C1, the Unicode line and paragraph separators, and the bidi controls.
+const UNPRINTABLE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u;
 
 export class GitHubError extends Error {
   constructor(code, message, { status } = {}) {
@@ -503,8 +505,9 @@ export function validateConnection(github) {
     if (!ok) throw new GitHubError("bad_connection", `invalid field in the connection file: ${field}; run connect github again`);
   };
   check(isPlainObject(github), "github");
-  check(isPlainObject(github.repo) && isText(github.repo.fullName), "github.repo.fullName");
-  check(github.localPath === undefined || github.localPath === null || isText(github.localPath), "github.localPath");
+  check(isPlainObject(github.repo) && isText(github.repo.fullName) && FULL_NAME.test(github.repo.fullName), "github.repo.fullName");
+  const { localPath } = github;
+  check(localPath === undefined || localPath === null || (isText(localPath) && !UNPRINTABLE.test(localPath)), "github.localPath");
   for (const key of ["testCommand", "installCommand"]) check(github[key] === null || isText(github[key]), `github.${key}`);
   for (const key of ["protectedPaths", "neverExemptPaths"]) {
     check(Array.isArray(github[key]) && github[key].every(isProtectable), `github.${key}`);

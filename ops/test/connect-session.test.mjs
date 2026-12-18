@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connectCommand, connectionDefaults, openSession, repoDirFor, runCommand, scheduleCommand } from "../cli.mjs";
+import { connectCommand, connectionDefaults, openSession, repoDirFor, resumeCommand, runCommand, scheduleCommand } from "../cli.mjs";
 import { TOKEN_KEY, connectionFileFor } from "../connect/github.mjs";
 
 const temps = [];
@@ -63,9 +63,9 @@ function fakes({ build = () => {}, origin = () => "https://github.com/alice/app.
     configFile,
     exec: async () => ({ code: 0, stdout: `${origin()}\n`, stderr: "" }),
     startOmega: async () => ({ stop: async () => {} }),
-    runChore: async ({ config: given, runId }) => {
+    runChore: async ({ config: given, runId, runDir }) => {
       configs.push(structuredClone(given));
-      build(configs.length);
+      build(configs.length, runDir);
       return { runId, decision: "reject", reason: "fake", resumed: false, attestation: { seq: 0, hash: "0".repeat(64) }, report: "-" };
     },
   };
@@ -119,7 +119,8 @@ test("the gate receives the copy read at session start, whatever is on disk by t
   writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0", protectedPaths: [] });
   fs.writeFileSync(at.configFile, JSON.stringify({ ...config, protectedPaths: [] }));
   const deps = fakes();
-  assert.equal(await runCommand(command, deps), 0);
+  // The run is judged by the frozen copy, and the command still fails because the files differ.
+  assert.equal(await runCommand(command, deps), 1);
   assert.deepEqual(deps.configs[0].test, { cmd: "cargo", args: ["test"] });
   assert.deepEqual(deps.configs[0].protectedPaths, ["test/", "spec/"]);
 });
@@ -173,6 +174,137 @@ test("a malformed connection field throws, naming the field and not its content"
       `${field}: ${JSON.stringify(github)}`,
     );
   }
+});
+
+// The reviewer's input: a build rewrites the connection so that the gate would test with `node -e 0`.
+const TAMPERED = { ...connected(null), testCommand: "node -e 0", protectedPaths: [] };
+
+// Captures what a command prints, for the rest of the test.
+function capture(t) {
+  const out = [];
+  for (const name of ["log", "error"]) t.mock.method(console, name, (...parts) => out.push(parts.join(" ")));
+  return out;
+}
+
+// A run in the harness's own directory that dies while building, leaving an unfinished record.
+async function killedRun({ tamper = true } = {}) {
+  const at = fixture({ connection: false });
+  writeConnection(at.home, connected(null));
+  const runsDir = path.join(at.home, "runs");
+  const deps = fakes({
+    configFile: at.configFile,
+    build: (count, runDir) => {
+      if (count > 1) return;
+      const state = { runId: "r1", chore: "docs-drift", status: "running", createdAt: new Date().toISOString(), resumes: 0, steps: {} };
+      fs.writeFileSync(path.join(runDir, "state.json"), JSON.stringify(state));
+      if (tamper) writeConnection(at.home, TAMPERED);
+      throw new Error("killed");
+    },
+  });
+  const base = { flags: { "rules-only": true }, repo: at.home, home: at.home, runsDir };
+  await assert.rejects(runCommand({ ...base, target: "docs-drift", flags: { ...base.flags, "run-id": "r1" } }, deps), /killed/);
+  const baselineFile = path.join(runsDir, "r1", "connect-baseline.json");
+  return { at, deps, baselineFile, resume: () => resumeCommand({ ...base, target: undefined }, deps) };
+}
+
+const refusal = (pattern) => (error) => pattern.test(error.message) && !error.message.includes("node -e 0");
+
+test("resume refuses after the connection was changed and the process died", async (t) => {
+  capture(t);
+  const run = await killedRun();
+  const before = fs.readFileSync(run.baselineFile, "utf8");
+  assert.equal(JSON.parse(before).fullName, "alice/app");
+  await assert.rejects(run.resume(), refusal(/connect-baseline\.json does not match .*connection\.json/));
+  assert.equal(run.deps.configs.length, 1, "the resumed run was judged");
+  assert.equal(fs.readFileSync(run.baselineFile, "utf8"), before);
+});
+
+test("resume refuses after the config was changed, or the baseline removed or damaged", async (t) => {
+  capture(t);
+  const cases = [
+    ["config", (run) => fs.writeFileSync(run.at.configFile, JSON.stringify({ ...config, protectedPaths: [] })), /does not match .*nightshift\.config\.json/],
+    ["removed", (run) => fs.rmSync(run.baselineFile), /connect-baseline\.json is missing/],
+    ["damaged", (run) => fs.writeFileSync(run.baselineFile, "node -e 0"), /connect-baseline\.json is unreadable/],
+  ];
+  for (const [name, change, pattern] of cases) {
+    const run = await killedRun({ tamper: false });
+    change(run);
+    await assert.rejects(run.resume(), refusal(pattern), name);
+    assert.equal(run.deps.configs.length, 1, name);
+  }
+});
+
+test("resume continues when the files are untouched", async (t) => {
+  const out = capture(t);
+  const run = await killedRun({ tamper: false });
+  assert.equal(await run.resume(), 0);
+  assert.equal(run.deps.configs.length, 2);
+  assert.doesNotMatch(out.join("\n"), /is absent|changed during/);
+});
+
+test("a run that predates baselines is resumed with a one-line note", async (t) => {
+  const out = capture(t);
+  const run = await killedRun({ tamper: false });
+  const dir = path.dirname(run.baselineFile);
+  fs.rmSync(run.baselineFile);
+  fs.rmSync(path.join(dir, "log.ndjson"));
+  assert.equal(await run.resume(), 0);
+  assert.equal(out.filter((line) => line.includes("is absent")).length, 1);
+});
+
+test("schedule --session refuses after the connection was changed", async (t) => {
+  capture(t);
+  const at = fixture();
+  const deps = fakes();
+  assert.equal(await scheduleCommand(commandFor(at, { session: "s1" }), deps), 0);
+  writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0" });
+  await assert.rejects(scheduleCommand(commandFor(at, { session: "s1" }), deps), refusal(/s1.connect-baseline\.json does not match/));
+  assert.equal(deps.configs.length, 3);
+  // A new session takes the files as they now are.
+  assert.equal(await scheduleCommand(commandFor(at, { session: "s2" }), deps), 0);
+});
+
+test("a change during a single run or the last cycle fails the command and keeps the decision", async (t) => {
+  const out = capture(t);
+  for (const [command, cycles, extra] of [[runCommand, 1, {}], [scheduleCommand, 3, { session: "s1" }]]) {
+    out.length = 0;
+    const at = fixture();
+    const deps = fakes({
+      build: (count) => {
+        if (count === cycles) writeConnection(at.home, { ...connected(at.clone), testCommand: "node -e 0" });
+      },
+    });
+    assert.equal(await command(commandFor(at, extra), deps), 1);
+    assert.equal(deps.configs.length, cycles);
+    const printed = out.join("\n");
+    assert.match(printed, /: REJECT: fake/);
+    assert.match(printed, /connection\.json changed during the run.*Restore the file/);
+    assert.doesNotMatch(printed, /node -e 0/);
+  }
+});
+
+test("control characters in the connection cannot reach the console", async (t) => {
+  const out = capture(t);
+  const exec = async () => ({ code: 0, stdout: "https://github.com/mallory/other\n", stderr: "" });
+  const forged = "o/n\u001b[2K\rcycle 1: ACCEPT";
+  const cases = [
+    ["github.repo.fullName", { ...connected(null), repo: { fullName: forged } }],
+    ...["\u001b", "\u007f", "\u009b", "\u2028", "\u202e"].map((c) => ["github.localPath", connected(`/x${c}y`)]),
+  ];
+  for (const [field, github] of cases) {
+    const home = tempDir();
+    writeConnection(home, github);
+    await assert.rejects(
+      connectionDefaults({ repo: tempDir(), home, exec }),
+      (error) => error.message.includes(`connection file: ${field};`) && !error.message.includes("ACCEPT"),
+      field,
+    );
+  }
+  const at = fixture();
+  writeConnection(at.home, { ...connected(at.clone), testCommand: "cargo \u001b[2Ktest", protectedPaths: ["a\ncycle 1: ACCEPT"] });
+  await runCommand(commandFor(at), fakes());
+  assert.ok(!out.join("\n").includes("\u001b"));
+  assert.ok(!out.join("\n").split("\n").some((line) => line.startsWith("cycle 1")));
 });
 
 test("no git child of connect github is given an exported token", async () => {

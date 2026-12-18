@@ -4,9 +4,18 @@ import path from "node:path";
 import { run } from "../harness/util.mjs";
 import { strippedEnv } from "../harness/env.mjs";
 
-export async function makeRepo(files = { "a.txt": "one\n" }) {
+/** Runs one git step of a test and returns its trimmed stdout; a failed step throws with what git said. */
+export async function gitOk(cwd, args, { exec = run } = {}) {
+  const { code, timedOut, stdout, stderr } = await exec("git", args, { cwd });
+  if (code !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: exit ${code}, timedOut ${timedOut === true}, stderr: ${stderr.trim()}`);
+  }
+  return stdout.trim();
+}
+
+export async function makeRepo(files = { "a.txt": "one\n" }, { exec = run } = {}) {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "ns-repo-"));
-  const g = (...a) => run("git", a, { cwd: repo });
+  const g = (...a) => gitOk(repo, a, { exec });
   await g("init", "-q", "-b", "main");
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true });

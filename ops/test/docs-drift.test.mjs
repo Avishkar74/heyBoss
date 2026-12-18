@@ -4,9 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createDocsDriftChore, scanDoc, exportedNames } from "../chores/docs-drift/index.mjs";
 import { runChore } from "../harness/loop.mjs";
-import { run } from "../harness/util.mjs";
 import { strippedEnv } from "../harness/env.mjs";
-import { makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
+import { gitOk, makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
 
 const files = (doc) => ({
   "package.json": JSON.stringify({ scripts: { test: "x" } }),
@@ -62,7 +61,7 @@ test("through the same loop: a fix that leaves drift is rejected and discarded",
   const r = await go(fakeBuilder({ "docs/api.md": DRIFTED.replace("`src/gone.js`", "`src/a.js`") }), repo);
   assert.equal(r.decision, "reject");
   assert.match(r.reason, /chore:no-drift-left/);
-  assert.equal((await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["branch", "--list", "nightshift/*"]), "");
 });
 
 test("through the same loop: deleting the doc to make the drift vanish is rejected", async () => {

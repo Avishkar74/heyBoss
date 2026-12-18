@@ -17,7 +17,7 @@ import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
-import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
+import { buildMorningReport, renderMarkdown, stripControls } from "./report/morning.mjs";
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
@@ -51,6 +51,11 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_FILE = path.join(here, "nightshift.config.json");
+// Kept beside a run's or session's record: the hashes of what it was opened with.
+const BASELINE_FILE = "connect-baseline.json";
+// Logged when a baseline is written, so a baseline that later goes missing is not taken for an older run.
+const BASELINE_EVENT = "connect_baseline_recorded";
+const BASELINE_KEYS = ["connection", "config"];
 
 const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
@@ -113,6 +118,9 @@ export const MODE_RULES_API_KEY =
 class UsageError extends Error {}
 // Ends the whole session: a schedule must not go on to another cycle.
 class SessionStop extends Error {}
+
+// A connection-derived value as it may be printed: one line, with no control or bidi characters.
+const printable = (value) => stripControls(value).replace(/[\n\p{Zl}\p{Zp}]/gu, "");
 
 // Importing this module (the tests do) must not start a run.
 if (invokedDirectly()) {
@@ -195,7 +203,20 @@ export function openSession({ home, configFile = CONFIG_FILE }) {
     return bytes === null ? null : bytes.toString("utf8");
   };
   const [connection, config] = files;
+  const changed = () => files.filter(({ file, hash }) => hashOf(read(file)) !== hash).map(({ file }) => file);
   return {
+    // What a run baseline records: the hashes of the bytes read above and the connected repository.
+    baseline() {
+      let fullName = null;
+      try {
+        fullName = parseConnection(textOf(connection), connection.file).github.repo?.fullName ?? null;
+      } catch {
+        // no connection, or one that cannot be parsed: there is no name to record
+      }
+      return { fullName, connection: connection.hash, config: config.hash };
+    },
+    files: { connection: connection.file, config: config.file },
+    changed,
     // Parsed on each use, so no caller can alter what the next one gets.
     connection() {
       const text = textOf(connection);
@@ -207,13 +228,71 @@ export function openSession({ home, configFile = CONFIG_FILE }) {
       return JSON.parse(text);
     },
     verify() {
-      for (const { file, hash } of files) {
-        if (hashOf(read(file)) !== hash) {
-          throw new SessionStop(`session stopped: ${file} changed after the session started; no further cycle was run`);
-        }
+      const [file] = changed();
+      if (file !== undefined) {
+        throw new SessionStop(`session stopped: ${file} changed after the session started; no further cycle was run. Restore the file before the next run`);
       }
     },
   };
+}
+
+function hasBaselineMarker(dir) {
+  try {
+    return fs.readFileSync(path.join(dir, "log.ndjson"), "utf8").includes(`"event":"${BASELINE_EVENT}"`);
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw new SessionStop(printable(`refusing to continue: the log in ${dir} is unreadable, so ${BASELINE_FILE} cannot be checked`));
+  }
+}
+
+// Refuses to continue a run or session whose files differ from those it was opened with. A new record has
+// nothing to check; one that predates baselines is let through with a note.
+function checkBaseline(dir, session) {
+  const file = path.join(dir, BASELINE_FILE);
+  const refuse = (why) => new SessionStop(printable(`refusing to continue: ${file} ${why}`));
+  let saved;
+  try {
+    saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    // The parse error is dropped: it may quote the file.
+    if (error?.code !== "ENOENT") throw refuse("is unreadable");
+    if (hasBaselineMarker(dir)) throw refuse("is missing, but this run recorded one");
+    if (fs.existsSync(path.join(dir, "state.json"))) {
+      console.log(printable(`note: baseline ${file} is absent (the run predates it); continuing without the check`));
+    }
+    return;
+  }
+  if (!BASELINE_KEYS.every((key) => typeof saved?.[key] === "string")) throw refuse("is unreadable");
+  const current = session.baseline();
+  for (const key of BASELINE_KEYS) {
+    if (saved[key] !== current[key]) {
+      throw refuse(`does not match ${session.files[key]}, which changed since this run was opened. Restore that file`);
+    }
+  }
+}
+
+// Written once, atomically. An existing baseline is never rewritten.
+function recordBaseline(dir, session) {
+  const file = path.join(dir, BASELINE_FILE);
+  if (fs.existsSync(file)) return;
+  fs.mkdirSync(dir, { recursive: true });
+  const temp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(session.baseline(), null, 2)}\n`, { flag: "wx", flush: true });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+  appendLog(path.join(dir, "log.ndjson"), BASELINE_EVENT);
+}
+
+// After a run: its decision stands, since it worked from the copy read earlier, but a changed file is an error.
+function reportChanged(session) {
+  const changed = session.changed();
+  for (const file of changed) {
+    console.error(printable(`error: ${file} changed during the run; the run used the copy read before it. Restore the file before the next run`));
+  }
+  return changed.length > 0;
 }
 
 export async function runCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
@@ -221,13 +300,24 @@ export async function runCommand({ target, flags, repo, home, runsDir, session }
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
   const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
+  // A run id that already has a record continues that run.
+  checkBaseline(path.join(runsDir, runId), session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
-  return 0;
+  return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
 }
 
-async function resumeCommand({ target, flags, repo, home, runsDir, session }) {
+async function runChecked(options, deps) {
+  let changed = false;
+  try {
+    await runOne(options, deps);
+  } finally {
+    changed = reportChanged(options.session);
+  }
+  return changed ? 1 : 0;
+}
+
+export async function resumeCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
   const runId = target === undefined ? findUnfinished(runsDir) : safeId(target);
   if (runId === null) {
     console.error(`no unfinished run in ${runsDir}`);
@@ -244,11 +334,11 @@ async function resumeCommand({ target, flags, repo, home, runsDir, session }) {
   }
   const chore = knownChore(state.chore);
   const omegaMode = announceMode(flags);
-  session ??= openSession({ home });
-  const defaults = await connectionDefaults({ repo, home, flags, connection: session.connection() });
+  session ??= openSession({ home, configFile: deps.configFile });
+  checkBaseline(path.join(runsDir, runId), session);
+  const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
-  await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session });
-  return 0;
+  return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
 }
 
 export async function scheduleCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
@@ -270,8 +360,11 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
   const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
+  checkBaseline(dir, session);
   const currentDefaults = () => connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   let announced = announceDefaults(await currentDefaults());
+  recordBaseline(dir, session);
+  let changed = false;
 
   // runSchedule records a failed cycle and carries on, so a stop is raised beside it. The cycle that met it
   // never settles: nothing is recorded as its result and no later cycle starts.
@@ -290,8 +383,14 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         // The files are frozen, but the repository's origin is checked again: it may have changed.
         const defaults = await currentDefaults();
         announced = announceDefaults(defaults, announced);
-        const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
-        return { decision, reason, resumed };
+        // A cycle cut short by a restart has a record of its own.
+        checkBaseline(path.join(runsDir, runId), session);
+        try {
+          const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+          return { decision, reason, resumed };
+        } finally {
+          changed = reportChanged(session) || changed;
+        }
       } catch (error) {
         if (!(error instanceof SessionStop)) throw error;
         appendLog(path.join(dir, "log.ndjson"), "session_stopped", { message: error.message, runId: sessionId });
@@ -308,7 +407,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
 
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
-  return 0;
+  return changed ? 1 : 0;
 }
 
 // Where the test command comes from: --test-command, else the connection file of this repository, else
@@ -321,7 +420,7 @@ export function testCommandFor({ repo, flags = {}, connection }) {
   if (!github?.testCommand) return null;
   return {
     test: parseTestCommand(github.testCommand),
-    source: `.nightshift/connection.json, connected to ${github.repo?.fullName ?? "an unnamed repository"}`,
+    source: `.nightshift/connection.json, connected to ${printable(github.repo?.fullName ?? "an unnamed repository")}`,
   };
 }
 
@@ -357,9 +456,9 @@ export function repoDirFor({ flags = {}, home, fromConnection = true, session })
   const localPath = saved === null ? undefined : validateConnection(saved.github).localPath;
   if (!localPath) return path.resolve(home);
   if (!fs.statSync(localPath, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error(`the connected local clone ${localPath} does not exist; pass --repo or run connect github again`);
+    throw new Error(`the connected local clone ${printable(localPath)} does not exist; pass --repo or run connect github again`);
   }
-  console.log(redactText(`repository: ${localPath} (from .nightshift/connection.json)`));
+  console.log(redactText(`repository: ${printable(localPath)} (from .nightshift/connection.json)`));
   return path.resolve(localPath);
 }
 
@@ -386,17 +485,19 @@ export async function connectionDefaults({ repo, home = repo, flags = {}, exec =
   if (!sameRepository(origin, connected)) {
     if (flags.repo === undefined && github.localPath) {
       throw new SessionStop(
-        `the connected local clone ${repo} has origin ${describeOrigin(origin)}, but the connected repository is ${connected}; nothing was run there. Restore the origin, run connect github again, or pass --repo`,
+        printable(
+          `the connected local clone ${repo} has origin ${describeOrigin(origin)}, but the connected repository is ${connected}; nothing was run there. Restore the origin, run connect github again, or pass --repo`,
+        ),
       );
     }
-    defaults.note = `connection defaults ignored: the origin of ${repo} is ${describeOrigin(origin)}, the connected repository is ${connected}`;
+    defaults.note = printable(`connection defaults ignored: the origin of ${repo} is ${describeOrigin(origin)}, the connected repository is ${connected}`);
     return defaults;
   }
   defaults.test ??= testCommandFor({ repo: home, flags, connection: saved });
   if (!defaults.install && github.installCommand) {
     defaults.install = {
       install: parseTestCommand(github.installCommand, "the install command"),
-      source: `.nightshift/connection.json, connected to ${connected}`,
+      source: `.nightshift/connection.json, connected to ${printable(connected)}`,
     };
   }
   defaults.protectedPaths = [...github.protectedPaths];
@@ -424,7 +525,7 @@ function announceDefaults({ test, install, protectedPaths, note }, previous = ""
   if (test) lines.push(line("test command", test.test, test.source));
   if (install) lines.push(line("install command", install.install, install.source));
   if (protectedPaths.length > 0) lines.push(`also protected (from the connection): ${protectedPaths.join(", ")}`);
-  const text = redactText(lines.join("\n"));
+  const text = redactText(lines.map(printable).join("\n"));
   if (text !== "" && text !== previous) console.log(text);
   return text;
 }
@@ -789,6 +890,7 @@ async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults, sessio
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
+  recordBaseline(runDir, session);
 
   const config = applyDefaults(session.config(), defaults);
   // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
