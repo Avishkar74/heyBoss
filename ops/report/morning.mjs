@@ -193,8 +193,20 @@ function analyseRun({ name, state, log }, chainIndex, resumedIds) {
   const chainEntry = chainIndex.get(runId) ?? null;
   const attestation = chainEntry ?? attestStep;
   const resumes = Number.isInteger(state.resumes) ? state.resumes : 0;
+  const review = resultOf("review");
+  // Who decided, read from the attestation, the run summary or the step results; absent fields stay absent.
+  const sources = [chainEntry, attestStep, summary];
+  const field = (key, stepResult, stepKey) => {
+    for (const source of sources) if (isObject(source) && typeof source[key] === "string") return source[key];
+    return isObject(stepResult) && typeof stepResult[stepKey] === "string" ? stepResult[stepKey] : null;
+  };
+  const decided = {
+    triage: { by: field("triageDecidedBy", triage, "decidedBy"), model: field("triageModel", triage, "model") },
+    review: { by: field("reviewDecidedBy", review, "decidedBy"), model: field("reviewModel", review, "model") },
+  };
 
   return {
+    decided,
     runId,
     chore: str(state.chore),
     createdAt: str(state.createdAt),
@@ -281,6 +293,17 @@ function analyseSession({ name, state, log }) {
 
 function firstNotPassed(stages) {
   return stages.find((stage) => stage.status !== "passed") ?? null;
+}
+
+// "; triage decided by model (<model>); review decided by rules", only for what the run recorded.
+function decidedText(decided) {
+  const parts = [];
+  for (const role of ["triage", "review"]) {
+    const { by, model } = decided?.[role] ?? {};
+    if (!by) continue;
+    parts.push(`${role} decided by ${by}${by !== "rules" && model ? ` (${model})` : ""}`);
+  }
+  return parts.length ? `; ${parts.join("; ")}` : "";
 }
 
 function rejectedText(run) {
@@ -383,7 +406,7 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
   for (const run of runs) {
     const add = (section, text) => sections[section].push(item(run.runId, run.chore, run.title, text, run.evidence));
 
-    add("ran", `decision ${run.decision}; candidate ${run.title ?? "(none picked)"}`);
+    add("ran", `decision ${run.decision}; candidate ${run.title ?? "(none picked)"}${decidedText(run.decided)}`);
 
     if (run.decision === "accept") {
       const passed = run.stages.filter((s) => s.status === "passed").map((s) => s.name);

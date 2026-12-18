@@ -41,7 +41,7 @@ export async function runChore({
   const rec = createRunRecord({ dir, runId, chore: chore.name, now });
   try {
     const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec });
-    rec.finish("done", { decision: record.decision, reason: record.reason });
+    rec.finish("done", { decision: record.decision, reason: record.reason, ...pickDecided(record) });
     return { ...record, resumed: rec.resumed, runDir: dir };
   } catch (error) {
     try {
@@ -91,10 +91,12 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
   let wt = null;
 
   const triage = await rec.step("triage", async () => {
-    const { pick, skipped } = await agents.triage({ chore: chore.name, candidates: detected });
-    return { pick: pick ?? null, skipped: skipped ?? [] };
+    const result = await agents.triage({ chore: chore.name, candidates: detected });
+    return { pick: result.pick ?? null, skipped: result.skipped ?? [], ...whoDecided(result) };
   });
   record.skipped = triage.skipped;
+  Object.assign(record, decidedFields("triage", triage));
+  if (record.triageDecidedBy) rec.log("decided_by", { role: "triage", ...whoDecided(triage) });
   const candidate = triage.pick;
 
   if (!candidate) {
@@ -201,6 +203,8 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       });
     });
     record.review = review;
+    Object.assign(record, decidedFields("review", review));
+    if (record.reviewDecidedBy) rec.log("decided_by", { role: "review", ...whoDecided(review) });
     if (!review.approve) return reject(`review rejected: ${review.reason}`);
     return { decision: "accept", reason: review.reason };
   }
@@ -240,7 +244,39 @@ function reject(reason) {
   return { decision: "reject", reason };
 }
 
+// Who made a decision, as an agent reported it: decidedBy, model and fallbackReason when present.
+function whoDecided(result) {
+  const out = {};
+  for (const key of ["decidedBy", "model", "fallbackReason"]) {
+    if (typeof result?.[key] === "string" && result[key] !== "") out[key] = result[key];
+  }
+  return out;
+}
+
+const DECIDED_KEYS = ["triageDecidedBy", "triageModel", "fallbackReason", "reviewDecidedBy", "reviewModel", "reviewFallbackReason"];
+
+// The generic record fields for one role. The triage fallback is plain "fallbackReason"; the review's is prefixed.
+function decidedFields(role, result) {
+  const who = whoDecided(result);
+  const out = {};
+  if (who.decidedBy) out[`${role}DecidedBy`] = who.decidedBy;
+  if (who.model) out[`${role}Model`] = who.model;
+  if (who.fallbackReason) out[role === "triage" ? "fallbackReason" : `${role}FallbackReason`] = who.fallbackReason;
+  return out;
+}
+
+function pickDecided(record) {
+  const out = {};
+  for (const key of DECIDED_KEYS) if (record[key] !== undefined) out[key] = record[key];
+  return out;
+}
+
 function attestationFields(record, wt) {
+  const fields = baseAttestationFields(record, wt);
+  return { ...fields, ...pickDecided(record) };
+}
+
+function baseAttestationFields(record, wt) {
   const { candidate, decision, reason, commit, gate, review, builder } = record;
   if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null };
   return {

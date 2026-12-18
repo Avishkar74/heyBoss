@@ -1,14 +1,20 @@
 // Three agents (triage, reviewer, reporter) running as governed Omega processes on one durable harness.
 //
-// No language model is called anywhere in this file: every decision is a deterministic rule evaluated
-// over Omega's memory. The top-level notes say the same. What Omega adds is a budget and a log per
-// invocation, stored review evidence, and memory that lives in rootDir and so outlives processes and runs.
+// Rules decide by default and are always the fallback: every decision starts as a deterministic rule
+// evaluated over Omega's memory. With an advisor (see model-advisor.mjs), Claude is consulted through
+// Omega's claude-code backend and its judgement is recorded in memory and in the result; only when
+// useJudgement is set does that judgement change the outcome, and even then it can only reorder what the
+// rules kept (triage) or add a rejection after the rules found nothing (reviewer). Any advisor failure
+// leaves exactly the rules' result. Every result names who decided: decidedBy "rules", "model" or
+// "model+rules". What Omega adds is a budget and a log per invocation, stored review evidence, and
+// memory that lives in rootDir and so outlives processes and runs.
 import "./win-fsync-shim.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { defineHarness } from "@future-agi/omega-sdk";
 import { sha256 } from "../harness/util.mjs";
 import { redactText } from "../harness/redact.mjs";
+import { parseJudgement } from "./model-advisor.mjs";
 
 const SOCIETY_ID = "nightshift";
 const MAX_WALL_MS = 120000;
@@ -19,10 +25,30 @@ const CHANGED_LINE = /^[+-][^+-]/;
 const CREDENTIAL = /(api[_-]?key|secret|token|password)["']?\s*[:=]\s*["'][^"']{8,}/i;
 // Failures of the builder itself, as opposed to a verdict on what it proposed.
 const RETRYABLE = /^build-failed|^error:|^the builder changed nothing/;
+const MAX_JUDGED_DIFF_CHARS = 6000;
+const MAX_MODEL_REASON_CHARS = 300;
 
-export async function startOmega({ rootDir, limits = {} }) {
+const TRIAGE_SYSTEM = [
+  "You advise a maintenance triage agent.",
+  "Choose the single candidate that is best to work on first, by this criterion:",
+  "security fixes first, then patch, then minor, majors last;",
+  "documentation: broken or wrong references before cosmetic edits;",
+  "flaky tests: highest failure rate first.",
+  'Answer ONLY a JSON object {"pick": "<exact id>", "reason": "<one sentence>"}.',
+].join(" ");
+
+const REVIEW_SYSTEM = [
+  "You advise a code review agent. The automated quality gate already passed.",
+  "Say whether the diff weakens a test, the quality gate or a check, suppresses a finding,",
+  "deletes coverage, includes a change unrelated to the stated candidate, or leaks a secret.",
+  'Answer ONLY a JSON object {"concern": true|false, "reason": "<one sentence>"}.',
+].join(" ");
+
+export async function startOmega({ rootDir, limits = {}, advisor = null, useJudgement = false }) {
   const maxFiles = limits.maxFiles ?? 6;
   const maxDiffLines = limits.maxDiffLines ?? 200;
+  // A process that waits on the advisor needs room for the advisor's own timeout.
+  const maxWallMs = advisor ? MAX_WALL_MS + (Number(advisor.timeoutMs) || 180000) : MAX_WALL_MS;
 
   fs.mkdirSync(rootDir, { recursive: true });
   const harness = await defineHarness({ name: "nightshift", rootDir, sandbox: "local" }).start();
@@ -61,7 +87,7 @@ export async function startOmega({ rootDir, limits = {} }) {
       duty,
       scopes: [`memory:agent:${role}`],
       societyId: SOCIETY_ID,
-      budget: { maxWallMs: MAX_WALL_MS },
+      budget: { maxWallMs },
       main: async (ctx) => {
         ctx.log(`${role} started`);
         return fn(ctx, memory(role));
@@ -80,15 +106,84 @@ export async function startOmega({ rootDir, limits = {} }) {
         .map((entry) => entry.data)
         .filter((d) => d.type === "outcome" && d.chore === chore && d.decision === "reject");
       const { kept, skipped } = partition(candidates, rejected);
-      const order = rank(kept, rejected);
+      let order = rank(kept, rejected);
+      const rulesPick = order[0]?.id ?? null;
+
+      const decision = { decidedBy: "rules" };
+      let judgement;
+      if (advisor && kept.length > 1) {
+        const answer = await advisor.ask({ system: TRIAGE_SYSTEM, user: triagePrompt(chore, kept) });
+        const parsed = answer.ok ? parseAnswer(answer.text) : null;
+        const modelPick = typeof parsed?.pick === "string" ? parsed.pick : null;
+        const valid = modelPick !== null && kept.some((c) => c.id === modelPick);
+        judgement = {
+          model: answer.ok ? answer.providerId : null,
+          rulesPick,
+          modelPick,
+          valid,
+          agree: valid && modelPick === rulesPick,
+          reason: oneLine(parsed?.reason),
+        };
+        if (useJudgement && valid) {
+          // Only a candidate the rules kept can move; the rest of the rules' order stays as it was.
+          order = [order.find((c) => c.id === modelPick), ...order.filter((c) => c.id !== modelPick)];
+          decision.decidedBy = "model";
+          decision.model = judgement.model;
+        } else if (!valid) {
+          decision.fallbackReason = fallbackFor(answer, parsed, "pick is not one of the kept candidates");
+        }
+        mem.remember("observe", `triage model judgement: ${modelPick ?? "none"} (rules ${rulesPick})`, {
+          type: "model-judgement",
+          role: "triage",
+          chore,
+          model: judgement.model,
+          rulesPick,
+          modelPick,
+          valid,
+          agree: judgement.agree,
+          ms: answer.ms ?? null,
+          decidedBy: decision.decidedBy,
+          ...(decision.fallbackReason ? { fallbackReason: decision.fallbackReason } : {}),
+        });
+      }
       const pick = order[0] ?? null;
       const picked = pick?.id ?? null;
 
-      const summary = `triage saw ${candidates.length} candidate(s), skipped ${skipped.length}, picked ${picked ?? "none"}`;
+      const summary = `triage saw ${candidates.length} candidate(s), skipped ${skipped.length}, picked ${picked ?? "none"} (decided by ${decision.decidedBy})`;
       ctx.log(summary);
-      mem.remember("observe", summary, { type: "triage", chore, picked, skipped: skipped.length });
-      return { pick, order, skipped };
+      mem.remember("observe", summary, { type: "triage", chore, picked, skipped: skipped.length, decidedBy: decision.decidedBy });
+      return { pick, order, skipped, ...decision, ...(judgement ? { judgement } : {}) };
     });
+  }
+
+  // Asks the advisor about a change the rules found nothing against. Null when there is no advisor.
+  async function reviewJudgement({ chore, candidate, files, diff, mem }) {
+    if (!advisor) return null;
+    const answer = await advisor.ask({ system: REVIEW_SYSTEM, user: reviewPrompt(candidate, files, diff) });
+    const parsed = answer.ok ? parseAnswer(answer.text) : null;
+    const valid = typeof parsed?.concern === "boolean";
+    const judgement = {
+      model: answer.ok ? answer.providerId : null,
+      concern: valid ? parsed.concern : null,
+      valid,
+      reason: oneLine(parsed?.reason),
+    };
+    const fallbackReason = valid ? null : fallbackFor(answer, parsed, "concern is not true or false");
+    let decidedBy = "rules";
+    if (valid && useJudgement) decidedBy = judgement.concern ? "model" : "model+rules";
+    mem.remember("observe", `reviewer model judgement: concern ${judgement.concern ?? "unknown"}`, {
+      type: "model-judgement",
+      role: "reviewer",
+      chore,
+      candidate: candidate.id,
+      model: judgement.model,
+      concern: judgement.concern,
+      valid,
+      ms: answer.ms ?? null,
+      decidedBy,
+      ...(fallbackReason ? { fallbackReason } : {}),
+    });
+    return { judgement, decidedBy, fallbackReason };
   }
 
   // Second opinion on a change whose gate is already green; it can only add a rejection.
@@ -106,7 +201,17 @@ export async function startOmega({ rootDir, limits = {} }) {
         const seen = mem.recall().some(({ data }) => data.type === "rejected-diff" && data.fingerprint === fingerprint);
         return seen ? "an identical diff was rejected before" : null;
       };
-      const rejection = objection();
+      const ruleRejection = objection();
+      // The model is consulted only when the rules found nothing, so it can add a rejection but never lift one.
+      const consulted = ruleRejection === null ? await reviewJudgement({ chore, candidate, files, diff, mem }) : null;
+      const decision = { decidedBy: consulted?.decidedBy ?? "rules" };
+      if (decision.decidedBy !== "rules") decision.model = consulted.judgement.model;
+      if (consulted?.fallbackReason) decision.fallbackReason = consulted.fallbackReason;
+
+      let rejection = ruleRejection;
+      if (rejection === null && decision.decidedBy === "model") {
+        rejection = `model concern (${consulted.judgement.model}): ${consulted.judgement.reason ?? "no reason given"}`;
+      }
       const approve = rejection === null;
       const reason =
         rejection ?? `${files.length} file(s), ${changed.length} changed line(s), gate ${gate.digest.slice(0, 12)}`;
@@ -118,6 +223,8 @@ export async function startOmega({ rootDir, limits = {} }) {
         files,
         gateDigest: gate.digest,
         diff: diff.slice(0, MAX_EVIDENCE_DIFF_CHARS),
+        decidedBy: decision.decidedBy,
+        ...(consulted ? { judgement: consulted.judgement } : {}),
       });
       const ref = await ctx.artifacts.put(body, { kind: "json", label: `review:${candidate.id}` });
       const evidence = ref?.id ?? ref?.artifactId ?? ref?.sha256 ?? String(ref?.uri ?? "");
@@ -125,7 +232,7 @@ export async function startOmega({ rootDir, limits = {} }) {
       if (!approve) {
         mem.remember("lesson", `rejected diff ${fingerprint}: ${reason}`, { type: "rejected-diff", fingerprint, reason });
       }
-      return { approve, reason, fingerprint, evidence };
+      return { approve, reason, fingerprint, evidence, ...decision, ...(consulted ? { judgement: consulted.judgement } : {}) };
     });
   }
 
@@ -156,6 +263,47 @@ export async function startOmega({ rootDir, limits = {} }) {
   }
 
   return { harness, memory, triage, reviewer, reporter, stop: () => harness.stop() };
+}
+
+function triagePrompt(chore, kept) {
+  const lines = kept.map((c) =>
+    [
+      `- id: ${c.id}`,
+      `  title: ${c.title ?? ""}`,
+      `  family: ${c.family ?? ""}`,
+      `  detail: ${c.detail ?? ""}`,
+      `  priority: ${c.priority ?? 0}`,
+    ].join("\n"),
+  );
+  return `Chore: ${chore}\nCandidates:\n${lines.join("\n")}`;
+}
+
+function reviewPrompt(candidate, files, diff) {
+  const names = (Array.isArray(files) ? files : []).map((f) => (typeof f === "string" ? f : (f?.path ?? JSON.stringify(f))));
+  const text = String(diff ?? "");
+  const shown = text.length > MAX_JUDGED_DIFF_CHARS ? `${text.slice(0, MAX_JUDGED_DIFF_CHARS)}\n[diff truncated]` : text;
+  return [
+    `Candidate: ${candidate.id}: ${candidate.title ?? ""}`,
+    `Files: ${names.join(", ") || "(none listed)"}`,
+    "Diff:",
+    shown,
+  ].join("\n");
+}
+
+function parseAnswer(text) {
+  return parseJudgement(text);
+}
+
+function oneLine(value) {
+  if (typeof value !== "string") return null;
+  return value.split(/\r?\n/).join(" ").trim().slice(0, MAX_MODEL_REASON_CHARS) || null;
+}
+
+// Why the rules decided after the model was asked.
+function fallbackFor(answer, parsed, invalidText) {
+  if (!answer.ok) return `model unavailable: ${answer.error}`;
+  if (!parsed) return "model answer was not a JSON object";
+  return `model answer invalid: ${invalidText}`;
 }
 
 // Splits candidates into those still worth trying and those that earlier rejections rule out.
