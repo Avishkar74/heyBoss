@@ -157,3 +157,9 @@ Method: Opus read each module against .spec and its tests, I read attest and gat
 - env.mjs: CORRECT AS WRITTEN, reviewed and accepted (allow-list plus secret-name filter). Note: USERPROFILE/APPDATA/LOCALAPPDATA pass through, so a test child can still find on-disk credentials; env stripping does not confine the filesystem.
 - util.mjs: NEEDED A FIX (timeout killed only the direct child). Edited (prompt 32): taskkill /T /F on Windows, process group on POSIX. HONEST GAP: the tree-kill test (util-treekill.test.mjs, prompt 37 deflaked) checks that the heartbeat stops but was shown to pass against the OLD implementation as well, so it does not prove the fix; attempts to make it discriminating (prompt 35) were abandoned. The fix is justified by inspection and by the real taskkill kills in the demo, not by that test.
 Full ops suite after all of the above: 216/216.
+
+## 2026-12-18: Sonar scope widened to ops/ (PR #2, red, blocked on Tirion)
+
+- Operator decision: include ops/ in the Sonar analysis; if the gate goes red the fix is more tests, never a lower threshold. sonar-project.properties now has sources src + ops/{agents,chores,harness,demo,cli.mjs}, tests test + ops/test, lcov reports lcov.info + ops/lcov.info; workflow installs ops and runs `npm run coverage:ops`.
+- Local figure (Windows, 216/216): ops line coverage 94.3% of 2,489 instrumented lines (lowest: cli.mjs 79%, util.mjs 83%). This is a local lcov count, not Sonar's number; Sonar's will be reported once CI produces it.
+- First time the harness suite ran on Linux CI: 213/216. Three failures, one cause: `strippedEnv` passes no HOME on POSIX so a real npm child fails. Prompt 43 (env.mjs: fresh empty HOME/profile/cache temp dir, real profile never passed, which also closes the credential gap the Opus review listed). Needs Tirion. PR #2 stays open and red; no merge until Tirion produces the fix and CI is green.
