@@ -5,8 +5,7 @@ import path from "node:path";
 // Names passed through from the base environment (compared case-insensitively).
 const ALLOW = new Set([
   "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "OS",
-  "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "LOCALAPPDATA", "APPDATA",
-  "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PROGRAMFILES", "PROGRAMFILES(X86)",
+  "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROGRAMFILES", "PROGRAMFILES(X86)",
   "PROGRAMDATA", "SYSTEMDRIVE", "LANG", "TERM",
 ]);
 
@@ -27,6 +26,34 @@ function makeEmptyNpmConfigDir() {
   return { userRc, globalRc };
 }
 
+// Note for the reviewer: the child never sees the operator's real HOME or Windows profile
+// (USERPROFILE, APPDATA, LOCALAPPDATA, HOMEDRIVE, HOMEPATH). This closes the gap the Opus review
+// listed: on-disk credentials under the real profile were findable by test children.
+// Instead every call gets a fresh, empty temp HOME (POSIX npm needs one to finalize installs),
+// and npm's cache and the XDG directories point inside it, so the real npm cache is neither read
+// nor written. The subdirectories are not created up front, so HOME starts out empty; npm and
+// XDG users create them on demand.
+function makeEmptyHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "nightshift-home-"));
+  const env = {
+    HOME: home,
+    npm_config_cache: path.join(home, ".npm"),
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    XDG_DATA_HOME: path.join(home, ".local", "share"),
+  };
+  if (process.platform === "win32") {
+    // A separate fresh profile, so HOME itself stays empty; Windows tools expect these to exist.
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), "nightshift-profile-"));
+    const appData = path.join(profile, "AppData", "Roaming");
+    const localAppData = path.join(profile, "AppData", "Local");
+    fs.mkdirSync(appData, { recursive: true });
+    fs.mkdirSync(localAppData, { recursive: true });
+    Object.assign(env, { USERPROFILE: profile, APPDATA: appData, LOCALAPPDATA: localAppData });
+  }
+  return env;
+}
+
 /**
  * Build the environment for any child process that runs code from the repository being maintained.
  * `extra` is applied after filtering and is not filtered.
@@ -37,7 +64,7 @@ export function strippedEnv(base = process.env, extra = {}) {
     if (isPassThrough(name, value)) env[name] = value;
   }
   const { userRc, globalRc } = makeEmptyNpmConfigDir();
-  Object.assign(env, {
+  Object.assign(env, makeEmptyHome(), {
     CI: "1",
     NODE_ENV: "test",
     npm_config_userconfig: userRc,

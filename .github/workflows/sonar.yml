@@ -22,8 +22,14 @@ jobs:
           node-version: 24
       - name: Install (no package scripts run)
         run: npm ci --ignore-scripts
-      - name: Tests with coverage (writes lcov.info)
+      - name: Install ops (the harness is analysed too)
+        run: npm --prefix ops ci --ignore-scripts
+      - name: Git identity for tests that build throwaway repos
+        run: git config --global user.email ci@example.invalid && git config --global user.name ci && git config --global init.defaultBranch main
+      - name: App tests with coverage (writes lcov.info)
         run: npm run coverage
+      - name: Harness tests with coverage (writes ops/lcov.info)
+        run: npm run coverage:ops
       - name: SonarQube Cloud scan (quality gate is the project's own, unchanged)
         uses: SonarSource/sonarqube-scan-action@v7
         env:
