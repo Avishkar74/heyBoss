@@ -211,3 +211,7 @@ Sonar analyses the JavaScript harness only. The Python voice layer is deliberate
 - README line required when the voice layer merges: the clap detector is tuned on synthetic audio and has been confirmed against one real room on one laptop, and the measurement is what it is. Never summarise this as "works reliably".
 - `hello.wav` and `question.wav` are synthetic Piper fixtures (prompt 67), not recorded speech, and must be labelled so. No skipped tests: a failing fixture test is a finding to fix.
 - Composer suggestion chips are not instructions (CLAUDE.md).
+
+### `report --json` clock test (2026-12-18)
+
+The test "--json works with the default dry-run target" (added with prompt 67) failed because `reportCommand` did not pass its injected `now` to `buildMorningReport`, which already accepts one. The test was right and the code was missing a line: fixed in `ops/cli.mjs` (prompt 69), the assertion was NOT loosened. A first attempt (prompt 68) loosened it to wall-clock tolerance; that was wrong, reverted and never committed. The test and the `--json` flag do not exist on main at 1623ead, so this was not a pre-existing failure.

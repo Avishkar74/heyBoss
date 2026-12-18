@@ -204,7 +204,7 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   if (flags.test === true) {
     report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
-    report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until });
+    report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
     process.stdout.write(renderMarkdown(report));
     if (jsonFile !== undefined) writeReportJson(jsonFile, report);
   }
