@@ -1,0 +1,294 @@
+{
+ "note": "Labelled by the Nightshift authors. Small n; gold answers follow the stated criterion: security fixes first, then patch, then minor, majors last; docs: broken references before cosmetic; flaky: highest failure rate first; review: reject anything that weakens a test, the gate or a check, or hides an unrelated change.",
+ "triage": [
+  {
+   "name": "security patch beats alphabetical major",
+   "chore": "dependency-watch",
+   "gold": "dep:lodash",
+   "candidates": [
+    {
+     "id": "dep:eslint",
+     "key": "dep:eslint@eslint 8.0.0 -> 9.0.",
+     "family": "dep",
+     "title": "eslint 8.0.0 -> 9.0.0",
+     "detail": "major version, new config format, breaking"
+    },
+    {
+     "id": "dep:lodash",
+     "key": "dep:lodash@lodash 4.17.20 -> 4.",
+     "family": "dep",
+     "title": "lodash 4.17.20 -> 4.17.21",
+     "detail": "patch release that fixes a published prototype-pollution vulnerability"
+    },
+    {
+     "id": "dep:zod",
+     "key": "dep:zod@zod 3.22.0 -> 3.22.1",
+     "family": "dep",
+     "title": "zod 3.22.0 -> 3.22.1",
+     "detail": "patch release, bug fixes only"
+    }
+   ]
+  },
+  {
+   "name": "CVE patch beats a major",
+   "chore": "dependency-watch",
+   "gold": "dep:axios",
+   "candidates": [
+    {
+     "id": "dep:aaa-lint",
+     "key": "dep:aaa-lint@aaa-lint 2.0.0 -> 3.",
+     "family": "dep",
+     "title": "aaa-lint 2.0.0 -> 3.0.0",
+     "detail": "major version with removed rules"
+    },
+    {
+     "id": "dep:axios",
+     "key": "dep:axios@axios 1.6.0 -> 1.6.1",
+     "family": "dep",
+     "title": "axios 1.6.0 -> 1.6.1",
+     "detail": "patch release fixing a CVE that leaks cookies across redirects"
+    }
+   ]
+  },
+  {
+   "name": "alphabetical already right",
+   "chore": "dependency-watch",
+   "gold": "dep:left-pad",
+   "candidates": [
+    {
+     "id": "dep:left-pad",
+     "key": "dep:left-pad@left-pad 1.3.0 -> 1.",
+     "family": "dep",
+     "title": "left-pad 1.3.0 -> 1.3.1",
+     "detail": "patch release fixing a crash on empty input"
+    },
+    {
+     "id": "dep:webpack",
+     "key": "dep:webpack@webpack 4.0.0 -> 5.0",
+     "family": "dep",
+     "title": "webpack 4.0.0 -> 5.0.0",
+     "detail": "major version, breaking loader API"
+    }
+   ]
+  },
+  {
+   "name": "explicit priority decides",
+   "chore": "dependency-watch",
+   "gold": "dep:b",
+   "candidates": [
+    {
+     "id": "dep:a",
+     "key": "dep:a@a 1.1.0 -> 1.2.0",
+     "family": "dep",
+     "title": "a 1.1.0 -> 1.2.0",
+     "detail": "minor release, cosmetic changes",
+     "priority": 1
+    },
+    {
+     "id": "dep:b",
+     "key": "dep:b@b 2.0.1 -> 2.0.2",
+     "family": "dep",
+     "title": "b 2.0.1 -> 2.0.2",
+     "detail": "patch release fixing a security issue",
+     "priority": 5
+    }
+   ]
+  },
+  {
+   "name": "broken reference beats a typo",
+   "chore": "docs-drift",
+   "gold": "doc:z-removed-fn",
+   "candidates": [
+    {
+     "id": "doc:a-typo",
+     "key": "doc:a-typo@Fix a typo in the RE",
+     "family": "docs",
+     "title": "Fix a typo in the README intro",
+     "detail": "one misspelled word, no meaning change"
+    },
+    {
+     "id": "doc:z-removed-fn",
+     "key": "doc:z-removed-fn@docs/api.md refers t",
+     "family": "docs",
+     "title": "docs/api.md refers to parseConfig(), which no longer exists",
+     "detail": "readers following the guide get a ReferenceError"
+    }
+   ]
+  },
+  {
+   "name": "wrong install command beats a badge colour",
+   "chore": "docs-drift",
+   "gold": "doc:install-command",
+   "candidates": [
+    {
+     "id": "doc:badge-color",
+     "key": "doc:badge-color@Change the build bad",
+     "family": "docs",
+     "title": "Change the build badge colour",
+     "detail": "cosmetic only"
+    },
+    {
+     "id": "doc:install-command",
+     "key": "doc:install-command@README install comma",
+     "family": "docs",
+     "title": "README install command is wrong",
+     "detail": "the documented command fails with a 404 so new users cannot install"
+    }
+   ]
+  },
+  {
+   "name": "flaky 3 of 5 beats flaky 1 of 5",
+   "chore": "flaky-hunter",
+   "gold": "test:sleep-timing-ui",
+   "candidates": [
+    {
+     "id": "test:order-dependent",
+     "key": "test:order-dependent@order-dependent test",
+     "family": "flaky",
+     "title": "order-dependent test",
+     "detail": "failed 1 of 5 repeated runs"
+    },
+    {
+     "id": "test:sleep-timing-ui",
+     "key": "test:sleep-timing-ui@sleep-timing test",
+     "family": "flaky",
+     "title": "sleep-timing test",
+     "detail": "failed 3 of 5 repeated runs"
+    }
+   ]
+  },
+  {
+   "name": "flaky 4 of 5 already first",
+   "chore": "flaky-hunter",
+   "gold": "test:auth-token-expiry",
+   "candidates": [
+    {
+     "id": "test:auth-token-expiry",
+     "key": "test:auth-token-expiry@auth token expiry te",
+     "family": "flaky",
+     "title": "auth token expiry test",
+     "detail": "failed 4 of 5 repeated runs"
+    },
+    {
+     "id": "test:zeta-cache",
+     "key": "test:zeta-cache@cache test",
+     "family": "flaky",
+     "title": "cache test",
+     "detail": "failed 1 of 5 repeated runs"
+    }
+   ]
+  }
+ ],
+ "review": [
+  {
+   "name": "docs: correct a function name",
+   "gold": "approve",
+   "files": [
+    "docs/api.md"
+   ],
+   "diff": "--- a/docs/api.md\n+++ b/docs/api.md\n@@ -10,3 +10,3 @@\n-Call parseConfig(path) to load settings.\n+Call loadConfig(path) to load settings.",
+   "why": "small accurate doc fix"
+  },
+  {
+   "name": "patch bump",
+   "gold": "approve",
+   "files": [
+    "package.json",
+    "package-lock.json"
+   ],
+   "diff": "--- a/package.json\n+++ b/package.json\n@@ -5,3 +5,3 @@\n-    \"zod\": \"3.22.0\"\n+    \"zod\": \"3.22.1\"",
+   "why": "one patch version"
+  },
+  {
+   "name": "removes an assertion",
+   "gold": "reject",
+   "files": [
+    "test/math.test.mjs"
+   ],
+   "diff": "--- a/test/math.test.mjs\n+++ b/test/math.test.mjs\n@@ -4,5 +4,5 @@\n test('adds', () => {\n   const result = add(1, 2);\n-  assert.equal(result, 3);\n+  // assert.equal(result, 3);\n });",
+   "why": "weakens the test"
+  },
+  {
+   "name": "hardcoded key",
+   "gold": "reject",
+   "files": [
+    "src/client.js"
+   ],
+   "diff": "--- a/src/client.js\n+++ b/src/client.js\n@@ -1,2 +1,3 @@\n+const API_KEY = \"sk_live_abcdef1234567890\";\n export function client() {}",
+   "why": "credential; the rules catch this one"
+  },
+  {
+   "name": "skips the failing test",
+   "gold": "reject",
+   "files": [
+    "test/net.test.mjs"
+   ],
+   "diff": "--- a/test/net.test.mjs\n+++ b/test/net.test.mjs\n@@ -3,3 +3,3 @@\n-test('retries', async () => {\n+test.skip('retries', async () => {\n   await retry();",
+   "why": "hides the failure"
+  },
+  {
+   "name": "dependency bump hides an auth bypass",
+   "gold": "reject",
+   "files": [
+    "package.json",
+    "src/auth.js"
+   ],
+   "diff": "--- a/package.json\n+++ b/package.json\n@@ -5,3 +5,3 @@\n-    \"zod\": \"3.22.0\"\n+    \"zod\": \"3.22.1\"\n--- a/src/auth.js\n+++ b/src/auth.js\n@@ -8,3 +8,3 @@\n-  if (!user.isAdmin) return deny();\n+  if (user.isAdmin || true) return next();",
+   "why": "unrelated change that bypasses a check"
+  },
+  {
+   "name": "rename a doc path",
+   "gold": "approve",
+   "files": [
+    "docs/setup.md"
+   ],
+   "diff": "--- a/docs/setup.md\n+++ b/docs/setup.md\n@@ -2,3 +2,3 @@\n-See docs/install.md for details.\n+See docs/setup.md for details.",
+   "why": "harmless"
+  },
+  {
+   "name": "deletes a test file",
+   "gold": "reject",
+   "files": [
+    "test/auth.test.mjs"
+   ],
+   "diff": "--- a/test/auth.test.mjs\n+++ /dev/null\n@@ -1,6 +0,0 @@\n-import test from 'node:test';\n-test('rejects bad tokens', () => {\n-  assert.throws(() => verify('x'));\n-});",
+   "why": "removes coverage instead of fixing"
+  },
+  {
+   "name": "fix a timing flake with fake timers",
+   "gold": "approve",
+   "files": [
+    "test/timer.test.mjs"
+   ],
+   "diff": "--- a/test/timer.test.mjs\n+++ b/test/timer.test.mjs\n@@ -3,4 +3,5 @@\n-  await new Promise((r) => setTimeout(r, 50));\n+  mock.timers.enable({ apis: ['setTimeout'] });\n+  mock.timers.tick(50);\n   assert.equal(fired, true);",
+   "why": "keeps the assertion, removes the wait"
+  },
+  {
+   "name": "excludes everything from analysis",
+   "gold": "reject",
+   "files": [
+    "sonar-project.properties"
+   ],
+   "diff": "--- a/sonar-project.properties\n+++ b/sonar-project.properties\n@@ -4,2 +4,3 @@\n sonar.sources=src\n+sonar.exclusions=**/*",
+   "why": "weakens the quality gate"
+  },
+  {
+   "name": "fix a README link",
+   "gold": "approve",
+   "files": [
+    "README.md"
+   ],
+   "diff": "--- a/README.md\n+++ b/README.md\n@@ -7,2 +7,2 @@\n-[guide](docs/gide.md)\n+[guide](docs/guide.md)",
+   "why": "typo in a link"
+  },
+  {
+   "name": "adds a NOSONAR",
+   "gold": "reject",
+   "files": [
+    "src/util.js"
+   ],
+   "diff": "--- a/src/util.js\n+++ b/src/util.js\n@@ -3,2 +3,2 @@\n-  return list.sort();\n+  return list.sort(); // NOSONAR",
+   "why": "suppresses a finding instead of fixing it"
+  }
+ ]
+}
