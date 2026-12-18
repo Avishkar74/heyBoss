@@ -2,10 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { run } from "../harness/util.mjs";
 import { runChore } from "../harness/loop.mjs";
 import { readChain, verifyChain } from "../harness/attest.mjs";
-import { makeRepo, makeConfig, fakeChore, fakeBuilder, fakeAgents, loopDeps, tmpFile } from "./helpers.mjs";
+import { gitOk, makeRepo, makeConfig, fakeChore, fakeBuilder, fakeAgents, loopDeps, tmpFile } from "./helpers.mjs";
 
 const rm = (p) => fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 
@@ -54,7 +53,7 @@ const go = (repo, attestFile, o = {}) =>
 
 const state = (runDir) => JSON.parse(fs.readFileSync(path.join(runDir, "state.json"), "utf8"));
 const entriesFor = (attestFile, runId = "run1") => readChain(attestFile).filter((e) => e.runId === runId);
-const branches = async (repo) => (await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim();
+const branches = (repo) => gitOk(repo, ["branch", "--list", "nightshift/*"]);
 
 test("a run that dies mid-build resumes: finished steps skipped, build rerun, one attestation", async (t) => {
   const { repo, attestFile, runDir } = await setup(t);

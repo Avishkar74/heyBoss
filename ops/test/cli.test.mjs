@@ -120,6 +120,21 @@ test("an unknown option is rejected", async () => {
   });
 });
 
+test("connect and --test-command reject bad arguments with exit 2", async () => {
+  await each([
+    [["connect"], /connect what\?/],
+    [["connect", "elsewhere"], /unknown connection: elsewhere/],
+    [["connect", "github", "--bogus", "1"], /unknown option for connect: --bogus/],
+    [["connect", "github", "--test-command", "a && b"], /--test-command: .*without a shell/],
+    [["connect", "github", "--install-command", "a | b"], /--install-command: .*without a shell/],
+    [["connect", "github", "--protect", "ok", "--protect", "../up"], /--protect: .*must not contain/],
+  ], async ([args, message]) => {
+    const r = await cli(args);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.match(r.stderr, message);
+  });
+});
+
 test("report --json writes the report file, and refuses a directory", async () => {
   const repo = tempDir();
   const file = path.join(repo, "out", "report.json");
@@ -263,6 +278,47 @@ test("--publish refuses an explicit --publish-branch master from an unprotected 
   assert.match(m.stdout, /publish 1: FAILED: refusing to publish to protected branch MASTER/);
   assert.equal(await remoteRefs(second.bare), refsBefore2, "nothing was pushed");
   assert.equal(await git(second.repo, "rev-parse", "HEAD"), second.head, "no commit was made");
+});
+
+// The handlers that reach the home anchor run while cli.mjs is still being evaluated. A copy of the harness
+// gives them a home of their own, so connect accept never writes the anchor of this checkout.
+test("publish refusal and connect accept reach no binding before its initialisation", async () => {
+  const source = path.dirname(CLI);
+  const home = tempDir("ns-home-");
+  const skipped = new Set(["test", "demo", "prompts", "reviews"]);
+  fs.cpSync(source, path.join(home, "ops"), {
+    recursive: true,
+    filter: (from) => !skipped.has(path.relative(source, from)),
+  });
+  const modules = path.join(home, "node_modules");
+  fs.symlinkSync(path.join(source, "..", "node_modules"), modules, "junction");
+  const runCopy = async (args, cwd) => {
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+    const r = await run(process.execPath, [path.join(home, "ops", "cli.mjs"), ...args], { cwd, env });
+    const out = `${r.stdout}\n${r.stderr}`;
+    assert.doesNotMatch(out, /before initialization/, args.join(" "));
+    return { ...r, out };
+  };
+
+  try {
+    const { repo } = await publishFixture("pub-tdz");
+    const published = await runCopy(
+      ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-tdz", "--publish", "origin", "--repo", repo],
+      repo,
+    );
+    assert.equal(published.code, 0, published.out);
+    assert.match(published.stdout, /publish 1: FAILED: refusing to publish to protected branch main/);
+
+    // A changed config takes connect accept through the comparison with the anchor the schedule created.
+    fs.appendFileSync(path.join(home, "ops", "nightshift.config.json"), "\n");
+    const accepted = await runCopy(["connect", "accept", "--yes"], home);
+    assert.equal(accepted.code, 0, accepted.out);
+    assert.match(accepted.stdout, /changed: nightshift\.config\.json/);
+    assert.match(accepted.stdout, /anchor updated/);
+  } finally {
+    // The link goes first, so that removing the temp home cannot reach the real node_modules.
+    fs.rmSync(modules, { force: true, recursive: false });
+  }
 });
 
 });

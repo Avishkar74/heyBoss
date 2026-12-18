@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { run } from "../harness/util.mjs";
 import { runChore } from "../harness/loop.mjs";
 import { readChain, verifyChain, appendAttestation } from "../harness/attest.mjs";
-import { makeRepo, makeConfig, node, fakeChore, fakeBuilder, fakeAgents, loopDeps, sonarMissing, tmpFile } from "./helpers.mjs";
+import { run } from "../harness/util.mjs";
+import { gitOk, makeRepo, makeConfig, node, fakeChore, fakeBuilder, fakeAgents, loopDeps, sonarMissing, tmpFile } from "./helpers.mjs";
 
-const branches = async (repo) => (await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim();
+const branches = (repo) => gitOk(repo, ["branch", "--list", "nightshift/*"]);
 const go = (repo, o = {}) => runChore({ chore: o.chore ?? fakeChore(), repo, config: o.config ?? makeConfig(), deps: o.deps ?? loopDeps(), runId: o.runId ?? "run1", attestFile: o.attestFile });
 
 test("green gate and approving reviewer: accepted, branch kept, attested with the commit", async () => {
@@ -38,7 +38,7 @@ test("red tests: rejected, discarded cleanly, reviewer never asked, commit still
   const [entry] = readChain(attestFile);
   assert.equal(entry.decision, "reject");
   assert.ok(entry.commit, "the discarded commit is still named");
-  assert.equal((await run("git", ["status", "--porcelain"], { cwd: repo })).stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["status", "--porcelain"]), "");
 });
 
 test("a reviewer cannot overrule a red gate, and a green gate still needs the reviewer", async () => {
@@ -100,6 +100,27 @@ test("a builder that changes nothing is a rejection", async () => {
   const r = await go(repo, { attestFile: tmpFile(), deps: loopDeps({ builder: fakeBuilder({}, true) }) });
   assert.equal(r.decision, "reject");
   assert.match(r.reason, /changed nothing/);
+});
+
+// Fails the one git subcommand named, the way a process killed at start-up does: an exit code and no output.
+const failingGit = (subcommand) => (cmd, args, options) =>
+  cmd === "git" && args[0] === subcommand
+    ? Promise.resolve({ code: 3221225794, stdout: "", stderr: "", timedOut: false })
+    : run(cmd, args, options);
+
+test("a failing git status reports its exit code and whether it timed out", async () => {
+  const repo = await makeRepo();
+  const r = await runChore({ chore: fakeChore(), repo, config: makeConfig(), deps: loopDeps(), runId: "run1", attestFile: tmpFile(), run: failingGit("status") });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /git status failed:  \(exit 3221225794, timedOut false\)$/);
+});
+
+test("a failing git rev-parse HEAD reports its exit code and whether it timed out", async () => {
+  const repo = await makeRepo();
+  // The builder changes nothing, so the tree is clean and HEAD is asked for.
+  const r = await runChore({ chore: fakeChore(), repo, config: makeConfig(), deps: loopDeps({ builder: fakeBuilder({}, true) }), runId: "run1", attestFile: tmpFile(), run: failingGit("rev-parse") });
+  assert.equal(r.decision, "reject");
+  assert.match(r.reason, /git rev-parse HEAD failed:  \(exit 3221225794, timedOut false\)$/);
 });
 
 test("a broken chain stops the run before any work happens", async () => {

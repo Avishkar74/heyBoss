@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { run } from "../harness/util.mjs";
 import { createWorktree, changedFiles, commitAll, discard, keepBranch } from "../harness/worktree.mjs";
+import { gitOk } from "./helpers.mjs";
 
 async function makeRepo() {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "wt-repo-"));
-  const g = (...a) => run("git", a, { cwd: repo });
+  const g = (...a) => gitOk(repo, a);
   await g("init", "-q", "-b", "main");
   fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
   await g("add", "-A");
@@ -27,6 +27,11 @@ test("changes in the worktree are listed and never touch the main checkout", asy
   await discard(repo, wt);
 });
 
+test("a failing git call reports its exit code and whether it timed out", async () => {
+  const missing = path.join(os.tmpdir(), `wt-missing-${process.pid}-${Date.now()}`);
+  await assert.rejects(changedFiles({ path: missing, baseCommit: "HEAD" }), /^Error: git add -A failed: .*\(exit -1, timedOut false\)$/s);
+});
+
 test("discard removes the checkout and the branch cleanly", async () => {
   const repo = await makeRepo();
   const wt = await createWorktree({ repo, runId: "r2" });
@@ -34,10 +39,8 @@ test("discard removes the checkout and the branch cleanly", async () => {
   await commitAll(wt, "change");
   await discard(repo, wt);
   assert.equal(fs.existsSync(wt.path), false);
-  const branches = await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo });
-  assert.equal(branches.stdout.trim(), "");
-  const status = await run("git", ["status", "--porcelain"], { cwd: repo });
-  assert.equal(status.stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["branch", "--list", "nightshift/*"]), "");
+  assert.equal(await gitOk(repo, ["status", "--porcelain"]), "");
 });
 
 test("keepBranch removes the checkout but leaves the branch for review", async () => {
@@ -47,6 +50,5 @@ test("keepBranch removes the checkout but leaves the branch for review", async (
   await commitAll(wt, "change");
   await keepBranch(repo, wt);
   assert.equal(fs.existsSync(wt.path), false);
-  const branches = await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo });
-  assert.match(branches.stdout, /nightshift\/r3/);
+  assert.match(await gitOk(repo, ["branch", "--list", "nightshift/*"]), /nightshift\/r3/);
 });

@@ -116,5 +116,5 @@ test("a timeout kills the grandchildren too, so their heartbeat stops", async ()
 
 test("a run that finishes in time is unaffected", async () => {
   const result = await run(process.execPath, ["-e", 'process.stdout.write("ok")'], { timeoutMs: 10000 });
-  assert.deepEqual(result, { code: 0, stdout: "ok", stderr: "", timedOut: false });
+  assert.deepEqual(result, { code: 0, stdout: "ok", stderr: "", timedOut: false, startRetries: 0 });
 });

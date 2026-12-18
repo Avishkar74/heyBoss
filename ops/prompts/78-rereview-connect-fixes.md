@@ -1,0 +1,11 @@
+This is a READ-ONLY re-review. Change no source or test file. The only file you may create is ops/reviews/connect-scope-rereview.md. Do not run tests.
+
+Context: ops/reviews/connect-scope-review.md found defects D1, D2 and D3 in the connect code (verdict: DO NOT MERGE UNTIL FIXED). Commit 85b3a33 is the fix: `git diff cca27c2 85b3a33 -- ops/cli.mjs ops/connect/github.mjs` is the whole change (tests are in ops/test/connect-session.test.mjs and ops/test/connect-github.test.mjs).
+
+For each of D1, D2, D3, decide FIXED or NOT FIXED with file:line evidence and the smallest input that would still break it, if any:
+- D1: connection data and ops/nightshift.config.json are read and hashed once per session and used from memory; every cycle re-hashes both; a changed (or newly appearing, or newly absent) file stops the session. Check: is there any remaining code path that re-reads either file mid-session (including `resume`, `schedule` and `runOne`), any gap between hash and use, any way a stop is swallowed so the cycle runs anyway, and does the "interrupted cycle left running" behaviour corrupt the run record or the attestation chain in a way that could look like success.
+- D2: with a target from `localPath`, a mismatching or unreadable or missing origin stops the run on every cycle; the explicit `--repo` path still ignores the defaults and says so. Check forks, ssh aliases, case, trailing `.git`, symlinks/junctions, a localPath that stops being a directory or a git repository, and an exec that throws.
+- D3: strict validation of every connection field, no String() coercion, error messages name the field only (check that no file content, token or path content reaches a message).
+- The stripped environment for connect's git calls: confirm that it cannot silently make the token-saving guard (the git-ignore check) pass when it should refuse, and that a global-only ignore now REFUSES rather than writing a token into a possibly tracked file.
+
+Then look ONCE for anything the fix introduced: a new way for a run to execute against the wrong repository, a protection weakened, or a fail-open. For each issue give the smallest failing input. End the file with one line: `VERDICT: SAFE TO MERGE` or `VERDICT: DO NOT MERGE UNTIL FIXED`, defects ordered by severity.

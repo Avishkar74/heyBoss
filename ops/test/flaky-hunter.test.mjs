@@ -6,7 +6,7 @@ import { createFlakyHunterChore, parseTap, toCandidate } from "../chores/flaky-h
 import { runChore } from "../harness/loop.mjs";
 import { run, sha256 } from "../harness/util.mjs";
 import { strippedEnv } from "../harness/env.mjs";
-import { makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
+import { gitOk, makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
 
 const FLAKY_FILE = "test/flaky.test.js";
 const HEADER = [
@@ -135,7 +135,7 @@ test("only the test file may change, and only it is unprotected", () => {
 /** Runs the chore's checks on a repo whose flaky file now says `text`. */
 async function checked(text, extra = []) {
   const repo = await makeRepo(FIXTURE);
-  const baseCommit = (await run("git", ["rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
+  const baseCommit = await gitOk(repo, ["rev-parse", "HEAD"]);
   fs.writeFileSync(path.join(repo, FLAKY_FILE), text);
   for (const [name, body] of Object.entries(Object.fromEntries(extra))) fs.writeFileSync(path.join(repo, name), body);
   const files = [FLAKY_FILE, ...extra.map(([name]) => name)].map((p) => ({ status: "M", path: p }));
@@ -213,5 +213,5 @@ test("through the same loop: skipping the flaky test is rejected and discarded",
   const r = await go(fakeBuilder({ [FLAKY_FILE]: flakyFile({ counts: COUNTS.replace("test(", "test.skip(") }) }), repo);
   assert.equal(r.decision, "reject");
   assert.match(r.reason, /chore:no-weakening/);
-  assert.equal((await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["branch", "--list", "nightshift/*"]), "");
 });

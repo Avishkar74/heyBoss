@@ -42,6 +42,16 @@ function lastEvent(events, name) {
 }
 const eventsNamed = (events, name) => events.filter((event) => event.event === name);
 
+// The names of the connection and config files a log records as changed while something ran.
+const changedFilesOf = (log) => [
+  ...new Set(
+    eventsNamed(log, "connect_file_changed")
+      .flatMap((event) => (Array.isArray(event.files) ? event.files : []))
+      .filter((file) => typeof file === "string"),
+  ),
+];
+const changedText = (files) => `changed during the run: ${files.join(", ")}; read the change before the next run`;
+
 function firstInteger(...values) {
   for (const value of values) if (Number.isInteger(value)) return value;
   return null;
@@ -307,6 +317,7 @@ function analyseSession({ name, state, log }) {
   const span = Date.parse(ended) - Date.parse(started);
   return {
     sessionId,
+    changedFiles: changedFilesOf(log),
     createdAt: str(state.createdAt),
     steps,
     resumes: Number.isInteger(state.resumes) ? state.resumes : 0,
@@ -379,6 +390,7 @@ function sessionItems(session, loadedRunIds) {
   const needsHuman = [];
   const wentWrong = [];
   const make = (text) => item(session.sessionId, SESSION_CHORE, "session", text);
+  if (session.changedFiles.length > 0) needsHuman.push(make(changedText(session.changedFiles)));
   for (const [cycle, message] of session.publishFailed) {
     const text = `publish failed for cycle ${cycle}: ${message ?? "(no message recorded)"}`;
     needsHuman.push(make(text));
@@ -446,6 +458,8 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
       add("needsHuman", `accepted, needs merge: branch ${run.branch ?? "(none recorded)"} at commit ${run.commit ?? "(none recorded)"}`);
     }
     if (run.decision === "reject") add("rejected", rejectedText(run));
+    const changedFiles = changedFilesOf(run.log);
+    if (changedFiles.length > 0) add("needsHuman", changedText(changedFiles));
     for (const stage of run.stages.filter((s) => s.status === "unavailable")) {
       add("needsHuman", `gate could not decide: stage ${stage.name} is unavailable: ${str(stage.detail) ?? "(no detail recorded)"}`);
     }

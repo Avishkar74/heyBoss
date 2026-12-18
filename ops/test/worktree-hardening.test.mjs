@@ -5,15 +5,16 @@ import os from "node:os";
 import path from "node:path";
 import { run } from "../harness/util.mjs";
 import { createWorktree, changedFiles, commitAll, discard } from "../harness/worktree.mjs";
+import { gitOk } from "./helpers.mjs";
 
 async function makeRepo(t) {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "wt-hard-"));
   t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 3 }));
   const g = (...a) => run("git", a, { cwd: repo });
-  await g("init", "-q", "-b", "main");
+  await gitOk(repo, ["init", "-q", "-b", "main"]);
   fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
-  await g("add", "-A");
-  await g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+  await gitOk(repo, ["add", "-A"]);
+  await gitOk(repo, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"]);
   return { repo, g };
 }
 
@@ -33,8 +34,7 @@ test("a bad base ref is rejected before anything is created", async (t) => {
   }
   assert.equal(fs.existsSync(path.join(repo, ".nightshift")), false);
   assert.equal(fs.existsSync(path.join(repo, "evil")), false);
-  const branches = await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo });
-  assert.equal(branches.stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["branch", "--list", "nightshift/*"]), "");
 });
 
 test("a pre-commit hook does not run on commitAll", async (t) => {
@@ -76,8 +76,8 @@ test("a symlink is reported with mode 120000", async (t) => {
   if (!viaFs) {
     // No symlink privilege (Windows): stage a symlink blob directly, as a checkout with core.symlinks=false would.
     fs.writeFileSync(link, "a.txt");
-    const g = (...a) => run("git", a, { cwd: wt.path });
-    const blob = (await g("hash-object", "-w", "link")).stdout.trim();
+    const g = (...a) => gitOk(wt.path, a);
+    const blob = await g("hash-object", "-w", "link");
     await g("update-index", "--add", "--cacheinfo", `120000,${blob},link`);
     await g("config", "core.symlinks", "false");
   }
@@ -125,7 +125,6 @@ test("discard refuses branch main and paths outside .nightshift/wt", async (t) =
     discard(repo, { path: path.join(repo, ".nightshift", "wt", "..", "..", "src"), branch: "nightshift/m1" }),
     { code: "refused" },
   );
-  const branches = await run("git", ["branch", "--list", "main"], { cwd: repo });
-  assert.match(branches.stdout, /main/);
+  assert.match(await gitOk(repo, ["branch", "--list", "main"]), /main/);
   assert.ok(fs.existsSync(path.join(repo, "a.txt")));
 });

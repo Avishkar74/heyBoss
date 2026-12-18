@@ -45,7 +45,7 @@ function hardened(args) {
 async function git(cwd, args, env, { raw = false } = {}) {
   const result = await run("git", hardened(args), { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
   if (result.code !== 0) {
-    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()}`);
+    throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()} (exit ${result.code}, timedOut ${result.timedOut === true})`);
   }
   return raw ? result.stdout : result.stdout.trim();
 }
@@ -72,6 +72,15 @@ function validateRunId(runId) {
   }
 }
 
+const STDERR_LIMIT = 300;
+
+// The failure of resolving baseRef. It says how git ended, so a timeout is not mistaken for a bad ref.
+export function baseRefError(baseRef, { code, timedOut, stderr }) {
+  const what = timedOut ? `could not resolve baseRef ${baseRef}: git timed out` : `baseRef does not name a commit: ${baseRef}`;
+  const detail = String(stderr ?? "").slice(0, STDERR_LIMIT);
+  return fail("invalid_base_ref", `${what} (exit ${code}, timedOut ${timedOut === true}, stderr: ${detail})`);
+}
+
 // Creates a throwaway worktree on a new branch nightshift/<runId> at baseRef.
 // Everything is validated before anything is written to disk.
 export async function createWorktree({ repo, runId, baseRef = "HEAD", env }) {
@@ -88,7 +97,7 @@ export async function createWorktree({ repo, runId, baseRef = "HEAD", env }) {
     throw fail("invalid_base_ref", `invalid baseRef: ${JSON.stringify(baseRef)}`);
   }
   const resolved = await gitQuiet(repo, ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`], env);
-  if (resolved.code !== 0) throw fail("invalid_base_ref", `baseRef does not name a commit: ${baseRef}`);
+  if (resolved.code !== 0) throw baseRefError(baseRef, resolved);
   const baseCommit = resolved.stdout.trim();
   fs.mkdirSync(root, { recursive: true });
   await git(repo, ["worktree", "add", "-b", branch, dirPath, baseCommit], env);

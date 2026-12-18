@@ -6,7 +6,7 @@ import { createDependencyChore, pickTarget, bumpType, compareVersions } from "..
 import { runChore } from "../harness/loop.mjs";
 import { run } from "../harness/util.mjs";
 import { strippedEnv } from "../harness/env.mjs";
-import { makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
+import { gitOk, makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpFile } from "./helpers.mjs";
 
 const NOW = "2026-12-17T00:00:00.000Z";
 const now = () => NOW;
@@ -62,7 +62,7 @@ test("finalize regenerates the lockfile with scripts off, and reports a failure"
 
 async function checkWith({ pkgAfter = pkg("7.8.6"), lockAfter = lock("7.8.6"), times = TIMES } = {}) {
   const repo = await makeRepo({ "package.json": pkg("7.5.4"), "package-lock.json": lock("7.5.4") });
-  const baseCommit = (await run("git", ["rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
+  const baseCommit = await gitOk(repo, ["rev-parse", "HEAD"]);
   fs.writeFileSync(path.join(repo, "package.json"), pkgAfter);
   fs.writeFileSync(path.join(repo, "package-lock.json"), lockAfter);
   const chore = createDependencyChore({ fetchTimes: async () => times });
@@ -118,5 +118,5 @@ test("end to end through the loop: a bump that adds an install script is rejecte
   });
   assert.equal(r.decision, "reject");
   assert.match(r.reason, /no-new-install-scripts/);
-  assert.equal((await run("git", ["branch", "--list", "nightshift/*"], { cwd: repo })).stdout.trim(), "");
+  assert.equal(await gitOk(repo, ["branch", "--list", "nightshift/*"]), "");
 });
