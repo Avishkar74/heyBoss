@@ -5,6 +5,8 @@ Context: the gate's scope stage fails any change that touches `config.protectedP
 Rules (all of them, the gate must stay fail-closed):
 - The exemption applies only to a path that is, after the same normalisation used by pathMatches (NFC, backslashes, lower case), EXACTLY equal to an entry of chore.unprotect(candidate) AND that entry is also exactly in chore.allowedPaths(candidate). Directory prefixes (entries ending in "/"), globs and empty strings are ignored.
 - Never exemptable, whatever the chore says: anything under `.git/`, `.github/`, `ops/`, `runs/`, `.nightshift/`, and the files `nightshift.config.json`, `sonar-project.properties`, `package.json`, `package-lock.json`. If a chore lists one of these, the scope stage FAILS with a reason naming the entry.
+- The exempted path must be an existing TRACKED file at the base commit (check with git ls-tree or git cat-file on baseCommit); a new, renamed or deleted file is never exempt, so a chore cannot create or widen itself onto an arbitrary file.
+- The reason is part of the record: the scope stage detail reads `exempted by chore <chore.name> (test fix, exact file, tracked at base): <path>` and the same text goes into the stage's returned fields so the attestation carries it.
 - At most 3 exempted paths; more fails the scope stage.
 - unprotect missing, not a function, throwing, or returning a non-array means no exemption (not an error), except a throw is recorded in the scope stage detail as a note.
 - Symlink, gitlink and unsafe-path rejection stays ahead of everything; an exempted path is still subject to them.
