@@ -1,0 +1,280 @@
+"""Sidecar and live-test logic with fakes; no sound hardware and no models."""
+
+import contextlib
+import io
+import pathlib
+import sys
+import unittest
+
+import numpy as np
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from voice import live_test, main, stt, trigger  # noqa: E402
+from voice.frames import FRAME_SAMPLES, MicUnavailable  # noqa: E402
+
+
+def silent_frames(count):
+    return [np.zeros(FRAME_SAMPLES, dtype=np.float32) for _ in range(count)]
+
+
+class FakePlayback:
+    def __init__(self):
+        self.generation = 0
+        self.quiet = True
+
+    def put(self, _chunk, _rate, _generation=None):
+        self.quiet = False
+
+    def finish(self):
+        return True
+
+    def stop(self):
+        self.generation += 1
+
+    def wait_quiet(self, _ms=300):
+        self.quiet = True
+
+    def close(self):
+        pass
+
+
+class FakeTts:
+    name = "piper"
+
+    def __init__(self):
+        self.said = []
+
+    def stream(self, text):
+        self.said.append(text)
+        yield np.zeros(10, dtype=np.int16), 22050
+
+
+class FakeTrigger:
+    def __init__(self, name="clap", events=(), playback=None):
+        self.name = name
+        self.events = list(events)
+        self.playback = playback
+        self.armed_quiet = []
+
+    def __iter__(self):
+        if self.playback is not None:
+            self.armed_quiet.append(self.playback.quiet)
+        while self.events:
+            yield self.events.pop(0)
+
+    def close(self):
+        pass
+
+
+class FakeTranscriber:
+    def transcribe(self, _samples):
+        return "what got rejected"
+
+
+def no_mic():
+    raise MicUnavailable("access is denied")
+
+
+def no_hotkey():
+    raise trigger.TriggerUnavailable("ctrl+alt+j is taken")
+
+
+class SidecarTest(unittest.TestCase):
+    def setUp(self):
+        self.events = []
+        self.tts = FakeTts()
+        self.playback = FakePlayback()
+        self.reactions = {}
+
+    def emit(self, event):
+        self.events.append(event)
+        reaction = self.reactions.get(event["ev"])
+        if reaction is not None:
+            reaction(event)
+
+    def sidecar(self, **options):
+        defaults = {
+            "opener": lambda: ("fake mic", main.FrameSource(silent_frames(10))),
+            "hotkey": lambda: FakeTrigger("hotkey"),
+            "trigger_factory": lambda _name, _source: FakeTrigger(),
+            "transcriber_factory": FakeTranscriber,
+            "capture": lambda _source: np.ones(10, dtype=np.float32),
+        }
+        defaults.update(options)
+        return main.Sidecar(self.emit, self.tts, self.playback, **defaults)
+
+    def run_sidecar(self, app):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(app.run(), 0)
+        app.close()
+        return errors.getvalue()
+
+    def names(self):
+        return [event["ev"] for event in self.events]
+
+    def of(self, name):
+        return [event for event in self.events if event["ev"] == name]
+
+    def test_missing_mic_falls_back_to_the_hotkey_and_says_so_once(self):
+        app = self.sidecar(opener=no_mic)
+        # A second briefing must not repeat the fallback line.
+        app.submit({"cmd": "briefing", "id": "a", "text": "One.", "listen": True})
+        app.submit({"cmd": "briefing", "id": "b", "text": "Two.", "listen": True})
+        self.reactions["done"] = lambda event: event["id"] == "b" and app.close_input()
+        errors = self.run_sidecar(app)
+        degraded = self.of("degraded")
+        self.assertEqual([(d["where"], d["fallback"]) for d in degraded], [("mic", "hotkey")])
+        self.assertEqual(self.of("ready")[0]["trigger"], "hotkey")
+        self.assertLess(self.names().index("degraded"), self.names().index("ready"))
+        self.assertEqual(self.tts.said, [main.MIC_LINE, "One.", "Two."])
+        self.assertEqual(self.of("question"), [])
+        self.assertEqual(len(errors.splitlines()), 1)
+
+    def test_missing_hotkey_too_degrades_to_commands_only(self):
+        app = self.sidecar(opener=no_mic, hotkey=no_hotkey)
+        self.reactions["ready"] = lambda _event: app.submit({"cmd": "speak", "text": "Hi."})
+        self.playback.finish = lambda: self.tts.said[-1] == "Hi." and app.close_input()
+        self.run_sidecar(app)
+        self.assertEqual([(d["where"], d["fallback"]) for d in self.of("degraded")],
+                         [("mic", "hotkey"), ("trigger", "stdin")])
+        self.assertEqual(self.of("ready")[0]["trigger"], "stdin")
+        self.assertEqual(self.tts.said, [main.DEAF_LINE, "Hi."])
+
+    def test_missing_stt_reads_the_briefing_and_skips_the_followup(self):
+        def missing():
+            raise stt.SttUnavailable("no model")
+
+        app = self.sidecar(transcriber_factory=missing)
+        app.submit({"cmd": "briefing", "id": "a", "text": "One.", "listen": True})
+        self.reactions["done"] = lambda _event: app.close_input()
+        self.run_sidecar(app)
+        self.assertEqual(self.of("degraded")[0]["where"], "stt")
+        self.assertEqual(self.tts.said, [main.STT_LINE, "One."])
+        self.assertEqual(self.of("question"), [])
+
+    def test_briefing_question_answer_done_in_order(self):
+        app = self.sidecar()
+        app.submit({"cmd": "briefing", "id": "a", "text": "Brief.", "listen": True})
+        self.reactions["question"] = lambda _event: app.submit(
+            {"cmd": "answer", "id": "a", "text": "Answer."})
+        self.reactions["done"] = lambda _event: app.close_input()
+        self.run_sidecar(app)
+        self.assertEqual(self.names(), ["ready", "speaking", "question", "done"])
+        self.assertEqual(self.of("question")[0]["text"], "what got rejected")
+        self.assertEqual(self.tts.said, ["Brief.", "Answer."])
+
+    def test_unanswered_question_gets_the_unknown_line(self):
+        app = self.sidecar(answer_timeout=0.05)
+        app.submit({"cmd": "briefing", "id": "a", "text": "Brief.", "listen": True})
+        self.reactions["done"] = lambda _event: app.close_input()
+        self.run_sidecar(app)
+        self.assertEqual(self.tts.said, ["Brief.", "I don't have that."])
+        self.assertEqual(self.names()[-1], "done")
+
+    def test_listener_is_only_armed_when_playback_is_quiet(self):
+        detector = FakeTrigger(events=[{"kind": "clap", "score": 0.9}], playback=self.playback)
+        app = self.sidecar(
+            opener=lambda: ("fake mic", main.FrameSource(silent_frames(10), live=False)),
+            trigger_factory=lambda _name, _source: detector)
+        self.reactions["trigger"] = lambda _event: app.submit(
+            {"cmd": "briefing", "id": "a", "text": "Brief."})
+        original = self.playback.wait_quiet
+
+        def wait_quiet(ms=300):
+            original(ms)
+            if len(detector.armed_quiet) == 2:
+                app.close_input()
+
+        self.playback.wait_quiet = wait_quiet
+        self.playback.quiet = False
+        self.run_sidecar(app)
+        self.assertGreaterEqual(len(detector.armed_quiet), 1)
+        self.assertTrue(all(detector.armed_quiet))
+        self.assertEqual(self.of("trigger"), [{"ev": "trigger", "kind": "clap", "score": 0.9}])
+
+    def test_stop_before_a_briefing_is_handled_silences_it(self):
+        app = self.sidecar()
+        app.submit({"cmd": "briefing", "id": "a", "text": "Brief.", "listen": True})
+        app.submit({"cmd": "stop"})
+        self.reactions["done"] = lambda _event: app.close_input()
+        self.run_sidecar(app)
+        self.assertEqual(self.tts.said, [])
+        self.assertEqual(self.names(), ["ready", "done"])
+
+    def test_exits_when_stdin_closes(self):
+        app = self.sidecar()
+        main.read_commands(io.BytesIO(b"not json\n"), app)
+        self.run_sidecar(app)
+        self.assertEqual(self.of("error")[0]["where"], "protocol")
+
+
+class SourceTest(unittest.TestCase):
+    def test_interrupted_source_carries_on_later(self):
+        source = main.FrameSource(silent_frames(3))
+        source.interrupt = lambda: True
+        self.assertEqual(list(source), [])
+        source.interrupt = None
+        self.assertEqual(len(list(source)), 3)
+        self.assertTrue(source.exhausted)
+
+    def test_silent_microphone_is_unavailable(self):
+        with self.assertRaisesRegex(MicUnavailable, "digital silence"):
+            main.FrameSource(silent_frames(main.SILENT_MIC_FRAMES), live=True)
+
+    def test_clap_event_carries_the_onset_stamp(self):
+        source = main.FrameSource(
+            main.wav_frames(main.TESTS_DIR / "double_clap.wav"))
+        events = list(trigger.ClapTrigger(source))
+        self.assertIsInstance(events[0]["onset_stamp"], float)
+
+
+class CaptureTest(unittest.TestCase):
+    @staticmethod
+    def probabilities(first, last):
+        """Speech between two sample positions."""
+        def run(samples):
+            starts = np.arange(samples.size // stt.VAD_WINDOW) * stt.VAD_WINDOW
+            return ((starts >= first) & (starts < last)).astype(float)
+
+        return run
+
+    def test_ends_after_800_ms_of_silence(self):
+        samples = stt.capture_question(
+            silent_frames(600), speech_probs=self.probabilities(16000, 32000))
+        self.assertAlmostEqual(samples.size / 16000, 2.8, delta=0.15)
+
+    def test_gives_up_after_5_seconds_without_speech(self):
+        frames = iter(silent_frames(600))
+        samples = stt.capture_question(frames, speech_probs=self.probabilities(0, 0))
+        self.assertEqual(samples.size, 0)
+        self.assertEqual(len(list(frames)), 600 - 250)
+
+
+class EvaluateTest(unittest.TestCase):
+    def test_pass_and_fail(self):
+        status, median, line = live_test.evaluate([900, 1000, 1100, 4000, 800], "clap")
+        self.assertEqual((status, median), ("PASS", 1000))
+        self.assertEqual(line, "RESULT: PASS (median 1000 ms < 1500 ms)")
+        self.assertEqual(live_test.evaluate([1500] * 5, "clap")[2],
+                         "RESULT: FAIL (median 1500 ms >= 1500 ms)")
+        self.assertEqual(live_test.evaluate([1499.6] * 5, "clap")[2],
+                         "RESULT: PASS (median 1499 ms < 1500 ms)")
+
+    def test_four_rounds_never_pass(self):
+        for kind in ("clap", "hotkey"):
+            status, _median, line = live_test.evaluate([1, 1, 1, 1], kind)
+            self.assertEqual(status, "INCOMPLETE")
+            self.assertEqual(line, "RESULT: INCOMPLETE (4 of 5 rounds)")
+        self.assertEqual(live_test.evaluate([], "clap")[:2], ("INCOMPLETE", None))
+
+    def test_hotkey_never_claims_the_clap(self):
+        self.assertEqual(live_test.evaluate([100] * 5, "hotkey")[2],
+                         "RESULT: PASS (hotkey, not clap)")
+        self.assertEqual(live_test.evaluate([2000] * 5, "hotkey")[0], "FAIL")
+
+
+if __name__ == "__main__":
+    unittest.main()

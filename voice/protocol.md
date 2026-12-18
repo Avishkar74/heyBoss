@@ -16,7 +16,8 @@ in both directions.
 ## Events (Python to Node)
 
 ```jsonc
-{"ev":"ready","input":"Microphone Array (Realtek)","output":"Speakers (Realtek)"}
+{"ev":"ready","input":"Microphone Array (Realtek)","output":"Speakers (Realtek)","tts":"piper","trigger":"clap","ambient":0.004,"threshold":0.024}
+{"ev":"degraded","where":"mic","reason":"...","fallback":"hotkey"}   // where: mic, trigger, stt, tts
 {"ev":"trigger","kind":"clap","score":0.87}
 {"ev":"speaking","id":"run-123"}
 {"ev":"question","id":"run-123","text":"what got rejected"}

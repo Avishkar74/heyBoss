@@ -77,6 +77,14 @@ Delivery was proven on 2026-12-18 through the same command a real night uses: `r
 
 One property of Telegram's Bot API cannot be avoided: the bot token is part of the request URL (`/bot<token>/sendMessage`). The harness never logs, journals or reports it, and its redaction covers it, but it is in the URL and therefore visible to anything that records full request URLs on this machine, such as a proxy. The token comes only from `.env.local`, which is not committed.
 
+## The voice layer (in progress, Python, outside Sonar)
+
+A Python sidecar in `voice/` speaks the morning briefing and answers follow-up questions. It is ears and mouth only: the briefing text is generated from the run record (`voice/briefing.py`), never softer than the record, and answers come from the record by rules (`voice/answers.py`) or the sidecar says "I don't have that." Trigger is a double clap, with a hotkey (Ctrl+Alt+J) fallback; if the microphone is missing, blocked or cannot open, the sidecar says so in its event stream and out loud and falls back to the hotkey instead of pretending it heard something.
+
+What is checked and how: the harness (JavaScript under `ops/` and `src/`) is gate-checked by SonarQube Cloud. **The voice layer is Python and sits outside the Sonar analysis; it is covered by its own unit tests (`python -m unittest discover -s voice/tests -t .`), not by Sonar.** It was not added to the analysis to make a number look bigger.
+
+What is not proven yet: the clap-to-first-audio acceptance (under 1.5 s) has not been measured with a real clap; the clap detector was tuned on synthetic clap files, not a recording; and no human has yet confirmed hearing the output. See HANDOFF.md.
+
 ## Limitations (read this before you trust anything above)
 
 These are the weaknesses a sceptical reader would find. We list them first.

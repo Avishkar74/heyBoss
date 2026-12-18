@@ -9,6 +9,7 @@ import os
 import queue
 import sys
 import threading
+import time
 
 import numpy as np
 
@@ -50,7 +51,8 @@ class ClapTrigger:
     """Yields {"kind": "clap", "score", "t"} for two short, sharp onsets.
 
     t is the start of the second clap, in seconds into the stream (calibration
-    included). The event is yielded once that clap has died away.
+    included). The event is yielded once that clap has died away. If the frames
+    carry a .stamp, the event also has that clap's "onset_stamp".
     """
 
     name = "clap"
@@ -93,6 +95,7 @@ class ClapTrigger:
         threshold = self.calibration()["threshold"]
         onset = None        # start time of the loud run in progress
         sharp = False       # its first frame had a high crest factor
+        stamp = None        # arrival time of its first frame, if the source records it
         loudest = 0.0
         first = None        # (onset, rms) of a clap waiting for its partner
         deaf_until = 0.0
@@ -103,6 +106,7 @@ class ClapTrigger:
             if level > threshold:
                 if onset is None:
                     onset, loudest = now, level
+                    stamp = getattr(frame, "stamp", None)
                     sharp = float(np.max(np.abs(frame))) / level >= self._min_crest
                 loudest = max(loudest, level)
                 continue
@@ -118,15 +122,18 @@ class ClapTrigger:
                 weaker = min(first[1], loudest)
                 first = None
                 deaf_until = start + self._refractory
-                yield {"kind": "clap", "score": round(1.0 - threshold / weaker, 3),
-                       "t": round(start, 3)}
+                event = {"kind": "clap", "score": round(1.0 - threshold / weaker, 3),
+                         "t": round(start, 3)}
+                if stamp is not None:
+                    event["onset_stamp"] = stamp
+                yield event
 
     def close(self):
         _close(self._frames)
 
 
 class HotkeyTrigger:
-    """Global ctrl+alt+j on Windows; yields {"kind": "hotkey"}."""
+    """Global ctrl+alt+j on Windows; yields {"kind": "hotkey", "onset_stamp"}."""
 
     name = "hotkey"
 
@@ -170,7 +177,8 @@ class HotkeyTrigger:
             try:
                 while self._user32.GetMessageW(pointer, None, 0, 0) > 0:
                     if message.message == self._WM_HOTKEY:
-                        self._events.put({"kind": "hotkey"})
+                        self._events.put(
+                            {"kind": "hotkey", "onset_stamp": time.perf_counter()})
             finally:
                 self._user32.UnregisterHotKey(None, self._ID)
         except Exception as error:  # reported by the constructor
