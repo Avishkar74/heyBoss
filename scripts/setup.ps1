@@ -11,6 +11,9 @@
 # 7 days earlier. piper-tts 1.9.2 is a recorded exception: it was 3 days old when first
 # installed, is pinned by docs/voice-plan.md and comes from the same publisher as 1.9.0
 # and 1.9.1. See HANDOFF.md. The exception covers that one pin only.
+#
+# voice\constraints.txt pins the transitive packages too, so a fresh install cannot resolve
+# a newer release. Regenerating it is a deliberate, reviewed act.
 
 $ErrorActionPreference = 'Continue'
 
@@ -18,6 +21,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $venv = Join-Path $root 'voice\.venv'
 $venvPython = Join-Path $venv 'Scripts\python.exe'
 $requirements = Join-Path $root 'voice\requirements.txt'
+$constraints = Join-Path $root 'voice\constraints.txt'
 $piperDir = Join-Path $root 'voice\models\piper'
 $whisperDir = Join-Path $root 'voice\models\whisper'
 $voiceName = 'en_US-lessac-medium'
@@ -61,8 +65,9 @@ if (Test-Path -LiteralPath $venvPython) {
 }
 
 # 3. Packages, from wheels only.
+if (-not (Test-Path -LiteralPath $constraints -PathType Leaf)) { Stop-Setup 'constraints' }
 $before = (& $venvPython -m pip --disable-pip-version-check freeze) -join "`n"
-& $venvPython -m pip --disable-pip-version-check --require-virtualenv install --only-binary ':all:' -r $requirements
+& $venvPython -m pip --disable-pip-version-check --require-virtualenv install --only-binary ':all:' -r $requirements -c $constraints
 if ($LASTEXITCODE -ne 0) { Stop-Setup 'pip install' }
 $after = (& $venvPython -m pip --disable-pip-version-check freeze) -join "`n"
 if ($before -eq $after) {
