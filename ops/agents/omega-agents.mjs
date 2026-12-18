@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineHarness } from "@future-agi/omega-sdk";
 import { sha256 } from "../harness/util.mjs";
+import { redactText } from "../harness/redact.mjs";
 
 const SOCIETY_ID = "nightshift";
 const MAX_WALL_MS = 120000;
@@ -148,7 +149,7 @@ export async function startOmega({ rootDir, limits = {} }) {
 
       const file = path.join(path.dirname(rootDir), runId, "report.md");
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, renderReport(record));
+      fs.writeFileSync(file, redactText(renderReport(record)));
       ctx.log(`report written to ${file}`);
       return file;
     });

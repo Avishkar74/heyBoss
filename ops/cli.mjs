@@ -13,6 +13,11 @@ import { strippedEnv } from "./harness/env.mjs";
 import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
+import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
+import { deliver, loadReportConfig } from "./report/notify.mjs";
+import { loadEnvFile } from "./report/envfile.mjs";
+import { telegram } from "./report/adapters/telegram.mjs";
+import { dryRun } from "./report/adapters/dry-run.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -21,13 +26,17 @@ const USAGE = `usage:
   node ops/cli.mjs resume [<runId>] [--repo <dir>]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
            [--publish <remote> [--publish-branch <name>]]
+  node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to dry-run|telegram] [--out <dir>] [--repo <dir>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
   run: { handler: runCommand, flags: ["repo", "run-id"] },
   resume: { handler: resumeCommand, flags: ["repo"] },
   schedule: { handler: scheduleCommand, flags: ["repo", "hours", "every", "session", "publish", "publish-branch"] },
+  report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out"] },
 };
+
+const REPORT_TARGETS = ["dry-run", "telegram"];
 
 // The chore name a schedule session carries in its own run record.
 const SCHEDULE_RECORD = "schedule";
@@ -116,6 +125,48 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
   return 0;
+}
+
+// Builds the morning report, prints it, and delivers it. A missing credential is not a failure:
+// only a delivery that was attempted and failed gives exit code 1.
+async function reportCommand({ target, flags, repo, runsDir }) {
+  if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
+  const to = flags.to ?? "dry-run";
+  if (!REPORT_TARGETS.includes(to)) throw new UsageError(`--to must be one of: ${REPORT_TARGETS.join(", ")}`);
+  if (flags.out !== undefined && to !== "dry-run") throw new UsageError("--out applies only to --to dry-run");
+  const since = isoFlag(flags, "since");
+  const until = isoFlag(flags, "until");
+  const runs = path.resolve(flags.runs ?? runsDir);
+
+  const env = loadEnvFile(path.join(repo, ".env.local"));
+  const config = loadReportConfig(path.join(here, "nightshift.report.json"));
+  const report = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until });
+  process.stdout.write(renderMarkdown(report));
+
+  const real = telegram({ chatId: config.telegram.chatId });
+  let notifier = real;
+  if (to === "dry-run") {
+    notifier = dryRun(real, { outDir: path.resolve(flags.out ?? path.join(runs, "morning")) });
+  } else {
+    const { ok, missing } = real.check(env);
+    if (!ok) {
+      console.log(`\ndeliver ${real.name}: not configured, missing ${missing.join(", ")}`);
+      return 0;
+    }
+  }
+
+  const results = await deliver(report, [notifier], { env, journal: path.join(runs, "morning", "deliveries.jsonl") });
+  console.log("");
+  for (const { name, status, reason } of results) console.log(`deliver ${name}: ${status}${reason ? `: ${reason}` : ""}`);
+  if (to === "dry-run") console.log(`dry-run files: ${notifier.outDir}`);
+  return results.some((r) => r.status === "failed") ? 1 : 0;
+}
+
+function isoFlag(flags, name) {
+  const value = flags[name];
+  if (value === undefined) return undefined;
+  if (Number.isNaN(Date.parse(value))) throw new UsageError(`--${name} must be an ISO date or time`);
+  return value;
 }
 
 // Publishes the session log and prints one line about it. A failure is rethrown for the schedule to record.

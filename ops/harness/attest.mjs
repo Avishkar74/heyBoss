@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { canonical, sha256 } from "./util.mjs";
+import { redactDeep } from "./redact.mjs";
 
 export const GENESIS = "0".repeat(64);
 
@@ -216,7 +217,8 @@ function normaliseFields(fields) {
 // Appends one entry under an exclusive lock after verifying the existing chain.
 // Writes nothing when the chain is broken, the fields are invalid, or the runId is already attested.
 export function appendAttestation(file, fields, now = () => new Date().toISOString(), options = {}) {
-  const normal = normaliseFields(fields);
+  // Redacted after validation and before hashing, so the chain verifies over what is stored.
+  const normal = redactDeep(normaliseFields(fields));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const release = acquireLock(file, options);
   try {
