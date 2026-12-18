@@ -1,0 +1,6 @@
+{
+  "telegram": { "chatId": null },
+  "slack": { "channelId": null },
+  "discord": { "channelId": null },
+  "window": { "overnightFromHour": 18, "overnightToHour": 9 }
+}

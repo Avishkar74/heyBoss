@@ -19,6 +19,8 @@
     ".github/",
     "runs/",
     ".nightshift/",
+    ".env",
+    ".env.local",
     "nightshift.config.json",
     "sonar-project.properties"
   ],
