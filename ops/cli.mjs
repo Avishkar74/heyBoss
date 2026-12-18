@@ -18,8 +18,6 @@ import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
 import { ENV, deliver, loadReportConfig } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
-import { slack } from "./report/adapters/slack.mjs";
-import { discord } from "./report/adapters/discord.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +28,7 @@ const USAGE = `usage:
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
            [--publish <remote> [--publish-branch <name>]] [--rules-only]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--repo <dir>]
-           targets: dry-run (default), telegram, slack, discord; --test sends one test line instead of the report
+           targets: dry-run (default), telegram; --test sends one test line instead of the report
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -43,7 +41,7 @@ const COMMANDS = {
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "test"] },
 };
 
-const REPORT_TARGETS = ["dry-run", "telegram", "slack", "discord"];
+const REPORT_TARGETS = ["dry-run", "telegram"];
 
 // The chore name a schedule session carries in its own run record.
 const SCHEDULE_RECORD = "schedule";
@@ -211,8 +209,6 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   const available = {
     "dry-run": dryRun(chat, { outDir }),
     telegram: chat,
-    slack: slack({ channelId: config.slack.channelId }),
-    discord: discord({ channelId: config.discord.channelId }),
   };
   const notifiers = targets.map((name) => available[name]);
 
