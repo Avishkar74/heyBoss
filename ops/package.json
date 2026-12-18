@@ -1,0 +1,15 @@
+{
+  "name": "heyboss-ops",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nightshift harness. Separate package so a dependency bump in the app cannot touch the code that judges it.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.4.2",
+    "@future-agi/omega-memory": "^1.4.2",
+    "@future-agi/omega-sdk": "^1.4.2"
+  }
+}

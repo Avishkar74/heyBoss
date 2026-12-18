@@ -1,0 +1,30 @@
+name: SonarQube Cloud
+on:
+  push:
+    branches:
+      - main
+      - "nightshift/**"
+    # A commit that only touches run evidence gets a server-side timestamp without an analysis.
+    paths-ignore:
+      - "runs/**"
+  pull_request:
+    types: [opened, synchronize, reopened]
+jobs:
+  analyse:
+    name: Test, coverage, analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0 # full history so new-code detection works
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install (no package scripts run)
+        run: npm ci --ignore-scripts
+      - name: Tests with coverage (writes lcov.info)
+        run: npm run coverage
+      - name: SonarQube Cloud scan (quality gate is the project's own, unchanged)
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

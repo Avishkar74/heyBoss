@@ -1,0 +1,64 @@
+{
+  "runId": "demo-20261217215310",
+  "commit": "f247ec765b543dff1b69606df656159cf6e6fc9d",
+  "verdict": "NO-REDO CHECK: PASSED",
+  "reasons": [],
+  "comparison": [
+    {
+      "path": "package.json",
+      "editedAtKill": true,
+      "sha256AtKill": "38b8aa30606326766664ea6d8fa00060f7cef01bdcb1c93613733e4ff1302203",
+      "sha256InCommit": "38b8aa30606326766664ea6d8fa00060f7cef01bdcb1c93613733e4ff1302203",
+      "mtimeChangedDuringResume": false,
+      "note": ""
+    },
+    {
+      "path": "package-lock.json",
+      "editedAtKill": false,
+      "sha256AtKill": "a4961057a5b9edeb2bb906ad148e01e3120dbd7d1053d5baed010824575f303d",
+      "sha256InCommit": "0ceb6aa8b185fbebf49d5168b205713a7f79fb829b0f4b899c610273b4258664",
+      "mtimeChangedDuringResume": true,
+      "note": "harness-regenerated; not judged"
+    }
+  ],
+  "atKill": {
+    "at": "2026-12-17T21:53:29.784Z",
+    "files": [
+      {
+        "path": "package.json",
+        "gitStatus": " M",
+        "sha256": "38b8aa30606326766664ea6d8fa00060f7cef01bdcb1c93613733e4ff1302203",
+        "mtimeMs": 1797544409211.8916,
+        "size": 475
+      },
+      {
+        "path": "package-lock.json",
+        "gitStatus": null,
+        "sha256": "a4961057a5b9edeb2bb906ad148e01e3120dbd7d1053d5baed010824575f303d",
+        "mtimeMs": 1797544394060.8948,
+        "size": 1371
+      }
+    ]
+  },
+  "watch": {
+    "startedAt": "2026-12-17T21:53:29.787Z",
+    "endedAt": "2026-12-17T21:53:46.962Z",
+    "worktreeDisposedAt": "2026-12-17T21:53:46.580Z",
+    "pollMs": 50,
+    "polls": 268,
+    "longestGapMs": 66,
+    "unreadable": 0,
+    "changes": [
+      {
+        "time": "2026-12-17T21:53:44.071Z",
+        "path": "package-lock.json",
+        "kind": "harness-regenerated",
+        "runningStep": "commit",
+        "oldSha256": "a4961057a5b9edeb2bb906ad148e01e3120dbd7d1053d5baed010824575f303d",
+        "newSha256": "0ceb6aa8b185fbebf49d5168b205713a7f79fb829b0f4b899c610273b4258664",
+        "oldMtimeMs": 1797544394060.8948,
+        "newMtimeMs": 1797544424052.984
+      }
+    ]
+  }
+}

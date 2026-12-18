@@ -1,0 +1,239 @@
+{
+  "runId": "demo-20261217211321",
+  "chore": "dependency-watch",
+  "status": "done",
+  "createdAt": "2026-12-17T21:13:34.037Z",
+  "resumes": 1,
+  "steps": {
+    "detect": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:13:34.046Z",
+      "finishedAt": "2026-12-17T21:13:37.790Z",
+      "result": [
+        {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)",
+          "priority": 2,
+          "data": {
+            "name": "semver",
+            "from": "7.5.4",
+            "to": "7.8.6",
+            "type": "minor"
+          }
+        }
+      ]
+    },
+    "triage": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:13:37.796Z",
+      "finishedAt": "2026-12-17T21:13:38.679Z",
+      "result": {
+        "pick": {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)",
+          "priority": 2,
+          "data": {
+            "name": "semver",
+            "from": "7.5.4",
+            "to": "7.8.6",
+            "type": "minor"
+          }
+        },
+        "skipped": []
+      }
+    },
+    "worktree": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:13:38.683Z",
+      "finishedAt": "2026-12-17T21:13:39.462Z",
+      "result": {
+        "path": "D:\\hackathon\\heyBoss\\.nightshift\\demo\\demo-20261217211321\\.nightshift\\wt\\demo-20261217211321",
+        "branch": "nightshift/demo-20261217211321",
+        "baseCommit": "c5fd2d91af0e5d54e5486952608ab830f4083c85"
+      }
+    },
+    "setup": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:13:39.470Z",
+      "finishedAt": "2026-12-17T21:13:43.486Z",
+      "result": {
+        "ok": true
+      }
+    },
+    "build": {
+      "status": "done",
+      "attempts": 2,
+      "startedAt": "2026-12-17T21:14:06.176Z",
+      "finishedAt": "2026-12-17T21:14:17.126Z",
+      "result": {
+        "name": "tirion",
+        "ok": true,
+        "attempts": [
+          {
+            "attempt": 1,
+            "code": 0,
+            "timedOut": false,
+            "tail": "\nI ran no commands and touched no other files. I also didn't check whether `package-lock.json` or the installed `node_modules` match that version.\ntirion: session sess_10cec0bdfdcf94e0\nwarning: Vortex unavailable: Vortex is not enabled for organization ‘avishkar74’. Ask an administrator to enable it, or choose another organization · continuing without Vortex · check again with `tirion vortex status`\ntool: read_slice, package.json\ntirion: completed in 7s, 1 tool call, 1 file, claude-opus-5-5, 35,010 input and 186 output tokens, $0.01, session sess_10cec0bdfdcf94e0"
+          }
+        ]
+      }
+    },
+    "finalize": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:17.127Z",
+      "finishedAt": "2026-12-17T21:14:18.191Z",
+      "result": {
+        "ok": true,
+        "detail": null
+      }
+    },
+    "commit": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:18.193Z",
+      "finishedAt": "2026-12-17T21:14:18.472Z",
+      "result": {
+        "commit": "ee5f0de8b4db202508dd16b6feb23bcb3c2c34d3"
+      }
+    },
+    "gate": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:18.474Z",
+      "finishedAt": "2026-12-17T21:14:20.837Z",
+      "result": {
+        "pass": false,
+        "digest": "af5d65386d81e57261276e290886ae53ef41cec240d02c001a980f9feda80797",
+        "stages": [
+          {
+            "name": "scope",
+            "status": "passed",
+            "ok": true,
+            "detail": "M package-lock.json; M package.json"
+          },
+          {
+            "name": "setup",
+            "status": "passed",
+            "ok": true,
+            "detail": "installed"
+          },
+          {
+            "name": "tests",
+            "status": "passed",
+            "ok": true,
+            "detail": "\n✔ bumpKind reports the kind of change (1.6285ms)\n✔ bumpKind rejects junk (0.6979ms)\n✔ isCompatible follows ranges (3.9988ms)\nℹ tests 3\nℹ suites 0\nℹ pass 3\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 144.3458"
+          },
+          {
+            "name": "static-analysis",
+            "status": "unavailable",
+            "ok": false,
+            "detail": "no SonarQube Cloud analysis exists for nightshift/demo-20261217211321: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+          },
+          {
+            "name": "chore-checks",
+            "status": "skipped",
+            "ok": false,
+            "detail": "an earlier stage failed"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "package-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          }
+        ]
+      }
+    },
+    "attest": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:20.840Z",
+      "finishedAt": "2026-12-17T21:14:20.843Z",
+      "result": {
+        "seq": 0,
+        "ts": "2026-12-17T21:14:20.842Z",
+        "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+        "runId": "demo-20261217211321",
+        "chore": "dependency-watch",
+        "candidate": {
+          "id": "semver@7.5.4->7.8.6",
+          "key": "semver@7.8.6",
+          "family": "semver",
+          "title": "Bump semver 7.5.4 -> 7.8.6 (minor)"
+        },
+        "baseCommit": "c5fd2d91af0e5d54e5486952608ab830f4083c85",
+        "commit": "ee5f0de8b4db202508dd16b6feb23bcb3c2c34d3",
+        "branch": null,
+        "gate": {
+          "pass": false,
+          "digest": "af5d65386d81e57261276e290886ae53ef41cec240d02c001a980f9feda80797",
+          "stages": [
+            {
+              "name": "scope",
+              "status": "passed"
+            },
+            {
+              "name": "setup",
+              "status": "passed"
+            },
+            {
+              "name": "tests",
+              "status": "passed"
+            },
+            {
+              "name": "static-analysis",
+              "status": "unavailable",
+              "detail": "no SonarQube Cloud analysis exists for nightshift/demo-20261217211321: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+            },
+            {
+              "name": "chore-checks",
+              "status": "skipped"
+            }
+          ]
+        },
+        "decision": "reject",
+        "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/demo-20261217211321: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+        "review": null,
+        "builder": {
+          "name": "tirion",
+          "attempts": 1
+        },
+        "hash": "c5a7a936e2791b2dadad210d15b790f6fde6d11de9292d2e09a0c51552a154cc"
+      }
+    },
+    "dispose": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:20.845Z",
+      "finishedAt": "2026-12-17T21:14:20.976Z",
+      "result": {
+        "disposed": true
+      }
+    },
+    "report": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:14:20.978Z",
+      "finishedAt": "2026-12-17T21:14:21.151Z",
+      "result": "D:\\hackathon\\heyBoss\\.nightshift\\demo\\demo-20261217211321\\runs\\demo-20261217211321\\report.md"
+    }
+  },
+  "finishedAt": "2026-12-17T21:14:21.152Z",
+  "summary": {
+    "decision": "reject",
+    "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/demo-20261217211321: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"
+  }
+}

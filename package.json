@@ -1,18 +1,15 @@
 {
-  "name": "heyboss",
+  "name": "heyboss-app",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "private": true,
+  "description": "Sample app whose dependencies the Nightshift harness (ops/) keeps fresh.",
   "type": "commonjs",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "coverage": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.js\""
+  },
   "dependencies": {
-    "@future-agi/omega-core": "^1.4.2",
-    "@future-agi/omega-memory": "^1.4.2",
-    "@future-agi/omega-sdk": "^1.4.2"
-  }
+    "semver": "7.5.4"
+  },
+  "license": "MIT"
 }

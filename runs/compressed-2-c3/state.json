@@ -1,0 +1,95 @@
+{
+  "runId": "compressed-2-c3",
+  "chore": "docs-drift",
+  "status": "done",
+  "createdAt": "2026-12-17T22:10:28.107Z",
+  "resumes": 0,
+  "steps": {
+    "detect": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.109Z",
+      "finishedAt": "2026-12-17T22:10:28.111Z",
+      "result": [
+        {
+          "id": "docs/api.md#2efa11a4ca57",
+          "key": "docs/api.md#2efa11a4ca57",
+          "family": "docs/api.md",
+          "title": "Fix 3 drifted references in docs/api.md",
+          "priority": 3,
+          "data": {
+            "file": "docs/api.md",
+            "items": [
+              {
+                "type": "function",
+                "ref": "compareVersions",
+                "detail": "`compareVersions()` is documented but no source file exports it"
+              },
+              {
+                "type": "path",
+                "ref": "src/semver-utils.js",
+                "detail": "`src/semver-utils.js` does not exist"
+              },
+              {
+                "type": "script",
+                "ref": "lint",
+                "detail": "`npm run lint` is not a script in package.json"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "triage": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.112Z",
+      "finishedAt": "2026-12-17T22:10:28.131Z",
+      "result": {
+        "pick": null,
+        "skipped": [
+          {
+            "id": "docs/api.md#2efa11a4ca57",
+            "reason": "this exact proposal was rejected on an earlier run"
+          }
+        ]
+      }
+    },
+    "attest": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.133Z",
+      "finishedAt": "2026-12-17T22:10:28.135Z",
+      "result": {
+        "seq": 8,
+        "ts": "2026-12-17T22:10:28.134Z",
+        "prev": "cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9",
+        "runId": "compressed-2-c3",
+        "chore": "docs-drift",
+        "decision": "all-skipped",
+        "reason": "triage skipped every candidate",
+        "skipped": [
+          {
+            "id": "docs/api.md#2efa11a4ca57",
+            "reason": "this exact proposal was rejected on an earlier run"
+          }
+        ],
+        "gate": null,
+        "commit": null,
+        "hash": "8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a"
+      }
+    },
+    "report": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.136Z",
+      "finishedAt": "2026-12-17T22:10:28.152Z",
+      "result": "D:\\hackathon\\heyBoss\\runs\\compressed-2-c3\\report.md"
+    }
+  },
+  "finishedAt": "2026-12-17T22:10:28.153Z",
+  "summary": {
+    "decision": "all-skipped",
+    "reason": "triage skipped every candidate"
+  }
+}

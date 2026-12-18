@@ -1,0 +1,10 @@
+{"ts":"2026-12-17T22:09:18.101Z","event":"run_start","chore":"docs-drift","runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.104Z","event":"step_start","step":"detect","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.107Z","event":"step_done","step":"detect","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.108Z","event":"step_start","step":"triage","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.127Z","event":"step_done","step":"triage","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.128Z","event":"step_start","step":"attest","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.132Z","event":"step_done","step":"attest","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.134Z","event":"step_start","step":"report","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.152Z","event":"step_done","step":"report","attempts":1,"runId":"compressed-2-c2"}
+{"ts":"2026-12-17T22:09:18.153Z","event":"run_end","status":"done","decision":"all-skipped","reason":"triage skipped every candidate","runId":"compressed-2-c2"}

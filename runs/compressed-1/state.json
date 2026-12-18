@@ -1,0 +1,95 @@
+{
+  "runId": "compressed-1",
+  "chore": "schedule",
+  "status": "done",
+  "createdAt": "2026-12-17T21:54:02.180Z",
+  "resumes": 1,
+  "steps": {
+    "cycle-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:54:02.184Z",
+      "finishedAt": "2026-12-17T21:54:03.240Z",
+      "result": {
+        "cycle": 1,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:54:03.242Z",
+      "finishedAt": "2026-12-17T21:54:06.480Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "c43529b914b257e11dd9bfdc9ba11305f4353fe9",
+        "committed": true
+      }
+    },
+    "cycle-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:56:32.188Z",
+      "finishedAt": "2026-12-17T21:56:33.176Z",
+      "result": {
+        "cycle": 2,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:56:33.178Z",
+      "finishedAt": "2026-12-17T21:56:35.828Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "ed125090547cb9edc002d8cee2f16af918ace70a",
+        "committed": true
+      }
+    },
+    "cycle-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.028Z",
+      "finishedAt": "2026-12-17T21:59:12.988Z",
+      "result": {
+        "cycle": 3,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T21:59:12.990Z",
+      "finishedAt": "2026-12-17T21:59:15.729Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "198c5275e5719b80f4753cd20c78b770997e2f5c",
+        "committed": true
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T22:01:14.189Z",
+  "summary": {
+    "cycles": 3,
+    "failed": 0
+  }
+}

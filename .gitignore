@@ -1,3 +1,12 @@
 node_modules/
 .env
-
+ops/node_modules/
+runs/*
+!runs/demo/
+!runs/session-*/
+!runs/.gitkeep
+!runs/attestations.jsonl
+.nightshift/
+.nightshift-run*.log
+.spec/
+lcov.info

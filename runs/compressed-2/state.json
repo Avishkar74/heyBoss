@@ -1,0 +1,95 @@
+{
+  "runId": "compressed-2",
+  "chore": "schedule",
+  "status": "done",
+  "createdAt": "2026-12-17T22:08:08.080Z",
+  "resumes": 0,
+  "steps": {
+    "cycle-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:08.085Z",
+      "finishedAt": "2026-12-17T22:08:35.882Z",
+      "result": {
+        "cycle": 1,
+        "ok": true,
+        "summary": {
+          "decision": "reject",
+          "reason": "gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass",
+          "resumed": false
+        }
+      }
+    },
+    "publish-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:08:35.884Z",
+      "finishedAt": "2026-12-17T22:08:38.755Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "670fe44bb7f91559c3617917c0ded64e6a4e3ce8",
+        "committed": true
+      }
+    },
+    "cycle-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:09:18.088Z",
+      "finishedAt": "2026-12-17T22:09:18.155Z",
+      "result": {
+        "cycle": 2,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:09:18.156Z",
+      "finishedAt": "2026-12-17T22:09:20.639Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "5264c1ff7c36f4be61b43537fafbb28b5b65e251",
+        "committed": true
+      }
+    },
+    "cycle-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.095Z",
+      "finishedAt": "2026-12-17T22:10:28.156Z",
+      "result": {
+        "cycle": 3,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-17T22:10:28.157Z",
+      "finishedAt": "2026-12-17T22:10:30.711Z",
+      "result": {
+        "remote": "origin",
+        "branch": "nightshift/harness",
+        "commit": "5183e42cb39198a0e8cf110370ba0dc7e3ea8b07",
+        "committed": true
+      }
+    }
+  },
+  "finishedAt": "2026-12-17T22:10:32.095Z",
+  "summary": {
+    "cycles": 3,
+    "failed": 0
+  }
+}
