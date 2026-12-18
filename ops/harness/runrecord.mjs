@@ -6,6 +6,7 @@
 // skipped, so a step must be safe to run twice.
 import fs from "node:fs";
 import path from "node:path";
+import { redactDeep } from "./redact.mjs";
 
 const STATE_FILE = "state.json";
 const LOG_FILE = "log.ndjson";
@@ -24,7 +25,7 @@ function writeDurably(file, flag, text) {
 
 // Appends one line, which is on disk before this returns.
 export function appendLog(file, event, fields = {}, now = isoNow) {
-  const entry = { ts: now(), event, ...fields };
+  const entry = redactDeep({ ts: now(), event, ...fields });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeDurably(file, "a", JSON.stringify(entry) + "\n");
   return entry;
@@ -33,7 +34,7 @@ export function appendLog(file, event, fields = {}, now = isoNow) {
 // A kill at any point leaves either the old complete file or the new complete file.
 export function writeJsonAtomic(file, value) {
   const tmp = `${file}.tmp`;
-  writeDurably(tmp, "w", JSON.stringify(value, null, 2));
+  writeDurably(tmp, "w", JSON.stringify(redactDeep(value), null, 2));
   fs.renameSync(tmp, file);
 }
 
