@@ -13,6 +13,7 @@ import { strippedEnv } from "./harness/env.mjs";
 import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
+import { createAdvisor } from "./agents/model-advisor.mjs";
 import { buildMorningReport, renderMarkdown } from "./report/morning.mjs";
 import { deliver, loadReportConfig } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
@@ -22,17 +23,20 @@ import { dryRun } from "./report/adapters/dry-run.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const USAGE = `usage:
-  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>]
-  node ops/cli.mjs resume [<runId>] [--repo <dir>]
+  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--rules-only]
+  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>]]
+           [--publish <remote> [--publish-branch <name>]] [--rules-only]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to dry-run|telegram] [--out <dir>] [--repo <dir>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
-  run: { handler: runCommand, flags: ["repo", "run-id"] },
-  resume: { handler: resumeCommand, flags: ["repo"] },
-  schedule: { handler: scheduleCommand, flags: ["repo", "hours", "every", "session", "publish", "publish-branch"] },
+  run: { handler: runCommand, flags: ["repo", "run-id", "rules-only"] },
+  resume: { handler: resumeCommand, flags: ["repo", "rules-only"] },
+  schedule: {
+    handler: scheduleCommand,
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "rules-only"],
+  },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out"] },
 };
 
@@ -45,32 +49,76 @@ const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000 };
 const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
+// Flags that take no value: present means true.
+const BOOLEAN_FLAGS = new Set(["rules-only"]);
+
+export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
+export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
+export const MODE_RULES_API_KEY =
+  "triage and review: rules only (ANTHROPIC_API_KEY is set, so the model call would use a metered key, not the Claude plan)";
+
 class UsageError extends Error {}
 
-let exitCode = 0;
-try {
-  const { handler, target, flags } = parseCommandLine(process.argv.slice(2));
-  const repo = path.resolve(flags.repo ?? path.join(here, ".."));
-  exitCode = await handler({ target, flags, repo, runsDir: path.join(repo, "runs") });
-} catch (error) {
-  if (error instanceof UsageError) {
-    console.error(`${error.message}\n${USAGE}`);
-    exitCode = 2;
-  } else {
-    console.error(`run aborted: ${error?.message ?? error}`);
-    exitCode = 1;
+// Importing this module (the tests do) must not start a run.
+if (invokedDirectly()) {
+  let exitCode = 0;
+  try {
+    const { handler, target, flags } = parseCommandLine(process.argv.slice(2));
+    const repo = path.resolve(flags.repo ?? path.join(here, ".."));
+    exitCode = await handler({ target, flags, repo, runsDir: path.join(repo, "runs") });
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(`${error.message}\n${USAGE}`);
+      exitCode = 2;
+    } else {
+      console.error(`run aborted: ${error?.message ?? error}`);
+      exitCode = 1;
+    }
+  }
+  process.exit(exitCode);
+}
+
+function invokedDirectly() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    const a = fs.realpathSync(entry);
+    const b = fs.realpathSync(fileURLToPath(import.meta.url));
+    return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  } catch {
+    return false;
   }
 }
-process.exit(exitCode);
+
+// How the Omega agents triage and review: with the Claude advisor deciding (the default), or by the
+// rules alone. Rules only when asked for (--rules-only or NIGHTSHIFT_RULES_ONLY=1) or when the advisor's
+// own provider guard would refuse the call. The model is never called here.
+// Returns the startOmega options and the one line that names the mode.
+export function omegaOptions({ flags = {}, env = process.env, makeAdvisor = createAdvisor } = {}) {
+  if (flags["rules-only"] === true || env?.NIGHTSHIFT_RULES_ONLY === "1") {
+    return { options: { useJudgement: false }, description: MODE_RULES_FLAG };
+  }
+  const advisor = makeAdvisor({ env });
+  if (!advisor.check().ok) return { options: { useJudgement: false }, description: MODE_RULES_API_KEY };
+  return { options: { advisor, useJudgement: true }, description: MODE_ADVISOR };
+}
+
+// Decides the mode once and prints it, so every run of a command (every cycle of a schedule) uses the same.
+function announceMode(flags) {
+  const { options, description } = omegaOptions({ flags });
+  console.log(description);
+  return options;
+}
 
 async function runCommand({ target, flags, repo, runsDir }) {
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
-  await runOne({ chore, runId, repo, runsDir });
+  const omegaMode = announceMode(flags);
+  await runOne({ chore, runId, repo, runsDir, omegaMode });
   return 0;
 }
 
-async function resumeCommand({ target, repo, runsDir }) {
+async function resumeCommand({ target, flags, repo, runsDir }) {
   const runId = target === undefined ? findUnfinished(runsDir) : safeId(target);
   if (runId === null) {
     console.error(`no unfinished run in ${runsDir}`);
@@ -85,7 +133,9 @@ async function resumeCommand({ target, repo, runsDir }) {
     console.error(`${runId} is a schedule; continue it with: schedule <chore> --hours <n> --every <duration> --session ${runId}`);
     return 1;
   }
-  await runOne({ chore: knownChore(state.chore), runId, repo, runsDir });
+  const chore = knownChore(state.chore);
+  const omegaMode = announceMode(flags);
+  await runOne({ chore, runId, repo, runsDir, omegaMode });
   return 0;
 }
 
@@ -106,6 +156,7 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
 
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
+  const omegaMode = announceMode(flags);
 
   const { cycles } = await runSchedule({
     dir,
@@ -113,7 +164,7 @@ async function scheduleCommand({ target, flags, repo, runsDir }) {
     hours,
     everyMs,
     runCycle: async ({ runId }) => {
-      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir });
+      const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode });
       return { decision, reason, resumed };
     },
     afterCycle:
@@ -230,7 +281,7 @@ async function git(cwd, args) {
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
-async function runOne({ chore, runId, repo, runsDir }) {
+async function runOne({ chore, runId, repo, runsDir, omegaMode }) {
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
@@ -240,7 +291,7 @@ async function runOne({ chore, runId, repo, runsDir }) {
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
   const builder = createTirionBuilder({ ...config.tirion });
-  const omega = await startOmega({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer });
+  const omega = await startOmega({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, ...omegaMode });
   try {
     const record = await runChore({
       chore: chores[chore](),
@@ -289,9 +340,14 @@ function parseCommandLine(argv) {
       words.push(argv[i]);
       continue;
     }
+    const name = argv[i].slice(2);
+    if (BOOLEAN_FLAGS.has(name)) {
+      flags[name] = true;
+      continue;
+    }
     const value = argv[i + 1];
     if (!value || value.startsWith("--")) throw new UsageError(`${argv[i]} needs a value`);
-    flags[argv[i].slice(2)] = value;
+    flags[name] = value;
     i += 1;
   }
 

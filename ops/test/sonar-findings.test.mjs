@@ -14,37 +14,72 @@ const env = strippedEnv();
 const FILE = "test/x.test.js";
 const LONG = 100_000;
 
-// Runs the gate's scope stage on a real worktree with a chore that declares `unprotect`.
-async function gateWith({ unprotect, cfg }) {
+// Builds one real worktree and hands `fn` a function that runs the gate's scope stage on it
+// with a chore that declares `unprotect`. That function returns { scope, matchMs }: matchMs is the
+// time from unprotect returning to the gate finishing, which on a never-exempt rejection is only the
+// in-memory matching of the declared entries (no git work happens after unprotect on that path).
+async function withGate(fn) {
   const repo = await makeRepo({ "a.txt": "one\n", [FILE]: "flaky\n" });
   try {
     const wt = await createWorktree({ repo, runId: "sonar-findings", env });
     fs.writeFileSync(path.join(wt.path, FILE), "fixed\n");
-    const chore = {
-      name: "flaky-hunter",
-      allowedPaths: () => [FILE],
-      unprotect,
-      check: async () => [{ name: "done", ok: true, detail: "fine" }],
+    const gate = async ({ unprotect, cfg }) => {
+      let matchStarted;
+      const chore = {
+        name: "flaky-hunter",
+        allowedPaths: () => [FILE],
+        unprotect: (candidate) => {
+          const declared = unprotect(candidate);
+          matchStarted = performance.now();
+          return declared;
+        },
+        check: async () => [{ name: "done", ok: true, detail: "fine" }],
+      };
+      const sonar = { analyze: async () => ({ status: "passed", detail: "fake", conditions: [{ metricKey: "m", actualValue: "1" }] }) };
+      const run = async () => ({ code: 0, stdout: "ok", stderr: "" });
+      const result = await runGate({ wt, config: cfg, chore, candidate: { id: "c1" }, env, sonar, run });
+      const matchMs = matchStarted === undefined ? Number.NaN : performance.now() - matchStarted;
+      return { scope: result.stages.find((s) => s.name === "scope"), matchMs };
     };
-    const sonar = { analyze: async () => ({ status: "passed", detail: "fake", conditions: [{ metricKey: "m", actualValue: "1" }] }) };
-    const run = async () => ({ code: 0, stdout: "ok", stderr: "" });
-    const result = await runGate({ wt, config: cfg, chore, candidate: { id: "c1" }, env, sonar, run });
-    return result.stages.find((s) => s.name === "scope");
+    return await fn(gate);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 }
 
+// Runs the gate's scope stage once on a fresh worktree and returns that stage.
+const gateWith = (options) => withGate(async (gate) => (await gate(options)).scope);
+
+const REPEATS = 3;
+const MAX_RATIO = 50;
+const FLOOR_MS = 50;
+
 const config = (neverExemptPaths) =>
   makeConfig({ install: { cmd: "install", args: [] }, test: { cmd: "test", args: [] }, neverExemptPaths });
 
 test("gate: a never-exempt entry with a long run of trailing slashes is matched by base name, quickly", async () => {
-  const entry = `deep/dir/nightshift.config.json${"/".repeat(LONG)}`;
-  const started = performance.now();
-  const scope = await gateWith({ unprotect: () => [entry], cfg: config(["package.json"]) });
-  assert.equal(scope.status, "failed", scope.detail);
-  assert.match(scope.detail, /never-exemptable paths/);
-  assert.ok(performance.now() - started < 5000);
+  const entryOf = (slashes) => `deep/dir/nightshift.config.json${"/".repeat(slashes)}`;
+  await withGate(async (gate) => {
+    // Best of a few runs per length, timing only the matching (the worktree already exists).
+    const bestMs = async (slashes) => {
+      const entry = entryOf(slashes);
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < REPEATS; i += 1) {
+        const { scope, matchMs } = await gate({ unprotect: () => [entry], cfg: config(["package.json"]) });
+        assert.equal(scope.status, "failed", scope.detail);
+        assert.match(scope.detail, /never-exemptable paths/);
+        assert.ok(Number.isFinite(matchMs), "unprotect was never called");
+        best = Math.min(best, matchMs);
+      }
+      return best;
+    };
+    const short = await bestMs(LONG);
+    const long = await bestMs(LONG * 10);
+    assert.ok(
+      long < MAX_RATIO * short + FLOOR_MS,
+      `matching took ${long.toFixed(1)} ms for ${LONG * 10} slashes against ${short.toFixed(1)} ms for ${LONG}`,
+    );
+  });
 });
 
 test("gate: an operator never-exempt path with trailing slashes still names its base file", async () => {
