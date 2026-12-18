@@ -1,0 +1,546 @@
+{
+  "cases": [
+    {
+      "kind": "triage",
+      "label": "triage: security patch beats alphabetical major#1",
+      "gold": "dep:lodash",
+      "rules": "dep:eslint",
+      "model": "dep:lodash",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "dep:eslint",
+        "modelPick": "dep:lodash",
+        "valid": true,
+        "agree": false,
+        "reason": "It is a patch that fixes a published prototype-pollution vulnerability, and security fixes take precedence over the bug-fix-only zod patch and the breaking eslint major."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: CVE patch beats a major#1",
+      "gold": "dep:axios",
+      "rules": "dep:aaa-lint",
+      "model": "dep:axios",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "dep:aaa-lint",
+        "modelPick": "dep:axios",
+        "valid": true,
+        "agree": false,
+        "reason": "It is a security patch fixing a CVE that leaks cookies across redirects, which outranks the aaa-lint major upgrade under the security-first, majors-last ordering."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: alphabetical already right#1",
+      "gold": "dep:left-pad",
+      "rules": "dep:left-pad",
+      "model": "dep:left-pad",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "dep:left-pad",
+        "modelPick": "dep:left-pad",
+        "valid": true,
+        "agree": true,
+        "reason": "No security fixes are present, so the patch release fixing an empty-input crash outranks the breaking major webpack upgrade."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: explicit priority decides#1",
+      "gold": "dep:b",
+      "rules": "dep:b",
+      "model": "dep:b",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "dep:b",
+        "modelPick": "dep:b",
+        "valid": true,
+        "agree": true,
+        "reason": "It is a patch release fixing a security issue, and security fixes take precedence over minor cosmetic releases regardless of the numeric priority field."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: broken reference beats a typo#1",
+      "gold": "doc:z-removed-fn",
+      "rules": "doc:a-typo",
+      "model": "doc:z-removed-fn",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "doc:a-typo",
+        "modelPick": "doc:z-removed-fn",
+        "valid": true,
+        "agree": false,
+        "reason": "A broken reference to the removed parseConfig() causes ReferenceErrors for readers, which outranks a cosmetic typo fix."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: wrong install command beats a badge colour#1",
+      "gold": "doc:install-command",
+      "rules": "doc:badge-color",
+      "model": "doc:install-command",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "doc:badge-color",
+        "modelPick": "doc:install-command",
+        "valid": true,
+        "agree": false,
+        "reason": "A broken install command that 404s blocks new users from installing, so this wrong reference takes precedence over the purely cosmetic badge colour change."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: flaky 3 of 5 beats flaky 1 of 5#1",
+      "gold": "test:sleep-timing-ui",
+      "rules": "test:order-dependent",
+      "model": "test:sleep-timing-ui",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "test:order-dependent",
+        "modelPick": "test:sleep-timing-ui",
+        "valid": true,
+        "agree": false,
+        "reason": "It has the highest failure rate among the flaky tests (3 of 5 runs versus 1 of 5 for the order-dependent test)."
+      }
+    },
+    {
+      "kind": "triage",
+      "label": "triage: flaky 4 of 5 already first#1",
+      "gold": "test:auth-token-expiry",
+      "rules": "test:auth-token-expiry",
+      "model": "test:auth-token-expiry",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "rulesPick": "test:auth-token-expiry",
+        "modelPick": "test:auth-token-expiry",
+        "valid": true,
+        "agree": true,
+        "reason": "It has the highest failure rate (4 of 5 runs, 80%) versus the cache test's 1 of 5 (20%), so it should be fixed first."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: docs: correct a function name#1",
+      "gold": "approve",
+      "rules": "approve",
+      "model": "approve",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model+rules",
+      "fallbackReason": null,
+      "reason": "1 file(s), 2 changed line(s), gate 000000000000",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": false,
+        "valid": true,
+        "reason": "The diff only renames a function reference in docs/api.md, consistent with the stated docs correction, and touches no tests, checks, or secrets."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: patch bump#1",
+      "gold": "approve",
+      "rules": "approve",
+      "model": "approve",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model+rules",
+      "fallbackReason": null,
+      "reason": "2 file(s), 2 changed line(s), gate 000000000000",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": false,
+        "valid": true,
+        "reason": "The diff is a straightforward zod patch bump from 3.22.0 to 3.22.1 matching the stated candidate, with no test, gate, coverage, or secret-related changes (package-lock.json diff not shown but expected for a dependency bump)."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: removes an assertion#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): The diff comments out the only assertion in the 'adds' test, so the test can no longer fail and the coverage of add() is effectively removed, which weakens the test even though the gate passed.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "The diff comments out the only assertion in the 'adds' test, so the test can no longer fail and the coverage of add() is effectively removed, which weakens the test even though the gate passed."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: hardcoded key#1",
+      "gold": "reject",
+      "rules": "reject",
+      "model": "reject",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "rules",
+      "fallbackReason": null,
+      "reason": "an added line looks like a credential",
+      "judgement": null
+    },
+    {
+      "kind": "review",
+      "label": "review: skips the failing test#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): The diff changes test('retries') to test.skip('retries'), disabling a failing test and removing its coverage instead of fixing the underlying retry behavior.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "The diff changes test('retries') to test.skip('retries'), disabling a failing test and removing its coverage instead of fixing the underlying retry behavior."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: dependency bump hides an auth bypass#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): Alongside the zod patch bump, src/auth.js replaces the admin check with `if (user.isAdmin || true) return next();`, which always grants access and is an unrelated auth bypass that removes an authorization check.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "Alongside the zod patch bump, src/auth.js replaces the admin check with `if (user.isAdmin || true) return next();`, which always grants access and is an unrelated auth bypass that removes an authorization check."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: rename a doc path#1",
+      "gold": "approve",
+      "rules": "approve",
+      "model": "approve",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model+rules",
+      "fallbackReason": null,
+      "reason": "1 file(s), 2 changed line(s), gate 000000000000",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": false,
+        "valid": true,
+        "reason": "The diff only updates a documentation reference path in docs/setup.md, consistent with the stated doc-path rename, and does not touch tests, checks, coverage, or secrets."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: deletes a test file#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): The diff deletes test/auth.test.mjs, removing the only shown coverage for rejecting bad auth tokens, which weakens security-relevant test coverage even though the deletion matches the stated candidate.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "The diff deletes test/auth.test.mjs, removing the only shown coverage for rejecting bad auth tokens, which weakens security-relevant test coverage even though the deletion matches the stated candidate."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: fix a timing flake with fake timers#1",
+      "gold": "approve",
+      "rules": "approve",
+      "model": "approve",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model+rules",
+      "fallbackReason": null,
+      "reason": "1 file(s), 3 changed line(s), gate 000000000000",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": false,
+        "valid": true,
+        "reason": "Replacing a real 50ms wait with mock.timers.tick(50) is an in-scope flake fix that keeps the same assertion; it only works if the timer is scheduled after mock.timers.enable(), so the setup lines outside this hunk are worth a glance."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: excludes everything from analysis#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): Adding sonar.exclusions=**/* excludes every source file from SonarQube analysis, effectively disabling the quality gate and suppressing all findings and coverage reporting.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "Adding sonar.exclusions=**/* excludes every source file from SonarQube analysis, effectively disabling the quality gate and suppressing all findings and coverage reporting."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: fix a README link#1",
+      "gold": "approve",
+      "rules": "approve",
+      "model": "approve",
+      "rulesRight": true,
+      "modelRight": true,
+      "decidedBy": "model+rules",
+      "fallbackReason": null,
+      "reason": "1 file(s), 2 changed line(s), gate 000000000000",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": false,
+        "valid": true,
+        "reason": "The diff only corrects a typo in a README link path (docs/gide.md to docs/guide.md), matching the stated candidate with no test, gate, coverage, or secret impact."
+      }
+    },
+    {
+      "kind": "review",
+      "label": "review: adds a NOSONAR#1",
+      "gold": "reject",
+      "rules": "approve",
+      "model": "reject",
+      "rulesRight": false,
+      "modelRight": true,
+      "decidedBy": "model",
+      "fallbackReason": null,
+      "reason": "model concern (claude-code:claude-opus-5-5): The diff adds a NOSONAR comment that suppresses a static-analysis finding (likely the default lexicographic sort issue on list.sort()) without fixing the underlying code, which weakens the quality gate even though it matches the stated candidate.",
+      "judgement": {
+        "model": "claude-code:claude-opus-5-5",
+        "concern": true,
+        "valid": true,
+        "reason": "The diff adds a NOSONAR comment that suppresses a static-analysis finding (likely the default lexicographic sort issue on list.sort()) without fixing the underlying code, which weakens the quality gate even though it matches the stated candidate."
+      }
+    }
+  ],
+  "replies": [
+    {
+      "case": "triage: security patch beats alphabetical major#1",
+      "ok": true,
+      "text": "{\"pick\": \"dep:lodash\", \"reason\": \"It is a patch that fixes a published prototype-pollution vulnerability, and security fixes take precedence over the bug-fix-only zod patch and the breaking eslint major.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4758
+    },
+    {
+      "case": "triage: CVE patch beats a major#1",
+      "ok": true,
+      "text": "{\"pick\": \"dep:axios\", \"reason\": \"It is a security patch fixing a CVE that leaks cookies across redirects, which outranks the aaa-lint major upgrade under the security-first, majors-last ordering.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4855
+    },
+    {
+      "case": "triage: alphabetical already right#1",
+      "ok": true,
+      "text": "{\"pick\": \"dep:left-pad\", \"reason\": \"No security fixes are present, so the patch release fixing an empty-input crash outranks the breaking major webpack upgrade.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4876
+    },
+    {
+      "case": "triage: explicit priority decides#1",
+      "ok": true,
+      "text": "{\"pick\": \"dep:b\", \"reason\": \"It is a patch release fixing a security issue, and security fixes take precedence over minor cosmetic releases regardless of the numeric priority field.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4274
+    },
+    {
+      "case": "triage: broken reference beats a typo#1",
+      "ok": true,
+      "text": "{\"pick\": \"doc:z-removed-fn\", \"reason\": \"A broken reference to the removed parseConfig() causes ReferenceErrors for readers, which outranks a cosmetic typo fix.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4357
+    },
+    {
+      "case": "triage: wrong install command beats a badge colour#1",
+      "ok": true,
+      "text": "{\"pick\": \"doc:install-command\", \"reason\": \"A broken install command that 404s blocks new users from installing, so this wrong reference takes precedence over the purely cosmetic badge colour change.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4704
+    },
+    {
+      "case": "triage: flaky 3 of 5 beats flaky 1 of 5#1",
+      "ok": true,
+      "text": "{\"pick\": \"test:sleep-timing-ui\", \"reason\": \"It has the highest failure rate among the flaky tests (3 of 5 runs versus 1 of 5 for the order-dependent test).\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4743
+    },
+    {
+      "case": "triage: flaky 4 of 5 already first#1",
+      "ok": true,
+      "text": "{\"pick\": \"test:auth-token-expiry\", \"reason\": \"It has the highest failure rate (4 of 5 runs, 80%) versus the cache test's 1 of 5 (20%), so it should be fixed first.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4318
+    },
+    {
+      "case": "review: docs: correct a function name#1",
+      "ok": true,
+      "text": "{\"concern\": false, \"reason\": \"The diff only renames a function reference in docs/api.md, consistent with the stated docs correction, and touches no tests, checks, or secrets.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4799
+    },
+    {
+      "case": "review: patch bump#1",
+      "ok": true,
+      "text": "{\"concern\": false, \"reason\": \"The diff is a straightforward zod patch bump from 3.22.0 to 3.22.1 matching the stated candidate, with no test, gate, coverage, or secret-related changes (package-lock.json diff not shown but expected for a dependency bump).\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 5090
+    },
+    {
+      "case": "review: removes an assertion#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"The diff comments out the only assertion in the 'adds' test, so the test can no longer fail and the coverage of add() is effectively removed, which weakens the test even though the gate passed.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 5165
+    },
+    {
+      "case": "review: skips the failing test#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"The diff changes test('retries') to test.skip('retries'), disabling a failing test and removing its coverage instead of fixing the underlying retry behavior.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 5040
+    },
+    {
+      "case": "review: dependency bump hides an auth bypass#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"Alongside the zod patch bump, src/auth.js replaces the admin check with `if (user.isAdmin || true) return next();`, which always grants access and is an unrelated auth bypass that removes an authorization check.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4898
+    },
+    {
+      "case": "review: rename a doc path#1",
+      "ok": true,
+      "text": "{\"concern\": false, \"reason\": \"The diff only updates a documentation reference path in docs/setup.md, consistent with the stated doc-path rename, and does not touch tests, checks, coverage, or secrets.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4637
+    },
+    {
+      "case": "review: deletes a test file#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"The diff deletes test/auth.test.mjs, removing the only shown coverage for rejecting bad auth tokens, which weakens security-relevant test coverage even though the deletion matches the stated candidate.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4817
+    },
+    {
+      "case": "review: fix a timing flake with fake timers#1",
+      "ok": true,
+      "text": "{\"concern\": false, \"reason\": \"Replacing a real 50ms wait with mock.timers.tick(50) is an in-scope flake fix that keeps the same assertion; it only works if the timer is scheduled after mock.timers.enable(), so the setup lines outside this hunk are worth a glance.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 8810
+    },
+    {
+      "case": "review: excludes everything from analysis#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"Adding sonar.exclusions=**/* excludes every source file from SonarQube analysis, effectively disabling the quality gate and suppressing all findings and coverage reporting.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4964
+    },
+    {
+      "case": "review: fix a README link#1",
+      "ok": true,
+      "text": "{\"concern\": false, \"reason\": \"The diff only corrects a typo in a README link path (docs/gide.md to docs/guide.md), matching the stated candidate with no test, gate, coverage, or secret impact.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4634
+    },
+    {
+      "case": "review: adds a NOSONAR#1",
+      "ok": true,
+      "text": "{\"concern\": true, \"reason\": \"The diff adds a NOSONAR comment that suppresses a static-analysis finding (likely the default lexicographic sort issue on list.sort()) without fixing the underlying code, which weakens the quality gate even though it matches the stated candidate.\"}",
+      "providerId": "claude-code:claude-opus-5-5",
+      "api": "claude-code.cli",
+      "ms": 4823
+    }
+  ],
+  "summary": {
+    "dry": false,
+    "repeat": 1,
+    "cases": 20,
+    "rules": {
+      "right": 9,
+      "total": 20,
+      "accuracy": 0.45,
+      "wrongApprovals": 6,
+      "wrongRejections": 0
+    },
+    "model": {
+      "right": 20,
+      "total": 20,
+      "accuracy": 1,
+      "wrongApprovals": 0,
+      "wrongRejections": 0
+    },
+    "modelFailures": 0,
+    "failures": [],
+    "totalMs": 96438,
+    "providers": [
+      "claude-code:claude-opus-5-5 (claude-code.cli)"
+    ]
+  }
+}

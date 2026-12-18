@@ -5,6 +5,7 @@ node_modules/
 ops/node_modules/
 runs/*
 !runs/demo/
+!runs/model-eval/
 !runs/session-*/
 !runs/.gitkeep
 !runs/attestations.jsonl
