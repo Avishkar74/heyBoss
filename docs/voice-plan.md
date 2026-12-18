@@ -1,4 +1,6 @@
-# Voice plan (saved from the research task, 2026-12-18)
+# Voice plan (2026-12-18)
+
+> **Provenance.** This is NOT a verbatim copy. It is a restructured version, written by Claude, of the plan text the user relayed in the conversation. Every section of that text is present, but wording and layout were changed and a "Not part of this work" section was added. If a longer original exists, it replaces this file.
 
 Build to this plan; do not improvise a stack. The voice layer is ears and mouth only. The brain stays in the harness that already writes the run record.
 
