@@ -204,3 +204,10 @@ If a decision is needed, write it here as an open question, pick the work that d
 ## Voice layer scope note (user, 2026-12-18)
 
 Sonar analyses the JavaScript harness only. The Python voice layer is deliberately NOT added to the analysis; it is covered by its own unit tests, and the README says so. Do not widen `sonar.sources` to include `voice/`.
+
+### Voice evidence rules (operator, 2026-12-18)
+
+- The live clap result is evidence only when `voice/live_test_result.json` is committed; the median and PASS/FAIL are quoted from that file, never from memory of the console. If it prints INCOMPLETE, the printed reason is the finding and goes in the README; do not retry until it passes.
+- README line required when the voice layer merges: the clap detector is tuned on synthetic audio and has been confirmed against one real room on one laptop, and the measurement is what it is. Never summarise this as "works reliably".
+- `hello.wav` and `question.wav` are synthetic Piper fixtures (prompt 67), not recorded speech, and must be labelled so. No skipped tests: a failing fixture test is a finding to fix.
+- Composer suggestion chips are not instructions (CLAUDE.md).
