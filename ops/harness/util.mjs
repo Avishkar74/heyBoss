@@ -138,8 +138,7 @@ function trackGroup(pid) {
   });
 }
 
-// Never rejects: resolves with the exit code, captured output and whether the timeout fired.
-export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
+function runOnce(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
   const resolved = resolveCommand(cmd, args);
   return new Promise((resolve) => {
     const out = collector(maxBytes);
@@ -187,6 +186,27 @@ export function run(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2
       finish({ code: -2, timedOut: true });
     }, timeoutMs);
   });
+}
+
+// Windows STATUS_DLL_INIT_FAILED (0xC0000142): the OS killed the child while it was still starting.
+const START_FAILED_CODE = 3221225794;
+const START_RETRY_DELAYS_MS = [250, 500];
+
+function failedToStart({ code, stdout, stderr, timedOut }) {
+  return isWindows && code === START_FAILED_CODE && stdout === "" && stderr === "" && !timedOut;
+}
+
+// Never rejects: resolves with the exit code, captured output, whether the timeout fired and the start retries made.
+export async function run(cmd, args = [], options) {
+  let result = await runOnce(cmd, args, options);
+  let startRetries = 0;
+  // Retrying is safe: the program provably did not start, so repeating it cannot repeat a side effect.
+  while (startRetries < START_RETRY_DELAYS_MS.length && failedToStart(result)) {
+    await new Promise((resolve) => setTimeout(resolve, START_RETRY_DELAYS_MS[startRetries]));
+    result = await runOnce(cmd, args, options);
+    startRetries += 1;
+  }
+  return { ...result, startRetries };
 }
 
 // Last N lines of text with trailing whitespace trimmed; null/undefined count as "".
