@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { redactText } from "../harness/redact.mjs";
 import { canonical } from "../harness/util.mjs";
 
 // Every credential and identifier a notifier or source may use. Secrets are env var names;
@@ -59,7 +60,9 @@ export function reportIdOf(report) {
     const { generatedAt: _generatedAt, ...rest } = content;
     content = rest;
   }
-  return sha256(canonical(content));
+  const hash = sha256(canonical(content));
+  // A delivery test has its own ids in the journal, so it can never stand for a real report.
+  return typeof content?.testMessage === "string" ? `test-${hash}` : hash;
 }
 
 // Identifiers (not secrets) from ops/nightshift.report.json. A missing file or key gives null.
@@ -112,7 +115,8 @@ function readJournal(file) {
   for (const line of text.split(/\r?\n/)) {
     try {
       const entry = JSON.parse(line);
-      if (entry && typeof entry.reportId === "string" && typeof entry.notifier === "string") {
+      // A failed attempt is recorded too, but it was not sent and must not block the next one.
+      if (entry && entry.outcome !== "failed" && typeof entry.reportId === "string" && typeof entry.notifier === "string") {
         sent.add(`${entry.reportId} ${entry.notifier}`);
       }
     } catch {
@@ -129,18 +133,36 @@ function appendJournal(file, entry) {
 
 const isOkStatus = (status) => typeof status !== "number" || (status >= 200 && status < 300);
 
+// The provider's error with the details that explain it, as one string.
+function errorOf(outcome) {
+  const details = ["needed", "provided", "code", "error_code", "retry_after"]
+    .filter((key) => outcome?.[key] !== undefined && outcome[key] !== null)
+    .map((key) => `${key}: ${outcome[key]}`);
+  return [outcome?.error, ...details].filter(isSet).join("; ") || null;
+}
+
 // Delivers one report to each notifier. Never throws; one notifier's failure never stops another.
 export async function deliver(report, notifiers, { env = process.env, fetch = globalThis.fetch, now = () => new Date().toISOString(), journal } = {}) {
   const reportId = reportIdOf(report);
   const secrets = secretsIn(env);
-  const clean = (text) => redact(text, secrets);
+  const clean = (text) => redactText(redact(text, secrets), { env });
   const sent = readJournal(journal);
   const results = [];
 
   for (const notifier of notifiers ?? []) {
     const name = String(notifier?.name ?? "(unnamed)");
-    const result = { name, status: "failed", reason: null, payloadHash: null };
+    // status is the delivery outcome; httpStatus and error are what the provider answered.
+    const result = { name, status: "failed", reason: null, payloadHash: null, ids: [], httpStatus: null, error: null, missing: [] };
     results.push(result);
+    const journalFailure = () => {
+      if (!journal) return;
+      const { ids, httpStatus, error } = result;
+      try {
+        appendJournal(journal, { reportId, notifier: name, at: String(now()), outcome: "failed", ids, status: httpStatus, error });
+      } catch (failure) {
+        result.reason = clean(`${result.reason}; the journal could not be written: ${failure?.message ?? failure}`);
+      }
+    };
     try {
       const payload = notifier.payload(report);
       result.payloadHash = sha256(JSON.stringify(payload ?? null));
@@ -148,6 +170,7 @@ export async function deliver(report, notifiers, { env = process.env, fetch = gl
       if (!check.ok) {
         const missing = Array.isArray(check.missing) ? check.missing : [];
         result.status = "skipped";
+        result.missing = missing;
         result.reason = `not configured: missing ${missing.join(", ") || "(unnamed settings)"}`;
         continue;
       }
@@ -157,15 +180,22 @@ export async function deliver(report, notifiers, { env = process.env, fetch = gl
         continue;
       }
       const outcome = await notifier.send(payload, { fetch, env, reportId, report, now });
-      if (!isOkStatus(outcome?.status)) {
-        result.reason = clean(`responded with status ${outcome.status}`);
+      const ids = outcome?.ids ?? (isSet(outcome?.id) ? [outcome.id] : []);
+      result.ids = ids.map((id) => clean(String(id)));
+      result.httpStatus = typeof outcome?.status === "number" ? outcome.status : null;
+      if (outcome?.ok === false || !isOkStatus(outcome?.status)) {
+        const detail = errorOf(outcome);
+        result.error = clean(detail ?? `responded with status ${outcome?.status}`);
+        result.reason =
+          result.httpStatus === null ? result.error : clean(`responded with status ${result.httpStatus}${detail ? `: ${detail}` : ""}`);
+        journalFailure();
         continue;
       }
       result.status = "sent";
       result.reason = "sent";
       if (journal) {
         try {
-          appendJournal(journal, { reportId, notifier: name, at: String(now()) });
+          appendJournal(journal, { reportId, notifier: name, at: String(now()), ids: result.ids });
         } catch (error) {
           result.reason = clean(`sent, but the journal could not be written: ${error?.message ?? error}`);
         }
@@ -173,6 +203,8 @@ export async function deliver(report, notifiers, { env = process.env, fetch = gl
     } catch (error) {
       result.status = "failed";
       result.reason = clean(error?.message ?? error);
+      result.error = result.reason;
+      journalFailure();
     }
   }
   return results;

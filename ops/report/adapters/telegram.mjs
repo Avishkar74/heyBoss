@@ -1,8 +1,14 @@
 // Telegram notifier: POST https://api.telegram.org/bot<TOKEN>/sendMessage per message.
 // The token lives only in the env passed to check/send and is substituted into the URL at send
 // time; the payload carries the literal placeholder "<token>".
-import { renderPlainText } from "../morning.mjs";
-import { ENV, isSet, redact } from "../notify.mjs";
+//
+// Injection is unlikely because the report text is built by code from the run record (decisions,
+// reasons, ids, counts) and not from free text someone sends us. The second defence is the send itself:
+// no parse_mode, so Markdown or HTML-looking text is shown literally and cannot create formatting or
+// hidden links, link previews are off, and control and bidi-override characters are removed first.
+import { renderPlainText, stripControls } from "../morning.mjs";
+import { ENV, isSet } from "../notify.mjs";
+import { sendAll } from "./http.mjs";
 
 export const TELEGRAM_HOST = "https://api.telegram.org";
 export const TOKEN_PLACEHOLDER = "<token>";
@@ -36,11 +42,18 @@ export function splitMessage(text, max = MAX_MESSAGE) {
   return chunks.filter((chunk) => chunk.trim() !== "");
 }
 
+function interpret(status, body) {
+  if (status >= 200 && status < 300) return { ok: true, id: body.result?.message_id };
+  const error = typeof body.description === "string" ? body.description : `responded with status ${status}`;
+  return { ok: false, failure: { error, error_code: body.error_code } };
+}
+
 export function telegram({ chatId = null } = {}) {
   const chat = isSet(chatId) ? String(chatId).trim() : null;
+  const textOf = (report) => stripControls(renderPlainText(report));
   return {
     name: "telegram",
-    text: (report) => renderPlainText(report),
+    text: textOf,
     check(env) {
       const missing = [];
       if (!isSet(env?.[ENV.TELEGRAM_TOKEN])) missing.push(ENV.TELEGRAM_TOKEN);
@@ -48,7 +61,7 @@ export function telegram({ chatId = null } = {}) {
       return { ok: missing.length === 0, missing };
     },
     payload(report) {
-      return splitMessage(renderPlainText(report)).map((text) => ({
+      return splitMessage(textOf(report)).map((text) => ({
         method: "POST",
         path: MESSAGE_PATH,
         headers: { "content-type": "application/json" },
@@ -58,24 +71,15 @@ export function telegram({ chatId = null } = {}) {
     async send(payload, { fetch = globalThis.fetch, env = process.env } = {}) {
       const token = env?.[ENV.TELEGRAM_TOKEN];
       if (!isSet(token)) throw new Error(`${ENV.TELEGRAM_TOKEN} is not set`);
-      const secret = String(token).trim();
-      const requests = Array.isArray(payload) ? payload : [payload];
-      let status = 200;
-      for (const [index, request] of requests.entries()) {
-        const url = `${TELEGRAM_HOST}${String(request.path).replace(TOKEN_PLACEHOLDER, secret)}`;
-        let response;
-        try {
-          response = await fetch(url, { method: request.method, headers: request.headers, body: JSON.stringify(request.body) });
-        } catch (error) {
-          // A new error without the original as cause: the cause may hold the URL.
-          throw new Error(redact(`telegram message ${index + 1}/${requests.length} failed: ${error?.message ?? error}`, [secret, token]));
-        }
-        status = response?.status;
-        if (!(status >= 200 && status < 300)) {
-          throw new Error(redact(`telegram message ${index + 1}/${requests.length}: responded with status ${status}`, [secret, token]));
-        }
-      }
-      return { status, messages: requests.length };
+      return sendAll(payload, {
+        label: "telegram",
+        fetch,
+        env,
+        token,
+        url: (request, secret) => `${TELEGRAM_HOST}${String(request.path).replace(TOKEN_PLACEHOLDER, secret)}`,
+        headers: (request) => request.headers,
+        interpret,
+      });
     },
   };
 }

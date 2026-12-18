@@ -316,7 +316,7 @@ test("cli report with no env prints the report and writes dry-run files", async 
   assert.match(result.stdout, /^# /);
   assert.match(result.stdout, /## Needs a human/);
   assert.match(result.stdout, new RegExp(runId));
-  assert.match(result.stdout, /deliver dry-run\.telegram: sent/);
+  assert.match(result.stdout, /deliver dry-run\.telegram: ok /);
 
   const files = fs.readdirSync(path.join(runs, "morning"));
   const json = files.find((f) => f.endsWith(".telegram.json"));
