@@ -12,7 +12,7 @@ export const MAX_MESSAGE = 4000;
 // Splits text on line boundaries into chunks of at most max characters. A single line longer
 // than max is cut into max-sized pieces.
 export function splitMessage(text, max = MAX_MESSAGE) {
-  const lines = String(text ?? "").replace(/\s+$/, "").split(/\r?\n/);
+  const lines = String(text ?? "").trimEnd().split(/\r?\n/);
   const chunks = [];
   let current = null;
   const flush = () => {
