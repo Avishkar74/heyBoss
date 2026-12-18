@@ -13,6 +13,61 @@ const toLines = (text) => text.split(/\r?\n/);
 const count = (text, needle) => text.split(needle).length - 1;
 const unescapeTap = (text) => text.replace(/\\(.)/g, "$1");
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// UTF-16 code unit order, the same order as the default sort on strings.
+function compareNames(a, b) {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+const RESULT_HEAD = /^(not ok|ok) \d+/;
+const WHITESPACE = /\s/;
+const WORD_CHAR = /\w/;
+// The characters a regex "." does not match.
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
+
+/**
+ * One TAP result line (already trimmed) as { ok, description, directive }, or null when it is not one.
+ * Grammar: (ok|not ok) <number>[ - <description>][ # <directive word> ...]. The description runs up to
+ * the first unescaped "#", a backslash escapes the next character, and trailing whitespace is not part
+ * of it. Scans each character once, so it is linear in the line length.
+ */
+function parseResultLine(body) {
+  const head = RESULT_HEAD.exec(body);
+  if (!head) return null;
+  let i = head[0].length;
+  let description;
+  if (body.startsWith(" - ", i)) {
+    const start = i + 3;
+    let end = start;
+    i = start;
+    while (i < body.length && body[i] !== "#") {
+      if (body[i] === "\\") {
+        if (i + 1 >= body.length || LINE_TERMINATOR.test(body[i + 1])) return null;
+        i += 2;
+        end = i;
+      } else {
+        if (!WHITESPACE.test(body[i])) end = i + 1;
+        i += 1;
+      }
+    }
+    description = body.slice(start, end);
+    i = end;
+  }
+  while (i < body.length && WHITESPACE.test(body[i])) i += 1;
+  let directive = "";
+  if (i < body.length) {
+    if (body[i] !== "#") return null;
+    i += 1;
+    while (i < body.length && WHITESPACE.test(body[i])) i += 1;
+    const wordStart = i;
+    while (i < body.length && WORD_CHAR.test(body[i])) i += 1;
+    if (i === wordStart) return null;
+    directive = body.slice(wordStart, i);
+    for (; i < body.length; i += 1) if (LINE_TERMINATOR.test(body[i])) return null;
+  }
+  return { ok: head[1] === "ok", description, directive };
+}
 
 /** Relative, forward-slashed paths of all test files below `dir`; none when `dir` is missing. */
 function listTestFiles(root, dir) {
@@ -53,14 +108,14 @@ export function parseTap(text) {
       stack[level] = unescapeTap(subtest[1]);
       continue;
     }
-    const point = /^(not ok|ok) \d+(?: - ((?:[^#\\]|\\.)*?))?\s*(?:#\s*(\w+).*)?$/.exec(body);
+    const point = parseResultLine(body);
     if (!point) continue;
-    const directive = (point[3] ?? "").toUpperCase();
-    const own = point[2] !== undefined ? unescapeTap(point[2]) : stack[level] ?? "";
+    const directive = point.directive.toUpperCase();
+    const own = point.description !== undefined ? unescapeTap(point.description) : stack[level] ?? "";
     const name = [...stack.slice(0, level), own].join(SEPARATOR);
     stack.length = level;
     if (directive === "SKIP" || directive === "TODO") continue;
-    results.push({ name, ok: point[1] === "ok" });
+    results.push({ name, ok: point.ok });
   }
 
   const names = results.map((r) => r.name);
@@ -96,7 +151,7 @@ export function flakyTests(runs) {
 }
 
 export function toCandidate(file, tests, repeats) {
-  const fingerprint = sha256(tests.map((t) => t.name).sort().join("\n")).slice(0, 12);
+  const fingerprint = sha256(tests.map((t) => t.name).sort(compareNames).join("\n")).slice(0, 12);
   const id = `${file}#${fingerprint}`;
   return {
     id,
@@ -205,7 +260,7 @@ export function createFlakyHunterChore({ testGlob = "test", repeats = 5, fixRepe
         const parsed = await runOnce(run, wt.path, env, file);
         if (!parsed) return { ok: false, detail: `cannot list the tests of the changed ${file}` };
         const after = new Set(parsed.tests.map((t) => t.name));
-        const missing = [...before].filter((name) => !after.has(name)).sort();
+        const missing = [...before].filter((name) => !after.has(name)).sort(compareNames);
         if (missing.length > 0) return { ok: false, detail: `missing or renamed: ${missing.join(", ")}` };
         return { ok: true, detail: `all ${plural(before.size, "test")} kept` };
       });

@@ -68,6 +68,31 @@ export function taskkillPath(env = process.env) {
   return path.win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows", "System32", "taskkill.exe");
 }
 
+// Absolute path of the first git(.exe) found in env's PATH entries, or null. Relative entries are ignored.
+const isFile = (file) => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+
+export function findGit({ env = process.env, platform = process.platform, exists = isFile } = {}) {
+  const p = platform === "win32" ? path.win32 : path.posix;
+  const searchPath = env.PATH ?? env.Path ?? env.path ?? "";
+  const name = platform === "win32" ? "git.exe" : "git";
+  for (const dir of searchPath.split(p.delimiter)) {
+    let entry = dir.trim();
+    if (entry.length >= 2 && entry.startsWith('"') && entry.endsWith('"')) entry = entry.slice(1, -1);
+    if (entry === "" || !p.isAbsolute(entry)) continue;
+    const candidate = p.join(entry, name);
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+let cachedGit = null;
+// findGit for this process, resolved once; throws when no git is on PATH.
+export function gitPath() {
+  cachedGit ??= findGit();
+  if (cachedGit === null) throw new Error("git was not found in any absolute PATH entry");
+  return cachedGit;
+}
+
 // Kills the child and every process it started. Windows: taskkill walks the tree by parent pid, so it must run
 // before the child itself dies; its failure is ignored apart from a direct kill as fallback. POSIX: the child
 // was spawned detached, so it leads its own process group and the negative pid signals the whole group.
