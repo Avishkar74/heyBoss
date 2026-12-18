@@ -13,3 +13,6 @@ runs/*
 .nightshift-run*.log
 .spec/
 lcov.info
+voice/.venv/
+voice/models/
+__pycache__/
