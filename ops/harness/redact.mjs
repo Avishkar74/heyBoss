@@ -103,7 +103,8 @@ function read(object, key) {
 function walk(value, key, secretKey, rules, ancestors) {
   try {
     if (typeof value === "string") {
-      return secretKey ? `[redacted:${secretKey}]` : applyRules(value, rules);
+      // "not recorded" says a count is absent (model_usage has a "tokens" key); it is never a secret.
+      return secretKey && value !== "not recorded" ? `[redacted:${secretKey}]` : applyRules(value, rules);
     }
     if (value === null || typeof value !== "object") return value;
     if (typeof value.toJSON === "function") {

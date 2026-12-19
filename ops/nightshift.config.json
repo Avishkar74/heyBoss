@@ -46,8 +46,23 @@
   "stepTimeoutMs": 300000,
   "tirion": {
     "provider": "claude-plan",
+    "model": "claude-sonnet-5-5",
+    "reasoningEffort": "medium",
     "attempts": 2,
     "timeoutMs": 900000
+  },
+  "advisor": {
+    "model": "claude-sonnet-5-5"
+  },
+  "budget": {
+    "weeklyCeilingPercent": 90,
+    "fiveHourCeilingPercent": 90,
+    "measureMs": 3600000,
+    "snapshotMaxAgeMs": 5400000,
+    "snapshotFile": ".nightshift/usage-snapshot.json",
+    "assumedPercentPerMillionTokens": null,
+    "minModelCycles": 2,
+    "limitBackoffMs": 900000
   },
   "reviewer": {
     "maxFiles": 6,

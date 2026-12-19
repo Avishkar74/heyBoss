@@ -6,6 +6,7 @@ import { runGate } from "./gate.mjs";
 import { capturePatch } from "./patch.mjs";
 import { createWorktree, changedFiles, commitAll, discard, keepBranch } from "./worktree.mjs";
 import { createRunRecord } from "./runrecord.mjs";
+import { NOT_RECORDED } from "./budget.mjs";
 import { run as defaultRun } from "./util.mjs";
 
 /*
@@ -89,13 +90,46 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     skipped: [],
     builder: null,
     review: null,
+    modelUsage: [],
+    limitHits: [],
   };
   let wt = null;
 
+  // What one model turn used, as ids and numbers. A count that was not reported is never guessed.
+  function usageEntry(role, use) {
+    if (!use) return { role, tokens: NOT_RECORDED };
+    const entry = { role };
+    if (use.model) entry.model = use.model;
+    Object.assign(entry, { input: use.input, output: use.output });
+    if (Number.isFinite(use.costUsd)) entry.costUsd = use.costUsd;
+    // Not "session": the redactor replaces any string under a name like that.
+    if (use.session) entry.tirionRun = use.session;
+    return entry;
+  }
+
+  function noteTurn(role, turn) {
+    if (!turn) return;
+    if (turn.entry) record.modelUsage.push(turn.entry);
+    if (turn.limitHit) record.limitHits.push(role);
+  }
+
+  // Run inside the step that made the turn, so a resume does not log it again.
+  function logTurn(role, { usage, limitHit }) {
+    const turn = { limitHit: limitHit === true };
+    // A turn the provider refused spent nothing that can be counted.
+    if (usage || !turn.limitHit) {
+      turn.entry = usageEntry(role, usage);
+      rec.log("model_usage", turn.entry);
+    }
+    return turn;
+  }
+
   const triage = await rec.step("triage", async () => {
     const result = await agents.triage({ chore: chore.name, candidates: detected });
-    return { pick: result.pick ?? null, skipped: result.skipped ?? [], ...whoDecided(result) };
+    const turn = result.turn ? { turn: logTurn("triage", result.turn) } : {};
+    return { pick: result.pick ?? null, skipped: result.skipped ?? [], ...whoDecided(result), ...turn };
   });
+  noteTurn("triage", triage.turn);
   record.skipped = triage.skipped;
   Object.assign(record, decidedFields("triage", triage));
   if (record.triageDecidedBy) rec.log("decided_by", { role: "triage", ...whoDecided(triage) });
@@ -120,7 +154,23 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     }
     verdict = reject(`error: ${error?.message ?? error}`);
   }
+  if (verdict.decision === "limit-hit" && !settled) return standDown(verdict);
   return conclude(settled ? { decision: settled.decision, reason: settled.reason } : verdict);
+
+  // The provider stopped the work, so there is no change to judge: nothing is attested or remembered.
+  async function standDown({ decision, reason }) {
+    record.decision = decision;
+    record.reason = reason;
+    rec.log("limit_hit", { role: "build" });
+    rec.log("cycle_throttled", { reason });
+    if (wt) {
+      await rec.step("dispose", async () => {
+        await discard(repo, wt, env);
+        return { disposed: true };
+      });
+    }
+    return record;
+  }
 
   // A step that threw is not stored as done, so a resume would run it again. Once the decision
   // is attested, that could only contradict it.
@@ -155,10 +205,16 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
 
     const built = await judgingStep("build", async () => {
       const result = await builder.build({ prompt: chore.prompt(candidate), cwd: wt.path });
-      return { name: builder.name, ok: Boolean(result.ok), attempts: result.attempts ?? [] };
+      const turn = "usage" in result ? { turn: logTurn("build", result) } : {};
+      return { name: builder.name, ok: Boolean(result.ok), attempts: result.attempts ?? [], ...turn };
     });
     record.builder = { name: built.name, attempts: built.attempts };
-    if (!built.ok) return reject("build-failed");
+    noteTurn("build", built.turn);
+    if (!built.ok) {
+      // The build's limit is reported by standDown, not twice.
+      if (built.turn?.limitHit) return { decision: "limit-hit", reason: "provider limit reached" };
+      return reject("build-failed");
+    }
 
     if (typeof chore.finalize === "function") {
       const fin = await judgingStep("finalize", async () => {
@@ -203,14 +259,16 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
 
     const review = await judgingStep("review", async () => {
       const diffResult = await run("git", ["diff", `${wt.baseCommit}..HEAD`], { cwd: wt.path, env });
-      return agents.reviewer({
+      const result = await agents.reviewer({
         chore: chore.name,
         candidate,
         files: gate.files,
         diff: diffResult.stdout,
         gate,
       });
+      return result.turn ? { ...result, turn: logTurn("review", result.turn) } : result;
     });
+    noteTurn("review", review.turn);
     record.review = review;
     Object.assign(record, decidedFields("review", review));
     if (record.reviewDecidedBy) rec.log("decided_by", { role: "review", ...whoDecided(review) });

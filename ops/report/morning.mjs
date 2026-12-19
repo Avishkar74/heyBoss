@@ -467,7 +467,8 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
       add("needsHuman", `run is incomplete: no attestation and no run_end decision recorded; state status ${run.status ?? "(none recorded)"}`);
     }
 
-    if (run.decision !== "incomplete" && run.decision !== "failed") {
+    // A run the provider stopped has no change to attest.
+    if (!["incomplete", "failed", "limit-hit"].includes(run.decision)) {
       const entry = run.chainEntry;
       const chainDecision = entry ? str(entry.decision) : null;
       const matches = Boolean(entry) && chainDecision === run.stateDecision;

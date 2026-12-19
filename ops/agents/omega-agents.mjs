@@ -111,8 +111,10 @@ export async function startOmega({ rootDir, limits = {}, advisor = null, useJudg
 
       const decision = { decidedBy: "rules" };
       let judgement;
+      let turn;
       if (advisor && kept.length > 1) {
         const answer = await advisor.ask({ system: TRIAGE_SYSTEM, user: triagePrompt(chore, kept) });
+        turn = turnOf(answer);
         const parsed = answer.ok ? parseAnswer(answer.text) : null;
         const modelPick = typeof parsed?.pick === "string" ? parsed.pick : null;
         const valid = modelPick !== null && kept.some((c) => c.id === modelPick);
@@ -152,7 +154,7 @@ export async function startOmega({ rootDir, limits = {}, advisor = null, useJudg
       const summary = `triage saw ${candidates.length} candidate(s), skipped ${skipped.length}, picked ${picked ?? "none"} (decided by ${decision.decidedBy})`;
       ctx.log(summary);
       mem.remember("observe", summary, { type: "triage", chore, picked, skipped: skipped.length, decidedBy: decision.decidedBy });
-      return { pick, order, skipped, ...decision, ...(judgement ? { judgement } : {}) };
+      return { pick, order, skipped, ...decision, ...(judgement ? { judgement } : {}), ...(turn ? { turn } : {}) };
     });
   }
 
@@ -183,7 +185,7 @@ export async function startOmega({ rootDir, limits = {}, advisor = null, useJudg
       decidedBy,
       ...(fallbackReason ? { fallbackReason } : {}),
     });
-    return { judgement, decidedBy, fallbackReason };
+    return { judgement, decidedBy, fallbackReason, turn: turnOf(answer) };
   }
 
   // Second opinion on a change whose gate is already green; it can only add a rejection.
@@ -232,7 +234,8 @@ export async function startOmega({ rootDir, limits = {}, advisor = null, useJudg
       if (!approve) {
         mem.remember("lesson", `rejected diff ${fingerprint}: ${reason}`, { type: "rejected-diff", fingerprint, reason });
       }
-      return { approve, reason, fingerprint, evidence, ...decision, ...(consulted ? { judgement: consulted.judgement } : {}) };
+      const asked = consulted ? { judgement: consulted.judgement, ...(consulted.turn ? { turn: consulted.turn } : {}) } : {};
+      return { approve, reason, fingerprint, evidence, ...decision, ...asked };
     });
   }
 
@@ -288,6 +291,12 @@ function reviewPrompt(candidate, files, diff) {
     "Diff:",
     shown,
   ].join("\n");
+}
+
+// What a call to the advisor spent, for the run budget; nothing when the call was never made.
+function turnOf(answer) {
+  if (answer.refused) return undefined;
+  return { usage: answer.usage ?? null, limitHit: answer.limitHit === true };
 }
 
 function parseAnswer(text) {
