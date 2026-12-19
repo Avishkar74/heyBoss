@@ -11,6 +11,7 @@ import { retrying } from "./attest.mjs";
 
 const STATE_FILE = "state.json";
 const LOG_FILE = "log.ndjson";
+const PLAIN_FILE = "night-shift.log";
 const isoNow = () => new Date().toISOString();
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
@@ -86,7 +87,46 @@ export function findUnfinished(runsDir) {
   return newest ? newest.runId : null;
 }
 
-export function createRunRecord({ dir, runId, chore, now = isoNow }) {
+// The ts of the last whole line of a log, and whether a kill cut the file short of a newline.
+function logTail(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return { at: null, torn: false };
+  }
+  const torn = text !== "" && !text.endsWith("\n");
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    try {
+      const ms = Date.parse(JSON.parse(lines[i]).ts);
+      if (Number.isFinite(ms)) return { at: new Date(ms).toISOString(), torn };
+    } catch {
+      // blank or torn
+    }
+  }
+  return { at: null, torn };
+}
+
+// The step a stopped process was in: the one marked running, else the last one done, else null.
+function stoppedIn(steps) {
+  const names = Object.keys(steps);
+  const last = (status) => names.findLast((name) => steps[name]?.status === status);
+  return last("running") ?? last("done") ?? null;
+}
+
+// One line for a person to read, stamped with local time. Never fails the run.
+function appendPlain(file, ts, text) {
+  try {
+    const time = new Date(ts);
+    const two = (n) => String(n).padStart(2, "0");
+    writeDurably(file, "a", `${two(time.getHours())}:${two(time.getMinutes())} system ${text}\n`);
+  } catch {
+    // log.ndjson is the evidence; this file is only a convenience.
+  }
+}
+
+export function createRunRecord({ dir, runId, chore, steps, now = isoNow }) {
   const paths = { state: path.join(dir, STATE_FILE), log: path.join(dir, LOG_FILE) };
   fs.mkdirSync(dir, { recursive: true });
 
@@ -153,9 +193,32 @@ export function createRunRecord({ dir, runId, chore, now = isoNow }) {
     log("run_end", { status, ...summary });
   }
 
+  // Logs the stop, if there was one, and then the pick-up.
+  function logResume() {
+    const plain = path.join(dir, PLAIN_FILE);
+    const { at, torn } = logTail(paths.log);
+    // Otherwise the next entry would be glued to the cut line and lost with it.
+    if (torn) writeDurably(paths.log, "a", "\n");
+
+    // Still "running" on disk: the previous process never reached finish.
+    if (stored.status === "running") {
+      const gap = at === null ? {} : { gapMs: Math.max(0, Date.parse(now()) - Date.parse(at)) };
+      const entry = log("process_stopped", { at, step: stoppedIn(state.steps), ...gap });
+      const where = entry.step === null ? "" : ` (was in step ${entry.step})`;
+      appendPlain(plain, at ?? entry.ts, `process stopped${where}`);
+    }
+
+    const next = steps?.find((name) => !isDone(name));
+    const place = next === undefined ? {} : { step: next, stepNumber: steps.indexOf(next) + 1, stepCount: steps.length };
+    const completed = Object.keys(state.steps).filter(isDone);
+    const entry = log("run_resumed", { completed, resumes: state.resumes, ...place });
+    const from = next === undefined ? "" : ` from step ${entry.stepNumber} of ${entry.stepCount} (${entry.step})`;
+    appendPlain(plain, entry.ts, `picked up again${from}`);
+  }
+
   save();
   if (resumed) {
-    log("run_resumed", { completed: Object.keys(state.steps).filter(isDone), resumes: state.resumes });
+    logResume();
   } else {
     log("run_start", { chore });
   }

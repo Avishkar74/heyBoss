@@ -99,6 +99,12 @@ test("a run that dies mid-build resumes: finished steps skipped, build rerun, on
   assert.equal(after.steps.detect.attempts, 1);
   assert.equal(after.steps.triage.attempts, 1);
 
+  const log = fs.readFileSync(path.join(runDir, "log.ndjson"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(log.find((e) => e.event === "process_stopped").step, "build");
+  const picked = log.find((e) => e.event === "run_resumed");
+  // This chore has no finalize, so that step is not counted.
+  assert.deepEqual([picked.step, picked.stepNumber, picked.stepCount], ["build", 5, 12]);
+
   const entries = entriesFor(attestFile);
   assert.equal(entries.length, 1);
   assert.equal(entries[0].decision, "accept");

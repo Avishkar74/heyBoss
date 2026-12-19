@@ -25,6 +25,12 @@ const DETAIL_LIMIT = 600;
 const REASON_LINE_LIMIT = 300;
 const STDERR_TAIL_LIMIT = 300;
 
+// The names given to rec.step below, in the order they run. A resume counts its place in this list.
+const STEP_NAMES = [
+  "detect", "triage", "worktree", "setup", "build", "finalize", "commit",
+  "gate", "review", "patch", "attest", "dispose", "report",
+];
+
 export async function runChore({
   chore,
   repo,
@@ -40,7 +46,8 @@ export async function runChore({
   if (problems.length) throw new Error(`invalid chore: ${problems.join("; ")}`);
 
   const dir = runDir ?? path.join(path.dirname(attestFile), runId);
-  const rec = createRunRecord({ dir, runId, chore: chore.name, now });
+  const steps = STEP_NAMES.filter((name) => name !== "finalize" || typeof chore.finalize === "function");
+  const rec = createRunRecord({ dir, runId, chore: chore.name, steps, now });
   try {
     const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec, dir });
     rec.finish("done", { decision: record.decision, reason: record.reason, ...pickDecided(record) });
