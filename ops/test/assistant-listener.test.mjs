@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { assistantCommand } from "../cli.mjs";
 import { HELP_TEXT, NOT_TEXT, createAssistant } from "../assistant/telegram-listener.mjs";
-import { MAX_MESSAGE } from "../report/adapters/telegram.mjs";
-import { buildMorningReport } from "../report/morning.mjs";
+import { MAX_MESSAGE, splitMessage } from "../report/adapters/telegram.mjs";
+import { buildMorningReport, renderPlainText } from "../report/morning.mjs";
 import { ENV } from "../report/notify.mjs";
 
 const TOKEN = ["123456", "x".repeat(30)].join(":");
@@ -129,6 +129,27 @@ test("help, a question and a non-text message are replies with no parse_mode", a
     ["non_text", 1003, [503], "replied"],
   ]);
   assert.doesNotMatch(t.journal(), /what was rejected/);
+});
+
+test("a greeting or an open question gets the briefing", async () => {
+  const report = emptyReport();
+  const t = setup([update(1, { text: "hi" }), update(2, { text: "what happened?" })], { report: () => report });
+  await t.assistant.pollOnce();
+  const briefing = splitMessage(renderPlainText(report));
+  assert.deepEqual(t.sends.map((s) => s.text), [...briefing, ...briefing]);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [
+    ["summary", [501], "replied"],
+    ["summary", [502], "replied"],
+  ]);
+});
+
+test("text that matches nothing gets the help list", async () => {
+  const t = setup([update(1, { text: "asdf" })]);
+  await t.assistant.pollOnce();
+  assert.equal(t.sends[0].text, `I did not follow that. ${HELP_TEXT}`);
+  assert.match(HELP_TEXT, /what happened\?/);
+  assert.match(HELP_TEXT, /why was it rejected\?/);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["unknown", [501], "replied"]]);
 });
 
 test("/report sends the whole report in pieces", async () => {

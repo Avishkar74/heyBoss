@@ -21,6 +21,7 @@ const MAX_BACKOFF_MS = 30_000;
 
 export const HELP_TEXT = [
   "You can ask me about the last report:",
+  "- what happened? (or hi, status, summary) for the whole briefing",
   "- what was rejected?",
   "- why was it rejected?",
   "- what needs a human?",
@@ -30,6 +31,7 @@ export const HELP_TEXT = [
   "/report sends the whole report. /help shows this list.",
 ].join("\n");
 export const NOT_TEXT = "I only read text.";
+export const NOT_FOLLOWED = "I did not follow that. ";
 
 export class TelegramError extends Error {}
 export class NetworkError extends Error {}
@@ -126,7 +128,9 @@ export function createAssistant({
     if (command === "/start" || command === "/help") return { topic: "help", text: HELP_TEXT };
     const report = await buildReport();
     if (command === "/report") return { topic: "report", text: renderPlainText(report) };
-    return { topic: topicOf(text) ?? "unknown", text: answerQuestion(text, report) };
+    const topic = topicOf(text);
+    if (topic === null) return { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
+    return { topic, text: answerQuestion(text, report) };
   }
 
   async function reply(updateId, message, signal) {

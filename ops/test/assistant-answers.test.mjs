@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MAX_ANSWER, UNKNOWN, answerQuestion, toSpeech, topicOf } from "../assistant/answers.mjs";
+import { renderPlainText } from "../report/morning.mjs";
 
 const item = (runId, chore, title, text) => ({ runId, chore, title, text, evidence: {} });
 const HASH = "a1b2c3d4".repeat(5);
@@ -41,6 +42,30 @@ test("the first matching topic wins and anything else is unknown", () => {
   assert.equal(topicOf("rejected and went wrong"), "rejected");
   assert.equal(answerQuestion("what is the weather", report()), UNKNOWN);
   assert.equal(answerQuestion("", report()), "I don't have that.");
+});
+
+test("greetings and open questions are the summary topic", () => {
+  const phrases = [
+    "hi", "Hello!", "hey", "status", "summary", "summarise", "summarize", "overview", "report", "update",
+    "what happened?", "how did it go", "how did last night go?", "how was the night", "what's the news",
+    "what\u2019s the news", "morning", "Good  morning", "tell me everything",
+  ];
+  for (const phrase of phrases) assert.equal(topicOf(phrase), "summary", phrase);
+  for (const text of ["asdf", "this", "they", "updated", "reporter"]) assert.equal(topicOf(text), null, text);
+  assert.equal(answerQuestion("what happened?", report()), renderPlainText(report()));
+  assert.equal(answerQuestion("asdf", report()), "I don't have that.");
+});
+
+test("a named topic wins over summary", () => {
+  const cases = [
+    ["hi, why?", "why"],
+    ["report what was rejected", "rejected"],
+    ["status: what needs me", "needsHuman"],
+    ["hey, what went wrong", "wentWrong"],
+    ["morning, what changed", "changed"],
+    ["what was the status of the chain", "chain"],
+  ];
+  for (const [question, topic] of cases) assert.equal(topicOf(question), topic, question);
 });
 
 test("a report with zero runs says so", () => {
