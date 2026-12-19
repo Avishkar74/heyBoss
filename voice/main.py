@@ -1,5 +1,8 @@
 """The voice sidecar: python -u -m voice.main [--wav F] [--trigger T] [--no-listen] [--null-sink]
 
+The default trigger is ctrl+alt+j. --trigger clap or wakeword is experimental and also needs
+--experimental-audio-trigger (or VOICE_EXPERIMENTAL_AUDIO_TRIGGER=1).
+
 Speaks JSON lines over stdio as described in voice/protocol.md. One thread runs
 the state machine; helpers only feed it (stdin commands, mic frames, hotkey
 presses). Audio content and transcripts are never logged.
@@ -21,10 +24,11 @@ import numpy as np
 from voice import stt
 from voice.audio import CHIME_RATE, Playback, chime_samples, pick_input, pick_output
 from voice.frames import MicUnavailable, mic_frames, wav_frames
-from voice.trigger import ClapTrigger, HotkeyTrigger, TriggerUnavailable, make_trigger
+from voice.trigger import (AUDIO_TRIGGERS, DEFAULT_TRIGGER, REFUSED_REASON, TRIGGERS,
+                           ClapTrigger, HotkeyTrigger, TriggerUnavailable, audio_opt_in,
+                           make_trigger)
 from voice.tts import make_tts
 
-TRIGGERS = ("clap", "hotkey", "wakeword")
 ANSWER_TIMEOUT_SECONDS = 10.0
 QUIET_MS = 300
 SILENT_MIC_FRAMES = 100     # 2 s of exact zeros is not a working microphone
@@ -188,15 +192,20 @@ class Listener:
         self.trigger = self.source = None
 
 
+def _attach_hotkey(listener, hotkey, degraded):
+    """ctrl+alt+j, else commands only; never an audio trigger."""
+    try:
+        listener.trigger, listener.kind = hotkey(), "hotkey"
+    except TriggerUnavailable as error:
+        listener.kind = "stdin"
+        degraded("trigger", short_reason(error), "stdin")
+
+
 def _attach_mic(listener, wanted, opener, hotkey, trigger_factory, degraded):
-    listener.input, listener.source = opener()
+    listener.input, listener.source = opener()  # questions need it, whatever the trigger
     if wanted == "hotkey":
-        try:
-            listener.trigger, listener.kind = hotkey(), "hotkey"
-            return
-        except TriggerUnavailable as error:
-            degraded("trigger", short_reason(error), "clap")
-            wanted = "clap"
+        _attach_hotkey(listener, hotkey, degraded)
+        return
     listener.trigger = trigger_factory(wanted, listener.source)
     listener.kind = listener.trigger.name
     if listener.kind != wanted:
@@ -206,12 +215,30 @@ def _attach_mic(listener, wanted, opener, hotkey, trigger_factory, degraded):
         listener.calibration = calibrate()
 
 
-def build_listener(wanted, degraded, opener=open_mic, hotkey=HotkeyTrigger,
-                   trigger_factory=make_trigger):
-    """The requested trigger on the mic, else ctrl+alt+j, else commands only.
+def _report_degraded(where, reason, fallback):
+    print(f"voice: degraded {where} ({reason}); falling back to {fallback}",
+          file=sys.stderr, flush=True)
 
+
+def _opted_in_trigger(name, frames):
+    return make_trigger(name, frames, experimental=True)
+
+
+def build_listener(wanted=None, degraded=_report_degraded, opener=open_mic, hotkey=HotkeyTrigger,
+                   trigger_factory=_opted_in_trigger, experimental=False):
+    """ctrl+alt+j, else commands only; an audio trigger only when opted into.
+
+    wanted is VOICE_TRIGGER if not given, else the hotkey. trigger_factory is called only for
+    clap and wakeword, and only when experimental is True or the opt-in variable is set.
     degraded(where, reason, fallback) is called for every step down.
     """
+    wanted = (wanted or os.environ.get("VOICE_TRIGGER") or DEFAULT_TRIGGER).strip().lower()
+    if wanted in AUDIO_TRIGGERS and not audio_opt_in(experimental):
+        degraded("trigger", REFUSED_REASON, DEFAULT_TRIGGER)
+        wanted = DEFAULT_TRIGGER
+    elif wanted not in TRIGGERS:
+        degraded("trigger", f"{wanted} is unavailable", DEFAULT_TRIGGER)
+        wanted = DEFAULT_TRIGGER
     listener = Listener()
     try:
         _attach_mic(listener, wanted, opener, hotkey, trigger_factory, degraded)
@@ -220,11 +247,7 @@ def build_listener(wanted, degraded, opener=open_mic, hotkey=HotkeyTrigger,
         listener.close()
         listener.input, listener.calibration, listener.mic_failed = "none", None, True
         degraded("mic", short_reason(error), "hotkey")
-    try:
-        listener.trigger, listener.kind = hotkey(), "hotkey"
-    except TriggerUnavailable as error:
-        listener.kind = "stdin"
-        degraded("trigger", short_reason(error), "stdin")
+    _attach_hotkey(listener, hotkey, degraded)
     return listener
 
 
@@ -240,17 +263,18 @@ def pump(trigger, deliver):
 class Sidecar:
     """IDLE -> BRIEFING -> FOLLOWUP -> ANSWER, then IDLE again."""
 
-    def __init__(self, emit, tts, playback, wanted="clap", listen=True, output="none",
-                 opener=open_mic, hotkey=HotkeyTrigger, trigger_factory=make_trigger,
+    def __init__(self, emit, tts, playback, wanted=DEFAULT_TRIGGER, listen=True, output="none",
+                 opener=open_mic, hotkey=HotkeyTrigger, trigger_factory=_opted_in_trigger,
                  transcriber_factory=stt.Transcriber, capture=stt.capture_question,
-                 answer_timeout=ANSWER_TIMEOUT_SECONDS):
+                 answer_timeout=ANSWER_TIMEOUT_SECONDS, experimental=False):
         self._emit = emit
         self._tts = tts
         self._playback = playback
         self._wanted = wanted
         self._listen_wanted = listen
         self._output = output
-        self._factories = {"opener": opener, "hotkey": hotkey, "trigger_factory": trigger_factory}
+        self._factories = {"opener": opener, "hotkey": hotkey, "trigger_factory": trigger_factory,
+                           "experimental": experimental}
         self._transcriber_factory = transcriber_factory
         self._transcriber = None
         self._capture = capture
@@ -285,8 +309,7 @@ class Sidecar:
 
     def _degraded(self, where, reason, fallback):
         self._emit({"ev": "degraded", "where": where, "reason": reason, "fallback": fallback})
-        print(f"voice: degraded {where} ({reason}); falling back to {fallback}",
-              file=sys.stderr, flush=True)
+        _report_degraded(where, reason, fallback)
 
     def _ready(self):
         calibration = self._listener.calibration or {}
@@ -607,6 +630,8 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(prog="python -m voice.main", description=__doc__)
     parser.add_argument("--wav", type=pathlib.Path, help="read input from a WAV, not the mic")
     parser.add_argument("--trigger", choices=TRIGGERS, help="overrides VOICE_TRIGGER")
+    parser.add_argument("--experimental-audio-trigger", action="store_true",
+                        help="allow the parked clap and wakeword triggers")
     parser.add_argument("--no-listen", action="store_true", help="only speak what is sent")
     parser.add_argument("--null-sink", action="store_true",
                         help="discard the audio instead of playing it")
@@ -632,14 +657,15 @@ def main(argv=None):
 
 
 def _serve(args, emit):
-    wanted = (args.trigger or os.environ.get("VOICE_TRIGGER") or "clap").strip().lower()
+    wanted = (args.trigger or os.environ.get("VOICE_TRIGGER") or DEFAULT_TRIGGER).strip().lower()
     playback, output = open_output(args, emit)
     options = {}
     if args.wav is not None:
         wav = open_wav(args.wav)
         options["opener"] = lambda: wav
     sidecar = Sidecar(emit, make_tts(), playback, wanted=wanted,
-                      listen=not args.no_listen, output=output, **options)
+                      listen=not args.no_listen, output=output,
+                      experimental=audio_opt_in(args.experimental_audio_trigger), **options)
     # Unbuffered, so that exiting while the reader is blocked holds no stdin lock.
     stdin = open(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
     threading.Thread(target=read_commands, args=(stdin, sidecar),
