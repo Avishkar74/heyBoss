@@ -96,8 +96,9 @@ test("empty runsDir says no runs were recorded, never that nothing went wrong", 
   assert.match(report.headline, /no runs recorded in this window/);
   assert.match(report.headline, /chain verified/);
   assert.equal(report.notes.wentWrong, null);
+  assert.match(renderMarkdown(report), /no runs recorded in this window/);
+  assert.match(renderPlainText(report), /^Nothing ran in this window\.\n/);
   for (const out of [renderMarkdown(report), renderPlainText(report)]) {
-    assert.match(out, /no runs recorded in this window/);
     assert.doesNotMatch(out, /nothing went wrong|nothing recorded as failed/);
   }
 });
@@ -328,19 +329,16 @@ test("renderers lead with the headline, keep section order and invent nothing", 
   const md = renderMarkdown(report);
   const plain = renderPlainText(report);
   assert.equal(md.split("\n")[0], `# ${report.headline}`);
-  assert.equal(plain.split("\n")[0], report.headline);
+  assert.equal(plain.split("\n")[0], "1 run was accepted, 1 was rejected.");
   const order = ["Needs a human", "What went wrong", "What was rejected and why", "What changed", "What ran"];
   const positions = order.map((h) => md.indexOf(`## ${h}`));
   assert.deepEqual([...positions].sort((x, y) => x - y), positions);
   assert.ok(positions.every((p) => p >= 0));
-  const plainPositions = order.map((h) => plain.indexOf(h.toUpperCase()));
-  assert.deepEqual([...plainPositions].sort((x, y) => x - y), plainPositions);
-  for (const out of [md, plain]) {
-    for (const key of ["r1", "r2", "gate red: tests [failed] exit 1", accepted.hash.slice(0, 12), "c".repeat(40), "nightshift/r1"]) {
-      assert.ok(out.includes(key), `missing ${key}`);
-    }
-    assert.doesNotMatch(out, /success|great|all green|nothing went wrong/i);
+  for (const key of ["r1", "r2", "gate red: tests [failed] exit 1", accepted.hash.slice(0, 12), "c".repeat(40), "nightshift/r1"]) {
+    assert.ok(md.includes(key), `missing ${key}`);
   }
+  for (const hidden of [accepted.hash.slice(0, 12), "c".repeat(12), "nightshift/r1"]) assert.ok(!plain.includes(hidden), hidden);
+  for (const out of [md, plain]) assert.doesNotMatch(out, /success|great|all green|nothing went wrong/i);
   assert.doesNotMatch(plain, /#/);
   assert.doesNotMatch(plain, /\*\*/);
   assert.doesNotMatch(plain, /`/);
@@ -354,7 +352,8 @@ test("a night with only rejections reads as a complete report", () => {
   assert.equal(report.sections.rejected.length, 3);
   assert.equal(report.sections.changed.length, 0);
   assert.match(report.headline, /^0 need a human, 3 rejected/);
-  assert.match(renderPlainText(report), /WHAT CHANGED \(0\)\nnone/);
+  assert.match(renderPlainText(report), /^Nothing was kept: 3 attempts at 3 candidates, all rejected\.\n/);
+  assert.match(renderMarkdown(report), /## What changed \(0\)\nnone/);
 });
 
 test("never throws on a nonexistent runsDir or missing inputs", () => {

@@ -22,6 +22,7 @@ const MAX_BACKOFF_MS = 30_000;
 export const HELP_TEXT = [
   "You can ask me about the last report:",
   "- what was rejected?",
+  "- why was it rejected?",
   "- what needs a human?",
   "- what went wrong?",
   "- what changed?",

@@ -54,15 +54,11 @@ function fakeTelegram(updates, { onSend, onPoll } = {}) {
   return { fetch, sends, polls };
 }
 
-function emptyReport(items = 0) {
-  const report = buildMorningReport({ runsDir: path.join(tempDir(), "runs"), now: NOW });
-  for (let i = 0; i < items; i += 1) {
-    report.sections.ran.push({ runId: `run-${i}`, chore: "fake", title: null, text: "y".repeat(60), evidence: null });
-  }
-  return report;
+function emptyReport() {
+  return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), now: NOW });
 }
 
-function setup(updates, { dir = tempDir(), items = 0, ...options } = {}) {
+function setup(updates, { dir = tempDir(), report = () => emptyReport(), ...options } = {}) {
   const telegram = fakeTelegram(updates, options);
   const journalFile = path.join(dir, "journal.jsonl");
   const offsetFile = path.join(dir, "offset.json");
@@ -70,7 +66,7 @@ function setup(updates, { dir = tempDir(), items = 0, ...options } = {}) {
   const assistant = createAssistant({
     env: ENVIRONMENT,
     chatId: CHAT,
-    buildReport: () => emptyReport(items),
+    buildReport: report,
     fetch: telegram.fetch,
     journalFile,
     offsetFile,
@@ -136,7 +132,9 @@ test("help, a question and a non-text message are replies with no parse_mode", a
 });
 
 test("/report sends the whole report in pieces", async () => {
-  const t = setup([update(1, { text: "/report" })], { items: 200 });
+  // The briefing is short by design, so the long text comes through the one-line test message path.
+  const long = () => ({ testMessage: Array.from({ length: 200 }, () => "y".repeat(60)).join("\n") });
+  const t = setup([update(1, { text: "/report" })], { report: long });
   await t.assistant.pollOnce();
   assert.ok(t.sends.length > 1);
   assert.ok(t.sends.every((s) => s.text.length <= MAX_MESSAGE && s.reply_to_message_id === 1001));

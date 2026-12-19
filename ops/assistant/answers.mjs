@@ -1,18 +1,14 @@
-// Rules-only follow-up answers, built from the report object and nothing else. A port of
-// voice/answers.py and the helpers it takes from voice/briefing.py, written to be read on a phone:
-// plain ASCII, no markup, at most MAX_ANSWER characters. Record text is cleaned word by word, so no
-// pattern here can backtrack over a long input.
+// Rules-only follow-up answers, built from the report object and nothing else, written to be read on a
+// phone: plain ASCII, no markup, digits and file names as written, at most MAX_ANSWER characters.
+// Record text is cleaned word by word, so no pattern here can backtrack over a long input.
+
+import { groupRepeats, normalizeText, plainReason, rangeLabel, shortReason, stageNotPassed } from "../report/collapse.mjs";
+import { chainStatus } from "../report/morning.mjs";
 
 export const UNKNOWN = "I don't have that.";
 export const MAX_ANSWER = 700;
 const REASON_WORDS = 14;
-const MAX_PROBLEM = 200;
-
-const ONES = (
-  "zero one two three four five six seven eight nine ten eleven twelve thirteen " +
-  "fourteen fifteen sixteen seventeen eighteen nineteen"
-).split(" ");
-const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const HASH_CHARS = 12;
 
 const REPLACEMENTS = new Map([
   ["\u2018", "'"], ["\u2019", "'"], ["\u201a", "'"], ["\u201c", '"'], ["\u201d", '"'], ["\u201e", '"'],
@@ -22,16 +18,8 @@ const REPLACEMENTS = new Map([
 ]);
 
 const FILE_EXTENSIONS = new Set(["mjs", "cjs", "js", "ts", "json", "ndjson", "md", "py", "yml", "yaml", "txt", "log", "toml", "lock"]);
-const HASH_LABELS = new Set(["commit", "sha", "head", "hash"]);
 const LEADING = new Set(["(", "[", "{", '"', "'", "<"]);
 const TRAILING = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}", '"', "'", ">"]);
-
-export function numberWords(n) {
-  if (!(n >= 0 && n <= 99)) return String(n);
-  if (n < 20) return ONES[n];
-  const ones = n % 10;
-  return TENS[Math.floor(n / 10) - 2] + (ones ? `-${ONES[ones]}` : "");
-}
 
 // ---- cleaning record text ------------------------------------------------------------------
 
@@ -48,7 +36,8 @@ function withoutMarkup(text) {
     .map((line) => line.trimStart().replace(/^(?:#{1,6}|[>+*-])\s+/, ""))
     .join(" ")
     .replace(/[`*~|]/g, "")
-    .replace(/\[([^\][]*)\]/g, ", $1");
+    // Brackets inside a path, as in app/[id]/page.js, are part of the name.
+    .replace(/(?<![\w./\\])\[([^\][]*)\]/g, ", $1");
 }
 
 // A word as [punctuation before, the word itself, punctuation after].
@@ -88,30 +77,25 @@ function isFileName(word) {
 
 const isHash = (word) => word.length >= 32 || (word.length >= 7 && /\d/.test(word) && /[a-f]/i.test(word));
 
-// The short word that stands for one word of record text; "" drops it.
+const isNamed = (word) => isPath(word) || isFileName(word);
+
+// What is shown for one word of record text. File names and paths stay as written.
 function shortWord(word, runIds) {
   if (word.startsWith("http://") || word.startsWith("https://")) return "a link";
   if (runIds.has(word) || isRunShape(word)) return "a run";
-  if (isPath(word)) {
-    return word.split(/[\\/]/).some((piece) => runIds.has(piece) || isRunShape(piece)) ? "a run" : "a file";
-  }
-  if (isFileName(word)) return "a file";
-  return word.replace(/\b[0-9a-f]{7,}\b/gi, (found) => (isHash(found) ? "" : found));
+  if (isNamed(word)) return word;
+  return word.replace(/\b[0-9a-f]{13,}\b/gi, (found) => (isHash(found) ? found.slice(0, HASH_CHARS) : found));
 }
 
 function shortened(text, runIds) {
   const out = [];
   const lastWord = () => out.at(-1)?.toLowerCase();
   for (const token of text.split(/\s+/)) {
-    const [before, word, after] = parts(trimUnderscores(token));
-    let replaced = word === "" ? "" : shortWord(word, runIds);
+    // Underscores are emphasis marks, except in a name such as __init__.py.
+    const whole = parts(token);
+    const [before, word, after] = isNamed(whole[1]) ? whole : parts(trimUnderscores(token));
+    const replaced = word === "" ? "" : shortWord(word, runIds);
     if (replaced === "a run" && ["run", "session"].includes(lastWord())) out.pop();
-    // "at commit abc1234" says nothing aloud, so the label goes with the hash.
-    if (/^[0-9a-f]{7,64}$/i.test(word) && HASH_LABELS.has(lastWord())) {
-      out.pop();
-      if (lastWord() === "at") out.pop();
-      replaced = "";
-    }
     const next = `${before}${replaced}${after}`;
     if (next === "") continue;
     // Punctuation left on its own belongs to the word before it.
@@ -124,9 +108,7 @@ function shortened(text, runIds) {
 export function toSpeech(text, runIds = new Set()) {
   return shortened(withoutMarkup(toAscii(text)), runIds)
     .replace(/\b1 (\w+)\(s\)/g, "1 $1")
-    .replaceAll("(s)", "s")
-    .replace(/(?<=\d),(?=\d{3}\b)/g, "")
-    .replace(/(?<![A-Za-z0-9.])\d+(?![A-Za-z0-9]|\.\d)/g, (digits) => numberWords(Number(digits)));
+    .replaceAll("(s)", "s");
 }
 
 // ---- reading the report ----------------------------------------------------
@@ -145,7 +127,7 @@ function runIdsOf(report) {
   return new Set(ids.filter(Boolean).map(String));
 }
 
-const plural = (n, one) => `${numberWords(n)} ${n === 1 ? one : `${one}s`}`;
+const plural = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 function trimEnd(text) {
   let end = text.length;
@@ -155,7 +137,10 @@ function trimEnd(text) {
 
 function sentence(text) {
   const body = trimEnd(text);
-  return body ? `${body[0].toUpperCase()}${body.slice(1)}.` : "";
+  if (!body) return "";
+  // A file name that opens the sentence keeps its own case.
+  const named = isNamed(parts(body.split(" ", 1)[0])[1]);
+  return `${named ? body[0] : body[0].toUpperCase()}${body.slice(1)}.`;
 }
 
 // Clauses and the separators between them: [clause, separator, clause, ...].
@@ -198,37 +183,60 @@ function spokenItem(entry, runIds, reason) {
   return sentence(body ? `${label}: ${body}` : label);
 }
 
-function chainLine(report) {
-  if (chainOk(report)) return "The integrity chain is verified.";
-  const problem = firstWords(clauses(toSpeech(chainOf(report).problem, runIdsOf(report)))[0]);
-  return ["The integrity chain is NOT verified.", sentence(problem.slice(0, MAX_PROBLEM)), "This briefing cannot be trusted."]
-    .filter(Boolean)
-    .join(" ");
+// Repeats told once: the first item of each group, followed by how often it happened.
+function collapsed(entries, keyOf, tell) {
+  return groupRepeats(entries, (entry) => normalizeText(JSON.stringify(keyOf(entry)))).map(({ first, count }) => {
+    const line = tell(first);
+    return count === 1 ? line : `${trimEnd(line)}, ${count} times.`;
+  });
 }
+
+const sameItem = (entry) => [entry.chore, entry.title, entry.text];
+const sameRejection = (entry) => [entry.chore, entry.title, shortReason(entry)];
+
+// The briefing's own chain line.
+const chainLine = (report) => toAscii(chainStatus(report));
+const allMatch = (report) => listOf(report?.integrity?.attested).every((entry) => entry.matches);
 
 // ---- the answers -----------------------------------------------------------
 // Each builder gives { header, items, after }: only items are cut to keep the answer short.
 
 const reply = (header, items = [], after = []) => ({ header, items, after });
 
+// "cycles 1-18", or "" when the run ids carry no cycle numbers.
+function cyclesOf(items) {
+  const range = rangeLabel(items.map((entry) => entry.runId));
+  return range.startsWith("cycle") ? range : "";
+}
+
+const nameOf = (entry, runIds) => trimEnd(toSpeech(entry.title || entry.chore || "a run", runIds));
+
 function rejected(report, runIds) {
   const entries = section(report, "rejected");
   const total = Math.max(count(report, "rejected"), entries.length);
   if (!total) return reply("Nothing was rejected.");
   const unexplained = total - entries.length;
+  const groups = groupRepeats(entries, (entry) => normalizeText(JSON.stringify(sameRejection(entry))));
+  // With one group the leading total is its count.
+  const told = groups.map(({ first, count, items }) => {
+    const times = groups.length > 1 && count > 1 ? `${count} times` : "";
+    const lead = [nameOf(first, runIds), times, cyclesOf(items)].filter(Boolean).join(", ");
+    return `${lead}, because ${plainReason(first)}.`;
+  });
   return reply(
-    `${sentence(plural(total, "run")).slice(0, -1)} ${total === 1 ? "was" : "were"} rejected.`,
-    entries.map((entry) => spokenItem(entry, runIds, rejectionReason(entry, runIds))),
+    `${total} rejected${told.length ? ":" : "."}`,
+    told,
     unexplained > 0 ? [sentence(`${plural(unexplained, "rejection")} with no reason recorded`)] : [],
   );
 }
 
 function needsHuman(report, runIds) {
-  const entries = section(report, "needsHuman");
-  if (!entries.length) return reply("Nothing is listed as needing a human.");
+  // A rejected run is told under "rejected" and "why", not again here.
+  const entries = section(report, "needsHuman").filter((entry) => !entry.absorbed);
+  if (!entries.length) return reply("Nothing needs you.");
   return reply(
-    `${sentence(plural(entries.length, "item")).slice(0, -1)} ${entries.length === 1 ? "needs" : "need"} a human.`,
-    entries.map((entry) => spokenItem(entry, runIds)),
+    `${plural(entries.length, "thing")} ${entries.length === 1 ? "needs" : "need"} you:`,
+    collapsed(entries, sameItem, (entry) => spokenItem(entry, runIds)),
   );
 }
 
@@ -239,12 +247,12 @@ function wentWrong(report, runIds) {
     .map((key) => sentence(plural(count(report, key), `${key} run`)));
   if (entries.length) {
     return reply(
-      `${sentence(plural(entries.length, "thing")).slice(0, -1)} went wrong.`,
-      entries.map((entry) => spokenItem(entry, runIds)),
+      `${plural(entries.length, "thing")} went wrong:`,
+      collapsed(entries, sameItem, (entry) => spokenItem(entry, runIds)),
       after,
     );
   }
-  return after.length ? reply("", [], after) : reply("Nothing is recorded as gone wrong.");
+  return after.length ? reply("", [], after) : reply("Nothing went wrong.");
 }
 
 function changed(report, runIds) {
@@ -257,10 +265,57 @@ function changed(report, runIds) {
   );
 }
 
+// Why a group was rejected, in plain words, from the first stage that did not pass.
+function reasonSentence(entry, runIds) {
+  const stage = stageNotPassed(entry);
+  if (!stage) return `because of this recorded reason: ${rejectionReason(entry, runIds)}`;
+  return `because ${plainReason(entry)}`;
+}
+
+// The evidence for a whole group, said once: stages, attestation range, first and last commit.
+function evidenceSentences(entries) {
+  const out = [];
+  const stages = entries[0].evidence?.gateStages ?? [];
+  if (stages.length) out.push(`Gate stages: ${stages.map((s) => `${s.name} ${s.status}`).join(", ")}.`);
+  const seqs = entries.map((entry) => entry.evidence?.attestationSeq).filter(Number.isInteger);
+  if (seqs.length) {
+    const low = Math.min(...seqs);
+    const high = Math.max(...seqs);
+    out.push(low === high ? `Attestation ${low}.` : `Attestations ${low} to ${high}.`);
+  }
+  const commits = entries.map((entry) => entry.evidence?.commit).filter(Boolean).map((commit) => String(commit).slice(0, 12));
+  if (commits.length === 1) out.push(`Commit ${commits[0]}.`);
+  else if (commits.length > 1) out.push(`First commit ${commits[0]}, last commit ${commits.at(-1)}.`);
+  return out;
+}
+
+// The most repeated rejection, explained once. Chain state always closes the answer.
+function why(report, runIds) {
+  const groups = groupRepeats(section(report, "rejected"), (entry) => normalizeText(JSON.stringify(sameRejection(entry))));
+  const tail = chainOk(report) && allMatch(report) ? "Chain verified." : chainLine(report);
+  if (!groups.length) {
+    const { header, items, after } = wentWrong(report, runIds);
+    return fit(["Nothing was rejected.", header], items, [...after, tail]);
+  }
+  const [top] = [...groups].sort((a, b) => b.count - a.count);
+  const times = top.count === 1 ? "once" : `${top.count} times`;
+  const range = cyclesOf(top.items);
+  const cycles = range ? `, ${range}` : "";
+  const body = [
+    `${nameOf(top.first, runIds)} was rejected ${times}${cycles}, ${trimEnd(reasonSentence(top.first, runIds))}.`,
+    ...evidenceSentences(top.items),
+  ].join(" ");
+  const more = groups.length > 1 ? ` And ${groups.length - 1} more.` : "";
+  const room = MAX_ANSWER - tail.length - more.length - 1;
+  const kept = body.length <= room ? body : `${trimEnd(body.slice(0, room - 3))}...`;
+  return cut(`${toAscii(kept)} ${tail}${more}`);
+}
+
 const BUILDERS = { rejected, needsHuman, wentWrong, changed };
 
 // First match wins.
 const TOPICS = [
+  ["why", /\bwhy\b/],
   ["rejected", /\brejected\b/],
   ["needsHuman", /\bneeds? (?:a )?human\b|\bneeds? me\b/],
   ["wentWrong", /\bwent wrong\b/],
@@ -285,7 +340,7 @@ function cut(text) {
 function fit(lead, items, after) {
   const join = (shown) => {
     const left = items.length - shown;
-    return [...lead, ...items.slice(0, shown), left > 0 ? `And ${numberWords(left)} more.` : "", ...after]
+    return [...lead, ...items.slice(0, shown), left > 0 ? `And ${left} more.` : "", ...after]
       .filter(Boolean)
       .join(" ");
   };
@@ -298,6 +353,7 @@ export function answerQuestion(question, report) {
   const topic = topicOf(question);
   if (topic === null) return UNKNOWN;
   if (topic === "chain") return cut(chainLine(report));
+  if (topic === "why") return why(report, runIdsOf(report));
   const { header, items, after } = BUILDERS[topic](report, runIdsOf(report));
   const lead = [count(report, "runs") === 0 ? "There were no runs recorded." : "", header];
   return fit(lead, items, chainOk(report) ? after : [...after, chainLine(report)]);
