@@ -3,6 +3,7 @@ import path from "node:path";
 import { appendAttestation, verifyChain, readChain } from "./attest.mjs";
 import { validateChore, validateCandidate } from "./chore.mjs";
 import { runGate } from "./gate.mjs";
+import { capturePatch } from "./patch.mjs";
 import { createWorktree, changedFiles, commitAll, discard, keepBranch } from "./worktree.mjs";
 import { createRunRecord } from "./runrecord.mjs";
 import { run as defaultRun } from "./util.mjs";
@@ -40,7 +41,7 @@ export async function runChore({
   const dir = runDir ?? path.join(path.dirname(attestFile), runId);
   const rec = createRunRecord({ dir, runId, chore: chore.name, now });
   try {
-    const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec });
+    const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec, dir });
     rec.finish("done", { decision: record.decision, reason: record.reason, ...pickDecided(record) });
     return { ...record, resumed: rec.resumed, runDir: dir };
   } catch (error) {
@@ -53,7 +54,7 @@ export async function runChore({
   }
 }
 
-async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec }) {
+async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec, dir }) {
   const { agents, builder, sonar, env } = deps;
 
   const chain = verifyChain(attestFile);
@@ -83,6 +84,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     reason: null,
     gate: null,
     commit: null,
+    patch: null,
     branch: null,
     skipped: [],
     builder: null,
@@ -167,7 +169,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     }
 
     // Freeze the change as a commit before judging it, so the attestation can name it.
-    const { commit } = await judgingStep("commit", async () => {
+    const freeze = async () => {
       const status = await run("git", ["status", "--porcelain"], { cwd: wt.path, env });
       if (status.code !== 0) throw new Error(`git status failed: ${status.stderr.trim()} (exit ${status.code}, timedOut ${status.timedOut === true})`);
       // Covers edits left on top of a commit the builder made: the gate would judge them too.
@@ -180,6 +182,12 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       const headCommit = head.stdout.trim();
       // Everything is already committed, as after an interrupted earlier try.
       return { commit: headCommit !== wt.baseCommit ? headCommit : null };
+    };
+    // Logged inside the step, so a resume that skips the step does not repeat the event.
+    const { commit } = await judgingStep("commit", async () => {
+      const frozen = await freeze();
+      if (frozen.commit) rec.log("change_committed", { commit: frozen.commit });
+      return frozen;
     });
     record.commit = commit;
     if (!commit) return reject("the builder changed nothing");
@@ -214,14 +222,22 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     record.decision = decision;
     record.reason = reason;
 
+    // Keep the change while the worktree still exists. A run attested without this step cannot gain one.
+    if (settled && !rec.isDone("patch")) {
+      record.patch = settled.patch ?? null;
+    } else if (record.commit) {
+      const kept = await rec.step("patch", async () => ({
+        patch: await capturePatch({ wt, commit: record.commit, runDir: dir, env, run }),
+      }));
+      record.patch = kept.patch;
+    }
+
     // Attest while the commit still exists, then dispose of the work.
     try {
-      record.attestation = await rec.step(
-        "attest",
-        () =>
-          findEntry() ??
-          appendAttestation(attestFile, { runId, chore: chore.name, ...attestationFields(record, wt) }, now),
-      );
+      record.attestation = await rec.step("attest", () => {
+        rec.log("decision_recorded", { decision });
+        return findEntry() ?? appendAttestation(attestFile, { runId, chore: chore.name, ...attestationFields(record, wt) }, now);
+      });
     } catch (error) {
       if (error?.code === "chain_broken" && wt) await discard(repo, wt, env);
       throw error;
@@ -231,6 +247,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       await rec.step("dispose", async () => {
         if (decision === "accept") await keepBranch(repo, wt, env);
         else await discard(repo, wt, env);
+        rec.log(decision === "accept" ? "branch_kept" : "tree_restored", { decision });
         return { disposed: true };
       });
     }
@@ -278,11 +295,12 @@ function attestationFields(record, wt) {
 
 function baseAttestationFields(record, wt) {
   const { candidate, decision, reason, commit, gate, review, builder } = record;
-  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null };
+  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null, patch: null };
   return {
     candidate: { id: candidate.id, key: candidate.key, family: candidate.family, title: candidate.title },
     baseCommit: wt?.baseCommit ?? null,
     commit,
+    patch: record.patch,
     branch: decision === "accept" && wt ? wt.branch : null,
     gate: gate ? summarizeGate(gate) : null,
     decision,

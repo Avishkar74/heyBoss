@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { sha256 } from "../../harness/util.mjs";
+import { pathMatches } from "../../harness/chore.mjs";
 
 const MIN_KEPT_SHARE = 0.6;
+
+/** Documents this chore never proposes to rewrite: exact files, or directory prefixes ending in "/". */
+export const FROZEN_DOCS = Object.freeze(["docs/dashboard-spec.md"]);
 
 const toLines = (text) => text.split(/\r?\n/);
 const countFilled = (text) => toLines(text).filter((line) => line.trim() !== "").length;
@@ -97,7 +101,7 @@ function checkDrift(root, { file, items }) {
   }
 }
 
-export function createDocsDriftChore({ docsDir = "docs" } = {}) {
+export function createDocsDriftChore({ docsDir = "docs", frozen = FROZEN_DOCS } = {}) {
   return {
     name: "docs-drift",
     description: "Bring one markdown file back in line with the code it describes.",
@@ -105,6 +109,7 @@ export function createDocsDriftChore({ docsDir = "docs" } = {}) {
     async detect({ repo }) {
       return listFiles(path.join(repo, docsDir), ".md").flatMap((full) => {
         const file = path.relative(repo, full).replaceAll("\\", "/");
+        if (pathMatches(file, frozen)) return [];
         const items = scanDoc(repo, file);
         return items.length > 0 ? [toCandidate(file, items)] : [];
       });

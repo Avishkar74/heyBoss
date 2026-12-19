@@ -132,6 +132,22 @@ export async function diffText(wt, env) {
   return git(wt.path, ["diff", "--cached", "--no-renames", "--no-ext-diff", wt.baseCommit, "--"], env);
 }
 
+// Larger than any diff that is kept, so the size reported for an oversized one is still meaningful.
+const MAX_DIFF_BYTES = 64 * 1024 * 1024;
+
+// The diff from the base commit to `commit`: its text and its NUL separated --numstat listing.
+export async function commitDiff(wt, commit, env, { run: exec = run } = {}) {
+  const read = async (extra) => {
+    const args = ["diff", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", ...extra, `${wt.baseCommit}..${commit}`, "--"];
+    const result = await exec("git", hardened(args), { cwd: wt.path, env, timeoutMs: GIT_TIMEOUT_MS, maxBytes: MAX_DIFF_BYTES });
+    if (result.code !== 0) {
+      throw new Error(`git diff failed: ${result.stderr.trim()} (exit ${result.code}, timedOut ${result.timedOut === true})`);
+    }
+    return result.stdout;
+  };
+  return { text: await read([]), numstat: await read(["--numstat", "-z"]) };
+}
+
 // Stages everything, commits with the nightshift identity, and returns the new HEAD sha.
 export async function commitAll(wt, message, env) {
   await git(wt.path, ["add", "-A"], env);
