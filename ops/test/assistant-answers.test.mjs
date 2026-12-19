@@ -56,6 +56,28 @@ test("greetings and open questions are the summary topic", () => {
   assert.equal(answerQuestion("asdf", report()), "I don't have that.");
 });
 
+test("requests for a plain explanation are the summary topic", () => {
+  const phrases = [
+    "Tell me in simple words", "tell me in simple words", "tell me in simple words.", "tell me in simple words?",
+    "Tell me in simple words.", "in simple words", "in plain words", "in plain english", "plain english",
+    "tell me in plain english", "simply", "explain", "explain it", "explain that", "explain this to me", "in short",
+    "short version", "tldr", "tl;dr", "what does that mean", "what does this mean", "what does it mean",
+    "in a nutshell", "give me the gist", "the gist", "so what", "so what happened",
+  ];
+  for (const phrase of phrases) assert.equal(topicOf(phrase), "summary", phrase);
+  for (const text of ["explained", "explanation", "also whatever"]) assert.equal(topicOf(text), null, text);
+  const cases = [
+    ["explain why it was rejected", "why"],
+    ["in short, what needs a human?", "needsHuman"],
+    ["explain the chain", "chain"],
+    ["tell me in simple words what was rejected", "rejected"],
+    ["tldr what went wrong", "wentWrong"],
+    ["so what changed", "changed"],
+    ["simply, what has changed", "changed"],
+  ];
+  for (const [question, topic] of cases) assert.equal(topicOf(question), topic, question);
+});
+
 test("a named topic wins over summary", () => {
   const cases = [
     ["hi, why?", "why"],

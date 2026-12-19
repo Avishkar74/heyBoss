@@ -143,6 +143,14 @@ test("a greeting or an open question gets the briefing", async () => {
   ]);
 });
 
+test("a request to tell it in simple words gets the briefing", async () => {
+  const report = emptyReport();
+  const t = setup([update(1, { text: "Tell me in simple words" })], { report: () => report });
+  await t.assistant.pollOnce();
+  assert.deepEqual(t.sends.map((s) => s.text), splitMessage(renderPlainText(report)));
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["summary", [501], "replied"]]);
+});
+
 test("text that matches nothing gets the help list", async () => {
   const t = setup([update(1, { text: "asdf" })]);
   await t.assistant.pollOnce();
