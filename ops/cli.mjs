@@ -1163,7 +1163,7 @@ async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults, sessio
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
   const builder = createTirionBuilder(builderOptions(config));
-  const omega = await (deps.startOmega ?? startOmega)({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, ...omegaMode });
+  const omega = await (deps.startOmega ?? startOmega)({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, triageLimits: config.triage, ...omegaMode });
   try {
     const record = await (deps.runChore ?? runChore)({
       chore: chores[chore](),

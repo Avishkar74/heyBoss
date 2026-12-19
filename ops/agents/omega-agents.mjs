@@ -19,6 +19,10 @@ import { parseJudgement } from "./model-advisor.mjs";
 const SOCIETY_ID = "nightshift";
 const MAX_WALL_MS = 120000;
 const MAX_BUILD_FAILURES = 3;
+const DEFAULT_INFRA_RETRY_LIMIT = 3;
+const GATE_RED_PREFIX = "gate red: ";
+// One "<stage> [unavailable] <detail>" segment. The stage part cannot hold a bracket, so this cannot backtrack badly.
+const UNAVAILABLE_SEGMENT = /^[^[\]]+ \[unavailable\](?= |$)/;
 const MAX_EVIDENCE_DIFF_CHARS = 20000;
 
 const CHANGED_LINE = /^[+-][^+-]/;
@@ -44,7 +48,17 @@ const REVIEW_SYSTEM = [
   'Answer ONLY a JSON object {"concern": true|false, "reason": "<one sentence>"}.',
 ].join(" ");
 
-export async function startOmega({ rootDir, limits = {}, advisor = null, useJudgement = false }) {
+// True when a recorded rejection says only that stages could not be evaluated: every segment of a red gate is
+// "unavailable". That is a fault of the infrastructure, not a verdict on the proposal. Anything else, including
+// text that cannot be parsed, is false. It never changes the gate result, only what triage may attempt again.
+export function isAnalysisOutage(reason) {
+  if (typeof reason !== "string" || !reason.startsWith(GATE_RED_PREFIX)) return false;
+  return reason.slice(GATE_RED_PREFIX.length).split(" | ").every((segment) => UNAVAILABLE_SEGMENT.test(segment));
+}
+
+export async function startOmega({ rootDir, limits = {}, triageLimits = {}, advisor = null, useJudgement = false }) {
+  const configured = triageLimits.infraRetryLimit;
+  const infraRetryLimit = Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_INFRA_RETRY_LIMIT;
   const maxFiles = limits.maxFiles ?? 6;
   const maxDiffLines = limits.maxDiffLines ?? 200;
   // A process that waits on the advisor needs room for the advisor's own timeout.
@@ -105,7 +119,7 @@ export async function startOmega({ rootDir, limits = {}, advisor = null, useJudg
         .recall()
         .map((entry) => entry.data)
         .filter((d) => d.type === "outcome" && d.chore === chore && d.decision === "reject");
-      const { kept, skipped } = partition(candidates, rejected);
+      const { kept, skipped } = partition(candidates, rejected, infraRetryLimit);
       let order = rank(kept, rejected);
       const rulesPick = order[0]?.id ?? null;
 
@@ -316,16 +330,20 @@ function fallbackFor(answer, parsed, invalidText) {
 }
 
 // Splits candidates into those still worth trying and those that earlier rejections rule out.
-function partition(candidates, rejected) {
+function partition(candidates, rejected, infraRetryLimit) {
   const kept = [];
   const skipped = [];
   for (const candidate of candidates) {
     const sameKey = rejected.filter((d) => d.key === candidate.key);
-    const buildFailures = sameKey.filter((d) => d.retryable).length;
-    if (sameKey.length > buildFailures) {
+    // Read from the reason text, so entries stored before this rule (retryable false) are classified too.
+    const outages = sameKey.filter((d) => isAnalysisOutage(d.reason)).length;
+    const buildFailures = sameKey.filter((d) => d.retryable && !isAnalysisOutage(d.reason)).length;
+    if (sameKey.length > buildFailures + outages) {
       skipped.push({ id: candidate.id, reason: "this exact proposal was rejected on an earlier run" });
     } else if (buildFailures >= MAX_BUILD_FAILURES) {
       skipped.push({ id: candidate.id, reason: "the builder failed on this proposal three times" });
+    } else if (outages >= infraRetryLimit) {
+      skipped.push({ id: candidate.id, reason: `the analysis was unavailable ${outages} times; limit reached` });
     } else {
       kept.push(candidate);
     }
