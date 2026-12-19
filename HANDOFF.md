@@ -1,3 +1,15 @@
+# BLOCKER (operator only, 2026-12-19): Tirion is signed out
+
+`tirion` fails with `Claude Code isn't signed in` (provider line `claude-sonnet-5-5 · session sess_0dbeeaa574ea3eb4`, 0 tool calls). The sign-in is interactive and is the operator's to do; the agent must not run it.
+
+1. In his own terminal, directory `D:\hackathon\heyBoss`:
+   `claude auth login`   (sign in with the Claude plan account, not an API key)
+2. Confirm: `claude auth status` must show the Claude plan (subscription) as the method, not an API key. If `ANTHROPIC_API_KEY` is set in that shell, remove it first (`Remove-Item Env:ANTHROPIC_API_KEY`), or Tirion falls back to it.
+3. Confirm Tirion: `tirion -C D:\hackathon\heyBoss --build-provider-profile claude-plan --build-base-model claude-sonnet-5-5 --reasoning-effort medium --mode build --prompt "Reply with the single word ready and change nothing."` must end with a line like `claude-sonnet-5-5 · ... tokens`, not a sign-in error. Quote that line.
+4. Then, ONE command finishes prompt 94 (branch nightshift/setup-wizard; the prompt re-audits the partial work, redoes the failed setup-google.test.mjs edit and reports a table of the 8 defects):
+   `tirion -C D:\hackathon\heyBoss --build-provider-profile claude-plan --build-base-model claude-sonnet-5-5 --reasoning-effort medium --mode build --prompt @ops/prompts/95-setup-review-fixes-finish.md`
+5. After it: full ops suite three times, a second read-only Opus review of the setup diff (setup-review.md was DO NOT MERGE UNTIL FIXED), PR only on SAFE TO MERGE, merge only on a green Sonar gate at the PR head sha with all suites passing. Dashboard not started (spec still to come from the operator).
+
 # Handoff (read this first; assume no other context)
 
 > **CORRECTION (2026-12-18, later; supersedes the Omega statements below).** Earlier sections of this log say Omega has "no model route" and that the agents are deterministic rules. That was true when written and is no longer true. Omega's `claude-code` backend (`~/.omega/config.json`: backend `claude-code`, model `claude-opus-5-5`) reaches Claude on the operator's Claude plan through `omega chat`. Triage and the reviewer now take judgement from it (`ops/agents/model-advisor.mjs`), the deterministic rules remain as the fallback, and every attestation records who decided. The earlier "no route" conclusion came from checks run in a shell whose stale environment held a shadowing `ANTHROPIC_API_KEY`; see the README's operational finding. The comparison (rules 9/20, model-assisted 20/20 on 20 labelled cases) and its limits are in the README and `runs/model-eval/`. The sections below are kept unedited as the historical record.
