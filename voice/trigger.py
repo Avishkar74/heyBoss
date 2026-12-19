@@ -1,5 +1,6 @@
-"""What wakes the assistant: a double clap, ctrl+alt+j, or a wake word.
+"""What wakes the assistant: ctrl+alt+j. A double clap or a wake word is experimental.
 
+The audio triggers are parked: they stay here but are off unless explicitly opted into.
 Every trigger is an iterable of event dicts with a "kind", a .name and a close().
 The clap thresholds are tuned on synthetic audio only, not on a real room.
 """
@@ -35,6 +36,13 @@ MAX_RUN_TRANSIENTS = 3
 WAKEWORD_MODEL = "hey_jarvis"
 WAKEWORD_THRESHOLD = 0.5
 WAKEWORD_SAMPLES = 1280  # 80 ms, the chunk openWakeWord expects
+
+TRIGGERS = ("clap", "hotkey", "wakeword")
+DEFAULT_TRIGGER = "hotkey"
+AUDIO_TRIGGERS = ("clap", "wakeword")  # experimental, opt-in only
+OPT_IN_VARIABLE = "VOICE_EXPERIMENTAL_AUDIO_TRIGGER"
+REFUSED_REASON = ("clap is experimental and disabled by default; "
+                  "pass --experimental-audio-trigger to try it")
 
 _FRAME_SECONDS = FRAME_MS / 1000
 _EPSILON = 1e-9
@@ -277,13 +285,24 @@ class WakeWordTrigger:
         _close(self._frames)
 
 
-def make_trigger(name, frames):
-    """The trigger named by the argument or VOICE_TRIGGER, else clap.
+def audio_opt_in(flag=False):
+    """True if the flag or the environment variable enables the audio triggers."""
+    return bool(flag) or os.environ.get(OPT_IN_VARIABLE, "").strip() == "1"
 
-    An unknown or unavailable choice is reported on stderr and replaced by clap;
-    the result's .name is the trigger actually in use.
+
+def make_trigger(name, frames, experimental=False):
+    """The trigger named by the argument or VOICE_TRIGGER, else the hotkey.
+
+    clap and wakeword need experimental=True or the opt-in variable; without it they
+    are refused on stderr and the hotkey is used. An unknown name also gets the hotkey,
+    and an unavailable wake word the clap (opted in only). A hotkey that cannot be used
+    raises TriggerUnavailable: there is no audio fallback for it. The result's .name is
+    the trigger actually in use.
     """
-    wanted = (name or os.environ.get("VOICE_TRIGGER") or "clap").strip().lower()
+    wanted = (name or os.environ.get("VOICE_TRIGGER") or DEFAULT_TRIGGER).strip().lower()
+    if wanted in AUDIO_TRIGGERS and not audio_opt_in(experimental):
+        print(f"voice: {REFUSED_REASON}", file=sys.stderr, flush=True)
+        wanted = DEFAULT_TRIGGER
     try:
         if wanted == "clap":
             return ClapTrigger(frames)
@@ -293,6 +312,10 @@ def make_trigger(name, frames):
             return WakeWordTrigger(frames)
         raise TriggerUnavailable(f"unknown trigger {wanted!r}")
     except TriggerUnavailable as error:
+        if wanted == "hotkey":
+            raise
         reason = " ".join(str(error).split())
-        print(f"voice: {wanted} unavailable ({reason}); using clap", file=sys.stderr, flush=True)
-        return ClapTrigger(frames)
+        fallback = "clap" if wanted == "wakeword" else DEFAULT_TRIGGER
+        print(f"voice: {wanted} unavailable ({reason}); using {fallback}",
+              file=sys.stderr, flush=True)
+        return ClapTrigger(frames) if fallback == "clap" else HotkeyTrigger()
