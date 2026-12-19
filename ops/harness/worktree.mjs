@@ -50,9 +50,10 @@ async function git(cwd, args, env, { raw = false } = {}) {
   return raw ? result.stdout : result.stdout.trim();
 }
 
-// Runs git and ignores the outcome; used where the resource may already be gone.
-async function gitQuiet(cwd, args, env) {
-  return run("git", hardened(args), { cwd, env, timeoutMs: GIT_TIMEOUT_MS });
+// Runs git and returns the raw result, never throwing: for a resource that may already be gone, or a
+// caller that words its own failures.
+export async function gitQuiet(cwd, args, env, input) {
+  return run("git", hardened(args), { cwd, env, input, timeoutMs: GIT_TIMEOUT_MS });
 }
 
 function worktreesRoot(repo) {
