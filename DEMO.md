@@ -18,7 +18,7 @@ Narrate what scrolls past:
 3. It reads the state left on disk: `detect triage worktree setup` done, `build running`.
 4. It runs `resume`. The table of the run's own log shows `step_skipped` for the four finished steps and `step_start build attempt 2`.
 5. The closing lines: `KILL-AND-RESUME VERIFIED` and `NO-REDO CHECK: PASSED` (package.json has the same sha256 at the kill and in the final commit, its mtime never changed over ~270 polls; only package-lock.json was rewritten, by the harness).
-6. The decision line says `reject ... static-analysis [unavailable]`. Say plainly: "The gate rejects because no SonarQube analysis exists for this throwaway branch. A missing analysis is a failure, never a pass."
+6. The decision line is `reject (gate red: tests [failed] ...)`: the throwaway repo's own tests fail after the bump, and that is what the gate reports. Read the line on screen rather than the script; on the real repo the same chain ends `static-analysis [unavailable]`, and say plainly that a missing analysis is a failure, never a pass.
 
 ### Shot: the plug test, on camera (this shot is not optional and is not voice-over)
 The scripted run above is the repeatable proof. The video also needs the same thing done by hand, in one unbroken take, so nobody has to take our word for it:
