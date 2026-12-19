@@ -67,5 +67,8 @@
   "reviewer": {
     "maxFiles": 6,
     "maxDiffLines": 200
+  },
+  "triage": {
+    "infraRetryLimit": 24
   }
 }
