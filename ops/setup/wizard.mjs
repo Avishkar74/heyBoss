@@ -1,0 +1,488 @@
+// `setup`: the first-run wizard. It never decides that something works: the doctor's checks do.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { CLIENT_ID_KEY, githubNameOf, gitIgnores, notIgnoredError, originOf } from "../connect/github.mjs";
+import { diagnose, renderText } from "../doctor/index.mjs";
+import { redactText } from "../harness/redact.mjs";
+import { run } from "../harness/util.mjs";
+import { TELEGRAM_HOST } from "../report/adapters/telegram.mjs";
+import { envTempFile, isSavableValue, loadEnvFile, saveSecret, writeFileAtomic } from "../report/envfile.mjs";
+import { ENV, loadReportConfig, secretsIn } from "../report/notify.mjs";
+import { Interrupted, readLine } from "./prompt.mjs";
+import { DISCORD_STEPS, GITHUB_APP_STEPS, OMEGA_STEPS, SLACK_STEPS, TELEGRAM_STEPS, TIRION_STEPS, sonarSteps } from "./steps.mjs";
+
+export const SETUP_GROUPS = Object.freeze(["tirion", "omega", "sonar", "github", "telegram", "slack", "discord"]);
+const LATER_GROUPS = new Set(["google", "gmail", "calendar"]);
+const MANUAL = Object.freeze({ tirion: () => TIRION_STEPS, omega: () => OMEGA_STEPS, sonar: sonarSteps });
+
+const CREDENTIALS = Object.freeze({
+  telegram: {
+    steps: TELEGRAM_STEPS,
+    secret: ENV.TELEGRAM_TOKEN,
+    tokenEnv: "NIGHTSHIFT_SETUP_TELEGRAM_TOKEN",
+    idEnv: "NIGHTSHIFT_SETUP_TELEGRAM_CHAT_ID",
+    tokenCheck: "telegram-bot",
+    tokenLabel: "Telegram bot token",
+    idLabel: "chat id",
+    key: "chatId",
+    idShape: /^(?:-?\d{1,20}|@\w{4,32})$/,
+  },
+  slack: {
+    steps: SLACK_STEPS,
+    secret: ENV.SLACK_TOKEN,
+    tokenEnv: "NIGHTSHIFT_SETUP_SLACK_TOKEN",
+    idEnv: "NIGHTSHIFT_SETUP_SLACK_CHANNEL_ID",
+    tokenCheck: "slack-auth",
+    tokenLabel: "Slack Bot User OAuth Token",
+    idLabel: "channel ID",
+    key: "channelId",
+    idShape: /^[A-Za-z0-9]{2,32}$/,
+  },
+  discord: {
+    steps: DISCORD_STEPS,
+    secret: ENV.DISCORD_TOKEN,
+    tokenEnv: "NIGHTSHIFT_SETUP_DISCORD_TOKEN",
+    idEnv: "NIGHTSHIFT_SETUP_DISCORD_CHANNEL_ID",
+    tokenCheck: "discord-auth",
+    tokenLabel: "Discord bot token",
+    idLabel: "channel ID",
+    key: "channelId",
+    idShape: /^\d{2,25}$/,
+  },
+});
+
+// Every token of the three services fits this; anything else could change the URL or header it goes into.
+const TOKEN_SHAPE = /^[\w.:-]+$/;
+const ATTEMPTS = 3;
+const CHAT_TYPES = new Set(["private", "group", "supergroup", "channel"]);
+const CANNOT_VALIDATE = "cannot validate, so nothing was saved";
+
+export class SetupUsageError extends Error {}
+// Ends one group with the status shown in the table.
+class Stop extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+const refuse = (message) => new Stop("FAIL", message);
+const needsYou = (message) => new Stop("needs you", message);
+
+// The local SONAR_TOKEN is optional (only CI needs it), so the doctor's "off" for it does not block sonar.
+const passes = (result) => result.status === "ok" || (result.id === "sonar-token" && result.status === "off");
+const allPass = (results) => results.length > 0 && results.every(passes);
+
+function selectedGroups(only = []) {
+  const unknown = only.find((group) => !SETUP_GROUPS.includes(group) && !LATER_GROUPS.has(group));
+  if (unknown !== undefined) throw new SetupUsageError(`unknown group for --only; valid groups: ${SETUP_GROUPS.join(", ")}`);
+  return only.length === 0 ? [...SETUP_GROUPS] : SETUP_GROUPS.filter((group) => only.includes(group));
+}
+
+function createSession(flags, deps) {
+  const home = path.resolve(flags.home ?? deps.home);
+  const io = deps.fs ?? fs;
+  if (!io.existsSync(home)) throw new SetupUsageError("--home must name an existing directory");
+  const processEnv = deps.env ?? process.env;
+  const input = deps.input ?? process.stdin;
+  const output = deps.output ?? process.stdout;
+  const write = deps.write ?? ((line) => console.log(line));
+  const exec = deps.run ?? run;
+  const session = {
+    home,
+    io,
+    processEnv,
+    exec,
+    deps,
+    flags,
+    fromEnv: flags["from-env"] === true,
+    interactive: deps.interactive ?? Boolean(input.isTTY && output.isTTY),
+    fetch: deps.fetch ?? globalThis.fetch,
+    envFile: path.join(home, ".env.local"),
+    reportFile: path.join(home, "ops", "nightshift.report.json"),
+    secrets: [],
+    interrupted: false,
+  };
+  session.env = () => {
+    try {
+      return loadEnvFile(session.envFile, processEnv);
+    } catch {
+      return processEnv;
+    }
+  };
+  session.clean = (text) => {
+    const env = session.env();
+    return redactText(text, { env, extra: [...secretsIn(env), ...session.secrets] });
+  };
+  session.say = (text) => write(session.clean(text));
+  const prompt = deps.prompt ?? ((question, { secret }) => readLine({ input, output, question, secret }));
+  session.ask = async (question, { secret = false } = {}) => {
+    try {
+      return String(await prompt(session.clean(question), { secret }));
+    } catch (error) {
+      if (error instanceof Interrupted) session.interrupted = true;
+      throw error;
+    }
+  };
+  return session;
+}
+
+/** The doctor's results for the groups; `env` and `reportConfig` let a candidate be judged before it is saved. */
+async function check(session, groups, { env = session.processEnv, reportConfig } = {}) {
+  const doctorDeps = { fetch: session.fetch, run: session.exec, ...session.deps.doctor, env, reportConfig };
+  // probe: a configured Omega backend is not proof, so the question is really asked.
+  const { results } = await diagnose({ home: session.home, only: groups, probe: true }, doctorDeps);
+  return results;
+}
+
+function showProblems(session, results) {
+  const bad = results.filter((result) => !passes(result));
+  session.say(renderText({ results: bad, summary: { message: "" } }).trimEnd());
+}
+
+function showSteps(session, group, steps) {
+  session.say(`[needs you] ${group}:`);
+  for (const step of steps) session.say(step);
+}
+
+async function originName(session) {
+  try {
+    return githubNameOf(await originOf(session.home, session.exec, session.processEnv));
+  } catch {
+    return null;
+  }
+}
+
+async function manualGroup(session, group) {
+  const fullName = group === "sonar" ? await originName(session) : null;
+  showSteps(session, group, MANUAL[group](fullName));
+  return "needs you";
+}
+
+async function githubGroup(session, results) {
+  const env = session.env();
+  if (!allPass(results) && String(env[CLIENT_ID_KEY] ?? "").trim() === "") {
+    showSteps(session, "github", GITHUB_APP_STEPS);
+    return "needs you";
+  }
+  if (!session.interactive || session.fromEnv || !session.deps.connect) {
+    showSteps(session, "github", ["  1. Run `node ops/cli.mjs setup --only github` in an interactive terminal, without --from-env."]);
+    return "needs you";
+  }
+  const code = await session.deps.connect({
+    home: session.home,
+    env,
+    reauth: session.flags.reconfigure === true,
+    ask: (question) => session.ask(question),
+  });
+  // The connect command catches every error, so an interrupted question is remembered here.
+  if (session.interrupted) throw new Interrupted();
+  const after = await check(session, ["github"]);
+  if (code === 0 && allPass(after)) {
+    session.say("[ok] github: connected and checked");
+    return "ok";
+  }
+  showProblems(session, after);
+  return "FAIL";
+}
+
+// The report file as it is now. A file that cannot be safely rewritten refuses the group.
+function readReport(session, group) {
+  let bytes = null;
+  try {
+    bytes = session.io.readFileSync(session.reportFile);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw refuse(`could not read ops/nightshift.report.json (${error?.code ?? "read error"}); nothing was saved`);
+    return { bytes, text: "", json: {} };
+  }
+  const text = bytes.toString("utf8");
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  if (!isObject(json) || (json[group] !== undefined && !isObject(json[group]))) {
+    throw refuse("ops/nightshift.report.json is not valid JSON of the expected shape; repair it first, nothing was saved");
+  }
+  return { bytes, text, json };
+}
+
+function indentOf(text) {
+  for (const line of text.split("\n")) {
+    let width = 0;
+    while (line[width] === " " || line[width] === "\t") width += 1;
+    if (width > 0) return line.slice(0, width);
+  }
+  return "  ";
+}
+
+function reportText({ text, json }, group, key, id) {
+  const next = { ...json, [group]: { ...json[group], [key]: id } };
+  let out = JSON.stringify(next, null, indentOf(text));
+  if (text === "" || text.endsWith("\n")) out += "\n";
+  return text.includes("\r\n") ? out.replaceAll("\n", "\r\n") : out;
+}
+
+function configuredIds(session) {
+  try {
+    return loadReportConfig(session.reportFile);
+  } catch {
+    throw refuse("ops/nightshift.report.json cannot be read; nothing was saved");
+  }
+}
+
+// Judges a candidate with the doctor. `only` names one check; without it every check of the group counts.
+async function judge(session, group, token, { id, only }) {
+  const spec = CREDENTIALS[group];
+  const config = configuredIds(session);
+  if (id !== undefined) config[group] = { [spec.key]: id };
+  const env = { ...session.processEnv, [spec.secret]: token };
+  const results = await check(session, [group], { env, reportConfig: config });
+  const judged = only === undefined ? results : results.filter((result) => result.id === only);
+  if (allPass(judged)) return true;
+  showProblems(session, judged);
+  if (judged.some((result) => result.status === "unchecked")) throw refuse(CANNOT_VALIDATE);
+  return false;
+}
+
+// Asks (or reads from the environment) until `accept` takes a value; three attempts at a terminal, one otherwise.
+async function obtain(session, { label, envName, read, shape, accept }) {
+  const attempts = session.fromEnv ? 1 : ATTEMPTS;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const value = session.fromEnv ? String(session.processEnv[envName] ?? "") : await read();
+    if (value === "") throw needsYou(`no ${label} was given; nothing was saved`);
+    if (!shape(value)) session.say(`[FAIL] that ${label} has characters or a length that cannot be saved`);
+    else if (await accept(value)) return value;
+  }
+  throw refuse(`the ${label} was not accepted; nothing was saved`);
+}
+
+const CHAT_FIELDS = ["message", "edited_message", "channel_post", "my_chat_member"];
+
+// The distinct chats that wrote to the bot: type and numeric id only, nothing else leaves this function.
+async function recentChats(session, token) {
+  let updates;
+  try {
+    const response = await session.fetch(`${TELEGRAM_HOST}/bot${token}/getUpdates`, { method: "GET", signal: AbortSignal.timeout(20_000) });
+    updates = (await response.json())?.result;
+  } catch {
+    // The error's text may hold the URL, and with it the token.
+    return [];
+  }
+  const chats = new Map();
+  for (const update of Array.isArray(updates) ? updates : []) {
+    for (const field of CHAT_FIELDS) {
+      const chat = update?.[field]?.chat;
+      if (Number.isSafeInteger(chat?.id) && CHAT_TYPES.has(chat.type)) chats.set(String(chat.id), chat.type);
+    }
+  }
+  return [...chats].map(([id, type]) => ({ id, type }));
+}
+
+async function askChatId(session, token, current) {
+  await session.ask("Send any message to your bot, then press Enter: ");
+  const chats = await recentChats(session, token);
+  if (chats.length === 0) session.say("no recent chat was found; type the chat id");
+  chats.forEach((chat, i) => session.say(`  ${i + 1}. ${chat.type} ${chat.id}`));
+  const keep = current === null ? "" : ` (Enter keeps ${current})`;
+  const answer = (await session.ask(`Number from the list, or a chat id${keep}: `)).trim();
+  if (answer === "") return current ?? "";
+  const picked = chats.find((_chat, i) => String(i + 1) === answer);
+  return picked ? picked.id : answer;
+}
+
+async function askId(session, group, token) {
+  const spec = CREDENTIALS[group];
+  const current = configuredIds(session)[group][spec.key];
+  if (group === "telegram") return askChatId(session, token, current);
+  const keep = current === null ? "" : ` (Enter keeps ${current})`;
+  const answer = (await session.ask(`${group} ${spec.idLabel}${keep}: `)).trim();
+  return answer === "" ? (current ?? "") : answer;
+}
+
+function snapshot(session, file) {
+  try {
+    return { file, bytes: session.io.readFileSync(file), mode: session.io.statSync(file).mode & 0o777 };
+  } catch (error) {
+    if (error?.code === "ENOENT") return { file, bytes: null };
+    throw refuse(`could not read ${file} (${error?.code ?? "read error"}); nothing was saved`);
+  }
+}
+
+const tempFor = (session, file) =>
+  file === session.envFile ? envTempFile(file) : `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+
+function unchanged(session, { file, bytes }) {
+  try {
+    return bytes !== null && bytes.equals(session.io.readFileSync(file));
+  } catch {
+    return false;
+  }
+}
+
+// Puts back the previous bytes; a file the wizard created is deleted. Returns the files that could not be.
+function restore(session, saved) {
+  const failed = [];
+  for (const entry of saved) {
+    try {
+      if (entry.bytes === null) session.io.rmSync(entry.file, { force: true });
+      else if (!unchanged(session, entry)) {
+        writeFileAtomic(entry.file, entry.bytes, { mode: entry.mode, temp: tempFor(session, entry.file), fs: session.io });
+      }
+    } catch {
+      failed.push(entry.file);
+    }
+  }
+  return failed;
+}
+
+async function writeValues(session, group, token, id) {
+  const spec = CREDENTIALS[group];
+  const report = readReport(session, group);
+  await saveSecret({
+    envFile: session.envFile,
+    name: spec.secret,
+    value: token,
+    isIgnored: session.deps.isIgnored ?? ((file) => gitIgnores(file, session.exec)),
+    notIgnored: notIgnoredError,
+    fs: session.io,
+  });
+  if (String(report.json[group]?.[spec.key] ?? "") === id) return;
+  session.io.mkdirSync(path.dirname(session.reportFile), { recursive: true });
+  const mode = report.bytes === null ? 0o644 : session.io.statSync(session.reportFile).mode & 0o777;
+  writeFileAtomic(session.reportFile, reportText(report, group, spec.key, id), {
+    mode,
+    temp: tempFor(session, session.reportFile),
+    fs: session.io,
+  });
+}
+
+// Writes, then judges what is on disk; anything short of all ok puts the files back.
+async function save(session, group, token, id) {
+  const spec = CREDENTIALS[group];
+  const saved = [snapshot(session, session.envFile), snapshot(session, session.reportFile)];
+  let problem;
+  try {
+    await writeValues(session, group, token, id);
+    const env = { ...session.processEnv };
+    delete env[spec.secret];
+    const results = await check(session, [group], { env });
+    if (!allPass(results)) {
+      showProblems(session, results);
+      problem = "the check after saving did not pass";
+    }
+  } catch (error) {
+    problem = error?.message ?? String(error);
+  }
+  if (problem === undefined) return;
+  const failed = restore(session, saved);
+  const outcome = failed.length === 0 ? "the previous files were restored" : `could NOT restore ${failed.join(", ")}; check them by hand`;
+  throw refuse(`${problem}; ${outcome}`);
+}
+
+async function configure(session, group) {
+  const spec = CREDENTIALS[group];
+  if (!session.fromEnv && !session.interactive) throw needsYou("there is no terminal to ask in; run in one, or use --from-env");
+  readReport(session, group);
+  if (session.fromEnv) {
+    const missing = [spec.tokenEnv, spec.idEnv].filter((name) => !session.processEnv[name]);
+    session.secrets.push(...[session.processEnv[spec.tokenEnv]].filter(Boolean));
+    if (missing.length > 0) throw needsYou(`set ${missing.join(" and ")}; nothing was saved`);
+  } else {
+    showSteps(session, group, spec.steps);
+  }
+  const token = await obtain(session, {
+    label: spec.tokenLabel,
+    envName: spec.tokenEnv,
+    read: async () => {
+      const value = await session.ask(`${spec.tokenLabel} (not shown; Enter skips): `, { secret: true });
+      // Only spaces and tabs from a paste are dropped; a line break stays, and is refused.
+      const trimmed = value.replace(/^[ \t]+/, "").trimEnd();
+      const typed = value.includes("\n") ? value : trimmed;
+      if (typed.length >= 4) session.secrets.push(typed);
+      return typed;
+    },
+    shape: (value) => isSavableValue(value) && TOKEN_SHAPE.test(value),
+    accept: (value) => judge(session, group, value, { only: spec.tokenCheck }),
+  });
+  const id = await obtain(session, {
+    label: spec.idLabel,
+    envName: spec.idEnv,
+    read: () => askId(session, group, token),
+    shape: (value) => spec.idShape.test(value),
+    accept: (value) => judge(session, group, token, { id: value }),
+  });
+  await save(session, group, token, id);
+  session.say(`[ok] ${group}: saved and checked (${spec.idLabel} ${id})`);
+  if (session.processEnv[spec.secret] && session.processEnv[spec.secret] !== token) {
+    session.say(`warning: ${spec.secret} is set in this shell and overrides .env.local; remove it from the shell`);
+  }
+}
+
+async function credentialGroup(session, group) {
+  try {
+    await configure(session, group);
+    return "ok";
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    session.say(`[${error.status}] ${group}: ${error.message}`);
+    if (error.status === "needs you") for (const step of CREDENTIALS[group].steps) session.say(step);
+    return error.status;
+  }
+}
+
+async function runGroup(session, group) {
+  const results = await check(session, [group]);
+  const manual = Object.hasOwn(MANUAL, group);
+  if (allPass(results) && (manual || session.flags.reconfigure !== true)) {
+    const detail = results.filter((r) => r.status === "ok").map((r) => r.detail).join("; ");
+    session.say(`[ok] ${group}: already working - ${detail}`);
+    return "ok";
+  }
+  if (manual) {
+    showProblems(session, results);
+    return manualGroup(session, group);
+  }
+  return group === "github" ? githubGroup(session, results) : credentialGroup(session, group);
+}
+
+// The table and the verdict come from one more doctor pass, not from what each step believed.
+async function summarize(session, groups, outcomes) {
+  const results = await check(session, groups);
+  let open = 0;
+  session.say("");
+  for (const group of SETUP_GROUPS) {
+    let status = "skipped";
+    if (groups.includes(group)) {
+      const passed = allPass(results.filter((result) => result.group === group));
+      const attempted = outcomes.get(group);
+      if (passed && attempted !== "FAIL") status = "ok";
+      else status = attempted === "FAIL" ? "FAIL" : "needs you";
+      if (status !== "ok") open += 1;
+    }
+    session.say(`[${status}] ${group}`);
+  }
+  session.say(open === 0 ? "setup complete: everything checked passed" : `setup incomplete: ${open} groups need you or failed`);
+  return open === 0 ? 0 : 1;
+}
+
+/** Runs the wizard and returns the exit code: 0 all ok, 1 something is open, 2 not available, 130 interrupted. */
+export async function runSetup(flags = {}, deps = {}) {
+  const groups = selectedGroups(flags.only);
+  const session = createSession(flags, deps);
+  if ((flags.only ?? []).some((group) => LATER_GROUPS.has(group))) {
+    session.say("not in this version");
+    return 2;
+  }
+  const outcomes = new Map();
+  try {
+    for (const group of groups) outcomes.set(group, await runGroup(session, group));
+    return await summarize(session, groups, outcomes);
+  } catch (error) {
+    if (!(error instanceof Interrupted)) throw error;
+    session.say("interrupted; nothing was saved for the group in progress");
+    return 130;
+  }
+}

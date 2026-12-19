@@ -22,6 +22,7 @@ import { buildMorningReport, renderMarkdown, stripControls } from "./report/morn
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
+import { SetupUsageError, runSetup } from "./setup/wizard.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
 import { redactText } from "./harness/redact.mjs";
 import {
@@ -74,6 +75,7 @@ const USAGE = `usage:
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
   node ops/cli.mjs doctor [--only <group>]... [--json] [--strict] [--offline] [--probe] [--home <dir>] [--user <id>]
+  node ops/cli.mjs setup [--only <group>]... [--from-env] [--reconfigure] [--home <dir>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -87,6 +89,7 @@ const COMMANDS = {
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
   // repoIsName: the doctor reads no connection through the CLI; its own checks report what is wrong with it.
   doctor: { handler: doctorCommand, flags: ["only", "json", "strict", "offline", "probe", "home", "user"], repoIsName: true },
+  setup: { handler: setupCommand, flags: ["only", "from-env", "reconfigure", "home"], repoIsName: true },
   // Here --repo names a GitHub repository (owner/name), not a local directory.
   connect: {
     handler: connectCommand,
@@ -116,7 +119,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure"]);
 // Flags that may be given more than once: their value is a list.
 const REPEATABLE_FLAGS = new Set(["protect", "only"]);
 
@@ -921,6 +924,35 @@ export async function doctorCommand({ target, flags, home }, deps = {}) {
   }
   log(flags.json === true ? JSON.stringify(report, null, 2) : renderText(report));
   return report.summary.exitCode;
+}
+
+// The first-run wizard. The second argument exists for tests.
+export async function setupCommand({ target, flags, home }, deps = {}) {
+  if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
+  // The wizard's GitHub step is the connect command itself, with the wizard's terminal and dependencies.
+  const connect = ({ home: repo, env, reauth, ask }) =>
+    connectCommand(
+      { target: "github", flags: reauth ? { reauth: true } : {}, repo },
+      {
+        env,
+        interactive: true,
+        prompt: ask,
+        write: deps.write,
+        writeError: deps.writeError ?? deps.write,
+        fetch: deps.fetch,
+        exec: deps.run,
+        isIgnored: deps.isIgnored,
+        sleep: deps.sleep,
+        now: deps.now,
+        configFile: deps.configFile,
+      },
+    );
+  try {
+    return await runSetup(flags, { home, connect, ...deps });
+  } catch (error) {
+    if (error instanceof SetupUsageError) throw new UsageError(error.message);
+    throw error;
+  }
 }
 
 // The report object as built, for readers such as the voice bridge. Delivery is not affected.

@@ -14,6 +14,7 @@ const reportFile = (ctx) => path.join(ctx.home, "ops", "nightshift.report.json")
 
 // The configured ids, or { error } when the file cannot be parsed (its content is never quoted).
 function reportConfig(ctx) {
+  if (ctx.reportConfig) return ctx.reportConfig;
   try {
     return loadReportConfig(reportFile(ctx));
   } catch {

@@ -25,6 +25,8 @@ function createContext({ home, offline, probe, user }, deps) {
     probe,
     user,
     processEnv,
+    // Ids to judge in place of ops/nightshift.report.json: setup checks a candidate before it writes it.
+    reportConfig: deps.reportConfig,
     env: processEnv,
     envError: false,
     secrets: [],
