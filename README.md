@@ -17,7 +17,7 @@ The agent never certifies its own work. The gate does.
 
 ### The gate and the Free plan
 
-On SonarQube Cloud's Free plan only **pull requests and the main branch** get a quality gate; a plain branch does not. So a candidate that exists only as a branch has no gate result, and the harness records that stage as `unavailable` and treats it as a **failure**, never a pass. The main branch's own gate is read from Sonar's public API and is OK at the current head (see Numbers). Nightshift's own code reached main only through pull requests whose Sonar analysis and CI both passed at the exact head commit.
+SonarQube Cloud's Free plan analyses only the main branch, so a candidate change can only be judged once a pull request exists for it... Without it the gate records the condition as not computed and rejects the change; it never passes a change it could not judge. The main branch's own gate is read from Sonar's public API and is OK at the current head (see Numbers). Nightshift's own code reached main only through pull requests whose Sonar analysis and CI both passed at the exact head commit.
 
 ### Security measures
 
