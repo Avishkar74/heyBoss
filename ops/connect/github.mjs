@@ -8,6 +8,7 @@ import path from "node:path";
 import { strippedEnv } from "../harness/env.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { run } from "../harness/util.mjs";
+import { SecretWriteError, saveSecret, writeFileAtomic } from "../report/envfile.mjs";
 
 export const DEVICE_CODE_URL = "https://github.com/login/device/code";
 export const TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -403,58 +404,15 @@ export function notIgnoredError(file) {
   );
 }
 
-// Written beside the target and renamed over it, so a reader never sees half a file.
-function writeAtomic(file, data, { mode, temp }) {
-  try {
-    fs.writeFileSync(temp, data, { flag: "wx", mode });
-    fs.renameSync(temp, file);
-  } finally {
-    fs.rmSync(temp, { force: true });
-  }
-}
-
-const TOKEN_LINE = new RegExp(`^((?:\\xEF\\xBB\\xBF)?)[ \\t]*${TOKEN_KEY}[ \\t]*=`);
-
-// latin1 maps every byte to one character and back, so untouched lines keep their exact bytes.
-function withTokenLine(text, token) {
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  let replaced = false;
-  const lines = [];
-  for (const line of text.split(/(?<=\n)/)) {
-    const match = TOKEN_LINE.exec(line);
-    if (!match) {
-      lines.push(line);
-    } else if (!replaced) {
-      replaced = true;
-      lines.push(`${match[1]}${TOKEN_KEY}=${token}${/\r?\n$/.exec(line)?.[0] ?? ""}`);
-    }
-    // A second line of the same name would win on reading, so it is dropped.
-  }
-  let out = lines.join("");
-  if (!replaced) {
-    if (out !== "" && !out.endsWith("\n")) out += eol;
-    out += `${TOKEN_KEY}=${token}${eol}`;
-  }
-  return out;
-}
-
 export async function saveToken({ envFile, token, isIgnored = gitIgnores }) {
   if (typeof token !== "string" || !TOKEN_CHARS.test(token)) {
     throw new GitHubError("invalid_token", "the token has unexpected characters; nothing was written");
   }
-  if (!(await isIgnored(envFile))) throw notIgnoredError(envFile);
-  let text = "";
   try {
-    text = fs.readFileSync(envFile, "latin1");
+    return await saveSecret({ envFile, name: TOKEN_KEY, value: token, isIgnored, notIgnored: notIgnoredError });
   } catch (error) {
-    if (error?.code !== "ENOENT") throw new GitHubError("read_failed", `could not read ${envFile}: ${error?.code ?? "read error"}`);
-  }
-  // Matches the usual ".env.*.local" ignore rule, in case the process dies before the rename.
-  const temp = path.join(path.dirname(envFile), `.env.tmp-${crypto.randomBytes(6).toString("hex")}.local`);
-  try {
-    writeAtomic(envFile, Buffer.from(withTokenLine(text, token), "latin1"), { mode: 0o600, temp });
-  } catch (error) {
-    throw new GitHubError("write_failed", `could not write ${envFile}: ${error?.code ?? "write error"}`);
+    if (error instanceof SecretWriteError) throw new GitHubError(error.code, error.message);
+    throw error;
   }
 }
 
@@ -479,7 +437,7 @@ export function saveConnection({ file, login, repo, connectedAt, ...settings }) 
     },
   };
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeAtomic(file, `${JSON.stringify(connection, null, 2)}\n`, { mode: 0o600, temp: `${file}.${crypto.randomBytes(6).toString("hex")}.tmp` });
+  writeFileAtomic(file, `${JSON.stringify(connection, null, 2)}\n`, { mode: 0o600, temp: `${file}.${crypto.randomBytes(6).toString("hex")}.tmp` });
   return connection;
 }
 

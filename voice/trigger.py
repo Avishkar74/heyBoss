@@ -24,6 +24,13 @@ DECAY_SECONDS = 0.15    # a clap is back under the threshold within this
 MIN_GAP_SECONDS = 0.15
 MAX_GAP_SECONDS = 0.70
 REFRACTORY_SECONDS = 1.5
+# A deliberate double tap stands alone; typing is a stream. Transients no further apart than
+# this belong to one run, and a run is judged only after this much time without another one.
+# It is longer than the pauses inside a typed sentence (about 0.5 s).
+QUIET_SECONDS = MAX_GAP_SECONDS
+# The most transients in a run that can still wake: two claps, or an excited third.
+# A longer run is a typing stream (or applause), even if two of its members look like a pair.
+MAX_RUN_TRANSIENTS = 3
 
 WAKEWORD_MODEL = "hey_jarvis"
 WAKEWORD_THRESHOLD = 0.5
@@ -51,8 +58,10 @@ class ClapTrigger:
     """Yields {"kind": "clap", "score", "t"} for two short, sharp onsets.
 
     t is the start of the second clap, in seconds into the stream (calibration
-    included). The event is yielded once that clap has died away. If the frames
-    carry a .stamp, the event also has that clap's "onset_stamp".
+    included). The event is yielded once quiet_seconds have passed without another
+    transient (or the stream ends), and only if the run holds at most
+    max_run_transients of them. If the frames carry a .stamp, the event also has
+    the second clap's "onset_stamp".
     """
 
     name = "clap"
@@ -60,8 +69,11 @@ class ClapTrigger:
     def __init__(self, frames, calibration_seconds=CALIBRATION_SECONDS, k=K, abs_min=ABS_MIN,
                  ambient_floor=AMBIENT_FLOOR, min_crest=MIN_CREST, decay_seconds=DECAY_SECONDS,
                  min_gap_seconds=MIN_GAP_SECONDS, max_gap_seconds=MAX_GAP_SECONDS,
-                 refractory_seconds=REFRACTORY_SECONDS):
+                 refractory_seconds=REFRACTORY_SECONDS, quiet_seconds=QUIET_SECONDS,
+                 max_run_transients=MAX_RUN_TRANSIENTS):
         self._frames = iter(frames)
+        self._quiet = quiet_seconds
+        self._max_run = max_run_transients
         self._calibration_frames = max(1, round(calibration_seconds / _FRAME_SECONDS))
         self._k = k
         self._abs_min = abs_min
@@ -91,14 +103,17 @@ class ClapTrigger:
             }
         return dict(self._calibration)
 
-    def __iter__(self):
-        threshold = self.calibration()["threshold"]
+    def _transients(self, threshold):
+        """One (start, sharp, rms, stamp, now, loud_since) per frame.
+
+        start is None unless a short sound has just ended on this frame; only a
+        sharp one can be a clap. loud_since is the start of the sound still in
+        progress, else None.
+        """
         onset = None        # start time of the loud run in progress
         sharp = False       # its first frame had a high crest factor
         stamp = None        # arrival time of its first frame, if the source records it
         loudest = 0.0
-        first = None        # (onset, rms) of a clap waiting for its partner
-        deaf_until = 0.0
         for frame in self._frames:
             now = self._index * _FRAME_SECONDS
             self._index += 1
@@ -109,24 +124,46 @@ class ClapTrigger:
                     stamp = getattr(frame, "stamp", None)
                     sharp = float(np.max(np.abs(frame))) / level >= self._min_crest
                 loudest = max(loudest, level)
-                continue
-            if onset is None:
+                yield None, False, 0.0, None, now, onset
                 continue
             start, onset = onset, None
-            if not sharp or now - start > self._decay + _EPSILON or start < deaf_until:
+            if start is not None and now - start > self._decay + _EPSILON:
+                start = None
+            yield start, sharp, loudest, stamp, now, None
+
+    def __iter__(self):
+        threshold = self.calibration()["threshold"]
+        count = 0           # transients in the current run, dull ones too; 0 when none
+        first = None        # (onset, rms) of a clap waiting for its partner
+        last = 0.0          # onset of the run's latest transient
+        event = None        # the run's double clap, held until the run is over
+        deaf_until = 0.0
+        for start, sharp, loudest, stamp, now, loud_since in self._transients(threshold):
+            if start is not None:
+                count, last = count + 1, start
+                if not sharp or event is not None:
+                    pass
+                elif first is None or start - first[0] > self._max_gap + _EPSILON:
+                    first = (start, loudest)
+                elif start - first[0] >= self._min_gap - _EPSILON:
+                    weaker = min(first[1], loudest)
+                    event = {"kind": "clap", "score": round(1.0 - threshold / weaker, 3),
+                             "t": round(start, 3)}
+                    if stamp is not None:
+                        event["onset_stamp"] = stamp
+            if not count or now - last <= self._quiet + _EPSILON:
                 continue
-            gap = None if first is None else start - first[0]
-            if gap is None or gap > self._max_gap + _EPSILON:
-                first = (start, loudest)
-            elif gap >= self._min_gap - _EPSILON:
-                weaker = min(first[1], loudest)
-                first = None
-                deaf_until = start + self._refractory
-                event = {"kind": "clap", "score": round(1.0 - threshold / weaker, 3),
-                         "t": round(start, 3)}
-                if stamp is not None:
-                    event["onset_stamp"] = stamp
+            # A sound that began inside the quiet period may still turn out to be a transient.
+            if (loud_since is not None and loud_since - last <= self._quiet + _EPSILON
+                    and now - loud_since <= self._decay + _EPSILON):
+                continue
+            if event is not None and count <= self._max_run and first[0] >= deaf_until:
+                deaf_until = event["t"] + self._refractory
                 yield event
+            count, first, event = 0, None, None
+        # The stream is over, so nothing more can join the run.
+        if event is not None and count <= self._max_run and first[0] >= deaf_until:
+            yield event
 
     def close(self):
         _close(self._frames)

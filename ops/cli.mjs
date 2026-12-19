@@ -22,6 +22,7 @@ import { buildMorningReport, renderMarkdown, stripControls } from "./report/morn
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
+import { SetupUsageError, runSetup } from "./setup/wizard.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
 import { redactText } from "./harness/redact.mjs";
 import {
@@ -74,6 +75,7 @@ const USAGE = `usage:
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
   node ops/cli.mjs doctor [--only <group>]... [--json] [--strict] [--offline] [--probe] [--home <dir>] [--user <id>]
+  node ops/cli.mjs setup [--only <group>]... [--from-env] [--reconfigure] [--home <dir>] [--user <id>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -87,6 +89,7 @@ const COMMANDS = {
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
   // repoIsName: the doctor reads no connection through the CLI; its own checks report what is wrong with it.
   doctor: { handler: doctorCommand, flags: ["only", "json", "strict", "offline", "probe", "home", "user"], repoIsName: true },
+  setup: { handler: setupCommand, flags: ["only", "from-env", "reconfigure", "home", "user"], repoIsName: true },
   // Here --repo names a GitHub repository (owner/name), not a local directory.
   connect: {
     handler: connectCommand,
@@ -116,7 +119,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure"]);
 // Flags that may be given more than once: their value is a list.
 const REPEATABLE_FLAGS = new Set(["protect", "only"]);
 
@@ -631,6 +634,10 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     exec,
     protect,
     configFile: deps.configFile,
+    // For a caller that may have to undo the writes: `beforeWrite` may throw to stop one.
+    beforeWrite: deps.beforeWrite ?? (() => {}),
+    onIssued: deps.onIssued ?? (() => {}),
+    onWrite: deps.onWrite ?? (() => {}),
   };
   try {
     await connectGitHub(context);
@@ -707,6 +714,8 @@ async function connectGitHub(context) {
   const protectedPaths = [...new Set([...project.testLocations, ".github/", ".git/", ...context.protect])];
 
   const file = connectionFileFor(repo);
+  context.beforeWrite(file);
+  const connectionBefore = fileState(file);
   saveConnection({
     file,
     login,
@@ -720,6 +729,7 @@ async function connectGitHub(context) {
     neverExemptPaths: project.manifests,
     connectedAt: new Date(now()).toISOString(),
   });
+  context.onWrite(file, { ...connectionBefore, written: fs.readFileSync(file) });
   // The operator is present, so the files as they are now become the anchor.
   const session = openSession({ home: repo, configFile: context.configFile });
   const anchorFile = anchorFileFor(repo);
@@ -728,7 +738,9 @@ async function connectGitHub(context) {
   if (previous !== null && previous !== UNREADABLE_ANCHOR && previous.config !== current.config) {
     say(`note: ${path.basename(session.files.config)} had changed since the last anchor; it is accepted now`);
   }
+  const anchorBefore = fileState(anchorFile);
   writeAnchor(anchorFile, current, { replace: true });
+  context.onWrite(anchorFile, { ...anchorBefore, written: fs.readFileSync(anchorFile) });
   say("");
   say(`connected:    ${login}`);
   say(`repository:   ${chosen.fullName} (${chosen.private ? "private" : "public"})`);
@@ -742,6 +754,12 @@ async function connectGitHub(context) {
   if (project.testLocations.length === 0 && context.protect.length === 0) {
     say("warning: no test location was detected; the agent may be able to edit your tests; name them with --protect <path>");
   }
+}
+
+// A file as it is just before a write: its bytes (null: none) and mode.
+function fileState(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat ? { previous: fs.readFileSync(file), mode: stat.mode & 0o777 } : { previous: null };
 }
 
 // The setup step always runs: without a connection default it runs the harness config's install command.
@@ -779,7 +797,7 @@ async function inspectProject({ say, fetch }, token, { fullName, defaultBranch }
 }
 
 // Reuses a stored token that still works; otherwise runs the device flow and saves the new one.
-async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored }) {
+async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored, beforeWrite, onIssued, onWrite }) {
   const existing = String(env[TOKEN_KEY] ?? "").trim();
   if (existing !== "") secrets.push(existing);
   if (existing !== "" && flags.reauth !== true) {
@@ -801,8 +819,10 @@ async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, 
   say(`Open ${DEVICE_PAGE_URL} and enter the code: ${device.userCode}`);
   const token = await pollForToken({ clientId, ...device, fetch, sleep, now });
   secrets.push(token);
+  onIssued();
   const { login, scopes } = await validateToken({ token, fetch });
-  await saveToken({ envFile, token, isIgnored });
+  beforeWrite(envFile);
+  onWrite(envFile, await saveToken({ envFile, token, isIgnored }));
   say(`signed in as ${login} (scopes: ${scopes.join(", ") || "none reported"}); token saved to ${envFile}`);
   return { token, login };
 }
@@ -921,6 +941,40 @@ export async function doctorCommand({ target, flags, home }, deps = {}) {
   }
   log(flags.json === true ? JSON.stringify(report, null, 2) : renderText(report));
   return report.summary.exitCode;
+}
+
+// The first-run wizard. The second argument exists for tests.
+export async function setupCommand({ target, flags, home }, deps = {}) {
+  if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
+  // The wizard's GitHub step is the connect command itself, with the wizard's terminal and dependencies.
+  const connect = ({ home: repo, env, reauth, ask, beforeWrite, onIssued, onWrite, interrupted }) =>
+    connectCommand(
+      { target: "github", flags: reauth ? { reauth: true } : {}, repo },
+      {
+        env,
+        interactive: true,
+        prompt: ask,
+        write: deps.write,
+        writeError: deps.writeError ?? deps.write,
+        fetch: deps.fetch,
+        exec: deps.run,
+        isIgnored: deps.isIgnored,
+        // Ctrl-C ends the wait for the device approval instead of polling on.
+        sleep: (ms) =>
+          Promise.race([(deps.sleep ?? ((time) => delay(time)))(ms), interrupted.then((error) => Promise.reject(error))]),
+        now: deps.now,
+        configFile: deps.configFile,
+        beforeWrite,
+        onIssued,
+        onWrite,
+      },
+    );
+  try {
+    return await runSetup(flags, { home, connect, ...deps });
+  } catch (error) {
+    if (error instanceof SetupUsageError) throw new UsageError(error.message);
+    throw error;
+  }
 }
 
 // The report object as built, for readers such as the voice bridge. Delivery is not affected.

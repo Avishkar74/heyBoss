@@ -133,6 +133,12 @@ export function createConnectionStore({ file, env = process.env, now = () => Dat
   return {
     file: target,
 
+    // Why the file cannot be used, or null. Reads only: nothing is moved aside.
+    problem() {
+      const state = readStore(target);
+      return state.corrupt ? state.reason : null;
+    },
+
     put(userId, provider, record) {
       assertUserId(userId);
       assertProvider(provider);
