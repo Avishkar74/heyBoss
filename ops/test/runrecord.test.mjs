@@ -54,6 +54,101 @@ test("writeJsonAtomic replaces the file whole and leaves no tmp", () => {
   assert.equal(fs.existsSync(`${file}.tmp`), false);
 });
 
+/** Makes the first `times` renames fail with `code`; records every error thrown. */
+function failRename(t, code, times) {
+  const rename = fs.renameSync;
+  const seen = { tries: 0, thrown: [] };
+  const mock = t.mock.method(fs, "renameSync", (from, to) => {
+    seen.tries += 1;
+    if (seen.tries <= times) {
+      const error = Object.assign(new Error(`${code}: injected`), { code });
+      seen.thrown.push(error);
+      throw error;
+    }
+    return rename(from, to);
+  });
+  seen.restore = () => mock.mock.restore();
+  return seen;
+}
+
+for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+  test(`writeJsonAtomic retries a rename refused twice with ${code}`, (t) => {
+    const file = path.join(tmpDir(), "x.json");
+    writeJsonAtomic(file, { v: 1 });
+    const seen = failRename(t, code, 2);
+    writeJsonAtomic(file, { v: 2 });
+    seen.restore();
+    assert.equal(seen.tries, 3);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { v: 2 });
+    assert.equal(fs.existsSync(`${file}.tmp`), false);
+  });
+}
+
+test("writeJsonAtomic throws any other rename error at once", (t) => {
+  const file = path.join(tmpDir(), "x.json");
+  const seen = failRename(t, "ENOENT", Infinity);
+  assert.throws(() => writeJsonAtomic(file, { v: 1 }), (error) => error === seen.thrown[0]);
+  seen.restore();
+  assert.equal(seen.tries, 1);
+});
+
+test("writeJsonAtomic gives up on a lasting refusal and throws the rename's own error", (t) => {
+  const file = path.join(tmpDir(), "x.json");
+  writeJsonAtomic(file, { v: 1 });
+  const seen = failRename(t, "EPERM", Infinity);
+  assert.throws(() => writeJsonAtomic(file, { v: 2 }), (error) => error === seen.thrown.at(-1) && error.code === "EPERM");
+  seen.restore();
+  assert.equal(seen.tries, 51);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { v: 1 });
+});
+
+// Node's own handles allow a rename over the file, so another process takes one that does not.
+// It lets go only once a rename has been refused, so the outcome does not depend on timing.
+test("writeJsonAtomic outlasts another process holding the file open", { skip: process.platform !== "win32" && "Windows only" }, async (t) => {
+  const dir = tmpDir();
+  const file = path.join(dir, "state.json");
+  const release = path.join(dir, "release");
+  writeJsonAtomic(file, { v: 1 });
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$held = [System.IO.File]::Open($env:HOLD_FILE, 'Open', 'Read', 'Read')",
+    "[Console]::Out.WriteLine('ready')",
+    "$deadline = (Get-Date).AddSeconds(30)",
+    "while (-not (Test-Path -LiteralPath $env:RELEASE_FILE) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 5 }",
+    "$held.Close()"
+  ].join("; ");
+  const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    env: { ...process.env, HOLD_FILE: file, RELEASE_FILE: release },
+    stdio: ["ignore", "pipe", "inherit"]
+  });
+  const exited = new Promise((resolve) => holder.once("exit", resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      holder.once("error", reject);
+      holder.once("exit", (status) => reject(new Error(`holder exited early with ${status}`)));
+      holder.stdout.once("data", resolve);
+    });
+    const rename = fs.renameSync;
+    const refused = [];
+    const mock = t.mock.method(fs, "renameSync", (from, to) => {
+      try {
+        return rename(from, to);
+      } catch (error) {
+        refused.push(error.code);
+        fs.writeFileSync(release, "");
+        throw error;
+      }
+    });
+    writeJsonAtomic(file, { v: 2 });
+    mock.mock.restore();
+    assert.ok(refused.length >= 1, "the open handle never refused the rename");
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { v: 2 });
+  } finally {
+    fs.writeFileSync(release, "");
+    await exited;
+  }
+});
+
 test("a torn tmp file from a killed write does not affect the committed state", async () => {
   const dir = tmpDir();
   const rec = createRunRecord({ dir, runId: "r1", chore: "c" });
