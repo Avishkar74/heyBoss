@@ -6,7 +6,7 @@ import { createConnectionStore, isValidUserId } from "../report/connections.mjs"
 import { isSavableValue } from "../report/envfile.mjs";
 import { authorizationUrl, connect, makePkcePair, PROVIDER } from "../report/google-oauth.mjs";
 import { ENV } from "../report/notify.mjs";
-import { Interrupted } from "./prompt.mjs";
+import { createJournal } from "./journal.mjs";
 
 export const GOOGLE_DOCTOR_GROUPS = Object.freeze(["gmail", "calendar"]);
 export const GOOGLE_WAIT_MS = 5 * 60_000;
@@ -37,18 +37,39 @@ function answer(res, status, body, done) {
   res.end(body);
 }
 
-// The one callback: GET / with the exact state. Anything else is turned away and the wait goes on.
-function callbackHandler({ state, onCode, onMismatch }) {
+const MAX_REJECTED = 10;
+const MAX_REFUSED_LINES = 3;
+
+function sameState(given, state) {
+  const a = Buffer.from(given ?? "");
+  const b = Buffer.from(state);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// The one callback: GET / on 127.0.0.1:<port> with the exact state. Anything else is turned away and the wait
+// goes on, up to MAX_REJECTED requests.
+function callbackHandler({ state, onCode, onRefused, onFlood }) {
   let used = false;
-  return (req, res) => {
-    const [route, ...query] = String(req.url).split("?");
-    if (used || route !== "/") return answer(res, 404, REJECTED_PAGE);
-    if (req.method !== "GET") return answer(res, 405, REJECTED_PAGE);
-    const params = new URLSearchParams(query.join("?"));
-    if (params.get("state") !== state) {
-      onMismatch();
-      return answer(res, 400, REJECTED_PAGE);
+  let rejected = 0;
+  let lines = 0;
+  const reject = (res, status, why) => {
+    if (used) return answer(res, status, REJECTED_PAGE);
+    rejected += 1;
+    if (why && lines < MAX_REFUSED_LINES) {
+      lines += 1;
+      onRefused(why);
     }
+    return answer(res, status, REJECTED_PAGE, rejected === MAX_REJECTED ? onFlood : undefined);
+  };
+  return (req, res) => {
+    // Before the query is looked at: a page that rebinds its own name to 127.0.0.1 sends that name.
+    if (req.headers.host !== `127.0.0.1:${req.socket.localPort}`) return reject(res, 400, "a request for another host");
+    if (rejected >= MAX_REJECTED) return answer(res, 404, REJECTED_PAGE);
+    const [route, ...query] = String(req.url).split("?");
+    if (used || route !== "/") return reject(res, 404);
+    if (req.method !== "GET") return reject(res, 405);
+    const params = new URLSearchParams(query.join("?"));
+    if (!sameState(params.get("state"), state)) return reject(res, 400, "a callback with the wrong state");
     used = true;
     return answer(res, 200, PAGE, () => onCode({ error: params.get("error"), code: params.get("code") }));
   };
@@ -71,7 +92,8 @@ async function waitForCode({ session, state, announce, interrupt, refuse }) {
         callbackHandler({
           state,
           onCode: resolve,
-          onMismatch: () => session.say("[refused] google: a callback with the wrong state was ignored; still waiting"),
+          onRefused: (why) => session.say(`[refused] google: ${why} was ignored; still waiting`),
+          onFlood: () => reject(refuse("too many unexpected requests on the sign-in port; run setup again")),
         }),
       );
       server.on("error", () => reject(refuse("could not listen on 127.0.0.1; nothing was saved")));
@@ -106,6 +128,16 @@ export function doctorStore(store) {
     put: (userId, provider, record) => {
       if (store.get(userId, provider)?.refreshToken !== record.refreshToken) store.put(userId, provider, record);
     },
+  };
+}
+
+// Holds the new record while it is judged, so the real store is only written once the checks passed.
+function memoryStore() {
+  const records = new Map();
+  const keyOf = (userId, provider) => JSON.stringify([userId, provider]);
+  return {
+    get: (userId, provider) => structuredClone(records.get(keyOf(userId, provider)) ?? null),
+    put: (userId, provider, record) => records.set(keyOf(userId, provider), structuredClone(record)),
   };
 }
 
@@ -201,28 +233,28 @@ async function signIn(session, { clientId, clientSecret, userId }, { env, store,
   session.secrets.push(...[record?.accessToken, record?.refreshToken].filter(Boolean));
 }
 
-function restoreRecord(store, userId, previous) {
+// Puts the store record back, unless someone else has written it since the wizard did.
+function restoreRecord(store, userId, written, undone) {
   try {
-    if (previous === null) store.delete(userId, PROVIDER);
-    else store.put(userId, PROVIDER, previous);
-    return true;
+    if (store.get(userId, PROVIDER)?.refreshToken !== written.refreshToken) {
+      undone.problems.push("could not restore the connection store record: it was changed by someone else; check it by hand");
+      return;
+    }
+    if (written.previous === null) store.delete(userId, PROVIDER);
+    else store.put(userId, PROVIDER, written.previous);
+    undone.restored.push("the connection store record");
   } catch {
-    return false;
+    undone.problems.push("could NOT restore the connection store record; check it by hand");
   }
 }
 
-// A promise that resolves with the Interrupted error on Ctrl-C, and a way to stop listening.
-function onInterrupt(session) {
-  const signals = session.deps.signals ?? process;
-  let handler;
-  const interrupt = new Promise((resolve) => {
-    handler = () => {
-      session.interrupted = true;
-      resolve(new Interrupted());
-    };
-    signals.on("SIGINT", handler);
-  });
-  return { interrupt, stop: () => signals.off("SIGINT", handler) };
+const GOOGLE_REVOKE =
+  "google: the access you approved is still valid at Google (the token was discarded here, not revoked); revoke it at https://myaccount.google.com/permissions";
+
+function outcomeOf({ restored, problems }) {
+  if (problems.length > 0) return problems.join("; ");
+  if (restored.length === 0) return "nothing was saved; the previous files and connection are untouched";
+  return "nothing was kept; the previous files and connection were restored";
 }
 
 /**
@@ -230,7 +262,7 @@ function onInterrupt(session) {
  * write, re-check and rollback rules hold as for the other credential groups.
  */
 export async function configureGoogle(session, tools) {
-  const { refuse, needsYou, check, showProblems, allPass, readReport, snapshot, restore, writeGoogle } = tools;
+  const { readReport, needsYou, refuse } = tools;
   const bothUnset = configured(session, ENV.GOOGLE_CLIENT_ID) === "" && configured(session, ENV.GOOGLE_CLIENT_SECRET) === "";
   if (!session.fromEnv && !session.interactive) {
     if (bothUnset) throw needsYou("there is no terminal to ask in; run in one, or use --from-env");
@@ -245,52 +277,62 @@ export async function configureGoogle(session, tools) {
   }
 
   const given = await candidates(session, report, { refuse, needsYou });
+  return session.guard.hold(() => signInAndSave(session, store, given, tools));
+}
+
+// Sign in, judge the candidate in memory, then write store, .env.local and report, and judge again from disk.
+async function signInAndSave(session, store, given, tools) {
+  const { refuse, check, showProblems, allPass, writeGoogle, noteInterrupt } = tools;
   const { clientId, clientSecret, userId } = given;
   const env = { ...session.processEnv, [ENV.GOOGLE_CLIENT_ID]: clientId, [ENV.GOOGLE_CLIENT_SECRET]: clientSecret };
-  const { interrupt, stop } = onInterrupt(session);
-  const stopIfInterrupted = () => {
-    if (session.interrupted) throw new Interrupted();
-  };
+  const { interrupted, stopIfInterrupted, unlessInterrupted } = session.guard;
+  const pending = memoryStore();
+  await signIn(session, given, { env, store: pending, interrupt: interrupted, refuse });
+
+  const journal = createJournal(session.io, session.envFile);
+  // Set once the real store has been written.
+  let written = null;
+  let closed = false;
+  let problem;
   try {
-    const previous = store.get(userId, PROVIDER);
-    await signIn(session, given, { env, store, interrupt, refuse });
-
-    let saved = [];
-    let problem;
-    try {
-      stopIfInterrupted();
-      const live = await check(session, GOOGLE_DOCTOR_GROUPS, { env, user: userId });
-      stopIfInterrupted();
-      if (!allPass(live)) {
-        showProblems(session, live);
-        problem = "the live Gmail and Calendar checks did not pass";
-      } else {
-        saved = [snapshot(session, session.envFile), snapshot(session, session.reportFile)];
-        await writeGoogle(session, { clientId, clientSecret, userId });
-        const disk = { ...session.processEnv };
-        for (const name of [ENV.GOOGLE_CLIENT_ID, ENV.GOOGLE_CLIENT_SECRET, ID_ENV, SECRET_ENV]) delete disk[name];
-        // No user is passed: the check must find it in the report file that was just written.
-        const after = await check(session, GOOGLE_DOCTOR_GROUPS, { env: disk, user: null });
-        stopIfInterrupted();
-        if (!allPass(after)) {
-          showProblems(session, after);
-          problem = "the check after saving did not pass";
-        }
+    stopIfInterrupted();
+    const live = await unlessInterrupted(check(session, GOOGLE_DOCTOR_GROUPS, { env, user: userId, store: pending }));
+    if (!allPass(live)) {
+      showProblems(session, live);
+      problem = "the live Gmail and Calendar checks did not pass";
+    } else {
+      const record = pending.get(userId, PROVIDER);
+      const previous = store.get(userId, PROVIDER);
+      store.put(userId, PROVIDER, record);
+      written = { previous, refreshToken: record.refreshToken };
+      await writeGoogle(session, journal, { clientId, clientSecret, userId });
+      const disk = { ...session.processEnv };
+      for (const name of [ENV.GOOGLE_CLIENT_ID, ENV.GOOGLE_CLIENT_SECRET, ID_ENV, SECRET_ENV]) delete disk[name];
+      // A token the check rotates is the wizard's write too; none is accepted once the group is over.
+      const tracked = {
+        get: (user, provider) => store.get(user, provider),
+        put: (user, provider, next) => {
+          if (closed) return;
+          store.put(user, provider, next);
+          written.refreshToken = next.refreshToken;
+        },
+      };
+      // No user is passed: the check must find it in the report file that was just written.
+      const after = await unlessInterrupted(check(session, GOOGLE_DOCTOR_GROUPS, { env: disk, user: null, store: tracked }));
+      if (!allPass(after)) {
+        showProblems(session, after);
+        problem = "the check after saving did not pass";
       }
-    } catch (error) {
-      problem = error;
     }
-    if (problem === undefined) return userId;
-
-    const failed = restore(session, saved);
-    if (!restoreRecord(store, userId, previous)) failed.push("the connection store record");
-    const outcome = failed.length === 0 ? "nothing was kept; the previous files and connection were restored" : `could NOT restore ${failed.join(", ")}; check them by hand`;
-    if (problem instanceof Interrupted) {
-      if (failed.length > 0) session.say(`[FAIL] google: ${outcome}`);
-      throw problem;
-    }
-    throw refuse(`${problem?.message ?? problem}; ${outcome}`);
-  } finally {
-    stop();
+  } catch (error) {
+    problem = error?.message ?? String(error);
   }
+  closed = true;
+  if (problem === undefined && !session.interrupted) return userId;
+
+  const undone = journal.rollback();
+  if (written) restoreRecord(store, userId, written, undone);
+  session.say(GOOGLE_REVOKE);
+  if (session.interrupted) throw noteInterrupt(session, undone);
+  throw refuse(`${problem}; ${outcomeOf(undone)}`);
 }

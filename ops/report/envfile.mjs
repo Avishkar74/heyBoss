@@ -34,8 +34,9 @@ export function parseEnvText(text) {
 export const SAVABLE_SECRETS = Object.freeze([...SECRET_NAMES, "NIGHTSHIFT_GITHUB_TOKEN"]);
 export const MAX_SECRET_LENGTH = 512;
 
-// None of the saved secrets holds a space, "=" or these; each would change how the line is read back.
-const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}\s"'#=]/u;
+// Printable ASCII only: the file is written byte for byte and read back as UTF-8. Quotes, "#" and "=" would
+// change how the line is read back.
+const UNSAFE = /[^\x21-\x7e]|["'#=]/;
 
 /** True when the value can be written to one line of an env file and read back unchanged. */
 export const isSavableValue = (value) =>
@@ -74,8 +75,27 @@ function withLine(text, name, value) {
   return out;
 }
 
-/** Writes beside the target and renames over it, so a reader never sees half a file. */
+// A rename would put a regular file where the link was, so a link is refused rather than replaced.
+function refuseSymlink(file, io) {
+  let stat;
+  try {
+    stat = io.lstatSync(file);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  if (stat.isSymbolicLink()) {
+    throw new SecretWriteError("symlink", `refusing to replace ${file}: it is a symbolic link; replace it with a regular file first`);
+  }
+}
+
+/**
+ * Writes beside the target and renames over it, so a reader never sees half a file. A symbolic link is refused.
+ * The new file does not keep the old one's ACLs or ownership, and a hard link to the old file is broken: the
+ * other names keep the old content. The temp file is removed on every failure.
+ */
 export function writeFileAtomic(file, data, { mode, temp, fs: io = fs }) {
+  refuseSymlink(file, io);
   try {
     io.writeFileSync(temp, data, { flag: "wx", mode });
     io.renameSync(temp, file);
@@ -92,7 +112,8 @@ const defaultNotIgnored = (file) =>
 
 /**
  * Sets one secret line of a git-ignored env file and keeps every other byte. `isIgnored` answers whether git
- * ignores the file; without it nothing is written. `notIgnored` builds the refusal.
+ * ignores the file; without it nothing is written. `notIgnored` builds the refusal. Returns the file's bytes
+ * just before the write (null: there was none), its mode then, and the bytes written, for a rollback.
  */
 export async function saveSecret({ envFile, name, value, isIgnored, notIgnored = defaultNotIgnored, fs: io = fs }) {
   if (!SAVABLE_SECRETS.includes(name)) throw new SecretWriteError("unknown_name", "not a known secret name; nothing was written");
@@ -100,17 +121,22 @@ export async function saveSecret({ envFile, name, value, isIgnored, notIgnored =
     throw new SecretWriteError("invalid_value", `the value for ${name} cannot be saved; nothing was written`);
   }
   if (typeof isIgnored !== "function" || !(await isIgnored(envFile))) throw notIgnored(envFile);
-  let text = "";
+  let previous = null;
+  let mode;
   try {
-    text = io.readFileSync(envFile, "latin1");
+    previous = Buffer.from(io.readFileSync(envFile, "latin1"), "latin1");
+    mode = io.statSync(envFile).mode & 0o777;
   } catch (error) {
     if (error?.code !== "ENOENT") throw new SecretWriteError("read_failed", `could not read ${envFile}: ${error?.code ?? "read error"}`);
   }
+  const written = Buffer.from(withLine(previous?.toString("latin1") ?? "", name, value), "latin1");
   try {
-    writeFileAtomic(envFile, Buffer.from(withLine(text, name, value), "latin1"), { mode: 0o600, temp: envTempFile(envFile), fs: io });
+    writeFileAtomic(envFile, written, { mode: 0o600, temp: envTempFile(envFile), fs: io });
   } catch (error) {
+    if (error instanceof SecretWriteError) throw error;
     throw new SecretWriteError("write_failed", `could not write ${envFile}: ${error?.code ?? "write error"}`);
   }
+  return { previous, mode, written };
 }
 
 export function loadEnvFile(file, baseEnv = process.env) {

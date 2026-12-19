@@ -409,7 +409,7 @@ export async function saveToken({ envFile, token, isIgnored = gitIgnores }) {
     throw new GitHubError("invalid_token", "the token has unexpected characters; nothing was written");
   }
   try {
-    await saveSecret({ envFile, name: TOKEN_KEY, value: token, isIgnored, notIgnored: notIgnoredError });
+    return await saveSecret({ envFile, name: TOKEN_KEY, value: token, isIgnored, notIgnored: notIgnoredError });
   } catch (error) {
     if (error instanceof SecretWriteError) throw new GitHubError(error.code, error.message);
     throw error;

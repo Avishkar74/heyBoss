@@ -307,7 +307,7 @@ test("Calendar 403 refuses before any file is written and restores the store", a
     if (previous) w.store.records.set("me", structuredClone(previous));
     // The old record must not count as already working.
     w.broken = (url) => (url.includes("/calendar/") ? [403, {}] : undefined);
-    await refused(w, /\[FAIL\] calendar\/calendar: [\s\S]*fix: [\s\S]*connection were restored/);
+    await refused(w, /\[FAIL\] calendar\/calendar: [\s\S]*fix: [\s\S]*nothing was saved; the previous files and connection are untouched/);
   }
 });
 

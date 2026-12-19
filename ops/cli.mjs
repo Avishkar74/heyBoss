@@ -634,6 +634,9 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     exec,
     protect,
     configFile: deps.configFile,
+    // For a caller that may have to undo the writes: `beforeWrite` may throw to stop one.
+    beforeWrite: deps.beforeWrite ?? (() => {}),
+    onWrite: deps.onWrite ?? (() => {}),
   };
   try {
     await connectGitHub(context);
@@ -710,6 +713,8 @@ async function connectGitHub(context) {
   const protectedPaths = [...new Set([...project.testLocations, ".github/", ".git/", ...context.protect])];
 
   const file = connectionFileFor(repo);
+  context.beforeWrite(file);
+  const connectionBefore = fileState(file);
   saveConnection({
     file,
     login,
@@ -723,6 +728,7 @@ async function connectGitHub(context) {
     neverExemptPaths: project.manifests,
     connectedAt: new Date(now()).toISOString(),
   });
+  context.onWrite(file, { ...connectionBefore, written: fs.readFileSync(file) });
   // The operator is present, so the files as they are now become the anchor.
   const session = openSession({ home: repo, configFile: context.configFile });
   const anchorFile = anchorFileFor(repo);
@@ -731,7 +737,9 @@ async function connectGitHub(context) {
   if (previous !== null && previous !== UNREADABLE_ANCHOR && previous.config !== current.config) {
     say(`note: ${path.basename(session.files.config)} had changed since the last anchor; it is accepted now`);
   }
+  const anchorBefore = fileState(anchorFile);
   writeAnchor(anchorFile, current, { replace: true });
+  context.onWrite(anchorFile, { ...anchorBefore, written: fs.readFileSync(anchorFile) });
   say("");
   say(`connected:    ${login}`);
   say(`repository:   ${chosen.fullName} (${chosen.private ? "private" : "public"})`);
@@ -745,6 +753,12 @@ async function connectGitHub(context) {
   if (project.testLocations.length === 0 && context.protect.length === 0) {
     say("warning: no test location was detected; the agent may be able to edit your tests; name them with --protect <path>");
   }
+}
+
+// A file as it is just before a write: its bytes (null: none) and mode.
+function fileState(file) {
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat ? { previous: fs.readFileSync(file), mode: stat.mode & 0o777 } : { previous: null };
 }
 
 // The setup step always runs: without a connection default it runs the harness config's install command.
@@ -782,7 +796,7 @@ async function inspectProject({ say, fetch }, token, { fullName, defaultBranch }
 }
 
 // Reuses a stored token that still works; otherwise runs the device flow and saves the new one.
-async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored }) {
+async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored, beforeWrite, onWrite }) {
   const existing = String(env[TOKEN_KEY] ?? "").trim();
   if (existing !== "") secrets.push(existing);
   if (existing !== "" && flags.reauth !== true) {
@@ -805,7 +819,8 @@ async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, 
   const token = await pollForToken({ clientId, ...device, fetch, sleep, now });
   secrets.push(token);
   const { login, scopes } = await validateToken({ token, fetch });
-  await saveToken({ envFile, token, isIgnored });
+  beforeWrite(envFile);
+  onWrite(envFile, await saveToken({ envFile, token, isIgnored }));
   say(`signed in as ${login} (scopes: ${scopes.join(", ") || "none reported"}); token saved to ${envFile}`);
   return { token, login };
 }
@@ -930,7 +945,7 @@ export async function doctorCommand({ target, flags, home }, deps = {}) {
 export async function setupCommand({ target, flags, home }, deps = {}) {
   if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
   // The wizard's GitHub step is the connect command itself, with the wizard's terminal and dependencies.
-  const connect = ({ home: repo, env, reauth, ask }) =>
+  const connect = ({ home: repo, env, reauth, ask, beforeWrite, onWrite, interrupted }) =>
     connectCommand(
       { target: "github", flags: reauth ? { reauth: true } : {}, repo },
       {
@@ -942,9 +957,13 @@ export async function setupCommand({ target, flags, home }, deps = {}) {
         fetch: deps.fetch,
         exec: deps.run,
         isIgnored: deps.isIgnored,
-        sleep: deps.sleep,
+        // Ctrl-C ends the wait for the device approval instead of polling on.
+        sleep: (ms) =>
+          Promise.race([(deps.sleep ?? ((time) => delay(time)))(ms), interrupted.then((error) => Promise.reject(error))]),
         now: deps.now,
         configFile: deps.configFile,
+        beforeWrite,
+        onWrite,
       },
     );
   try {

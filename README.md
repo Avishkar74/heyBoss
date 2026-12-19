@@ -119,6 +119,16 @@ node ops/cli.mjs doctor --only slack --json
 
 Each line is `[ok]`, `[FAIL]` with an exact `fix:`, `[not checked]` with how to check it, or `[off]` for an optional integration that is not configured. A line is `[ok]` only if this run saw the thing working: a configured Omega backend is *not checked* until `--probe` proves it, and the doctor never sends a message to anyone. It covers Tirion (signed in to the Claude plan, and no `ANTHROPIC_API_KEY` that would bill a metered key), Omega, SonarQube Cloud (project, workflow, analysis, the `SONAR_TOKEN` repository secret), GitHub, Telegram, Slack, Discord, Gmail and Calendar. We tested it by breaking each prerequisite on purpose; the table is in `ops/reviews/doctor-break-evidence.md`, with what could not be broken safely. Run it in the same terminal you run Tirion in: from a shell without the Tirion provider profile it correctly turns red.
 
+## Setup wizard: connect everything, refusing anything it cannot verify
+
+```
+node ops/cli.mjs setup                          # every group, in order
+node ops/cli.mjs setup --only slack --reconfigure
+NIGHTSHIFT_SETUP_SLACK_TOKEN=... NIGHTSHIFT_SETUP_SLACK_CHANNEL_ID=... node ops/cli.mjs setup --only slack --reconfigure --from-env
+```
+
+Telegram, Slack, Discord and Google (Gmail and Calendar) are collected here; GitHub runs the device-flow `connect github`. The wizard asks the doctor's own checks, live, about each candidate **before** writing anything: a wrong token, a channel the bot cannot read or an offline network means nothing is saved and the line says what is wrong. Secrets are typed with echo off and written only to the git-ignored `.env.local`; channel ids go into `ops/nightshift.report.json`. After writing it checks again from disk and rolls back if that fails, and it prints "setup complete" only when a final pass saw every selected group working. It never sends a message. What it cannot do for you it says and stops: the SonarQube Cloud project and its `SONAR_TOKEN` secret, the Claude plan sign-in (`claude auth login`) and the OAuth App client id each print numbered steps. Evidence of each refusal on the real APIs, and what is only proven by tests, is in `ops/reviews/setup-break-evidence.md`.
+
 ## Register the GitHub OAuth App (once, by the operator)
 
 `node ops/cli.mjs connect github` signs in with GitHub's device flow, which needs the client id of an OAuth App. It needs no client secret. **This is the one path nobody has exercised against real GitHub yet: every test of it uses a fake GitHub.** Register the app once:

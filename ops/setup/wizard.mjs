@@ -7,7 +7,10 @@ import { diagnose, renderText } from "../doctor/index.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { run } from "../harness/util.mjs";
 import { TELEGRAM_HOST } from "../report/adapters/telegram.mjs";
-import { envTempFile, isSavableValue, loadEnvFile, saveSecret, writeFileAtomic } from "../report/envfile.mjs";
+import { isSavableValue, loadEnvFile, saveSecret, writeFileAtomic } from "../report/envfile.mjs";
+import { watchInterrupts } from "./interrupt.mjs";
+import { createJournal } from "./journal.mjs";
+import { acquireLock } from "./lock.mjs";
 import { ENV, loadReportConfig, secretsIn } from "../report/notify.mjs";
 import { isValidUserId } from "../report/connections.mjs";
 import { configureGoogle, doctorStore, GOOGLE_DOCTOR_GROUPS, GOOGLE_STEPS, googleStore } from "./google.mjs";
@@ -110,6 +113,9 @@ function createSession(flags, deps) {
     reportFile: path.join(home, "ops", "nightshift.report.json"),
     secrets: [],
     interrupted: false,
+    // What a rollback after Ctrl-C put back, and what it could not.
+    undone: { restored: [], problems: [] },
+    summarizing: false,
   };
   session.env = () => {
     try {
@@ -127,6 +133,7 @@ function createSession(flags, deps) {
   session.write = write;
   const prompt = deps.prompt ?? ((question, { secret }) => readLine({ input, output, question, secret }));
   session.ask = async (question, { secret = false } = {}) => {
+    session.guard.stopIfInterrupted();
     try {
       return String(await prompt(session.clean(question), { secret }));
     } catch (error) {
@@ -137,13 +144,22 @@ function createSession(flags, deps) {
   return session;
 }
 
-/** The doctor's results for the groups; `env` and `reportConfig` let a candidate be judged before it is saved. */
-async function check(session, groups, { env = session.processEnv, reportConfig, user = session.flags.user } = {}) {
+// The wizard's own inputs never reach the checks, and so never the programs the checks start.
+function withoutSetupNames(env) {
+  const names = Object.keys(env).filter((name) => name.toUpperCase().startsWith("NIGHTSHIFT_SETUP_"));
+  if (names.length === 0) return env;
+  const copy = { ...env };
+  for (const name of names) delete copy[name];
+  return copy;
+}
+
+/** The doctor's results for the groups; `env`, `reportConfig` and `store` let a candidate be judged before it is saved. */
+async function check(session, groups, { env = session.processEnv, reportConfig, user = session.flags.user, store } = {}) {
   const only = doctorGroups(groups);
-  const doctorDeps = { fetch: session.fetch, run: session.exec, ...session.deps.doctor, env, reportConfig };
+  const doctorDeps = { fetch: session.fetch, run: session.exec, ...session.deps.doctor, env: withoutSetupNames(env), reportConfig };
   const options = { home: session.home, only, probe: true };
   if (only.some((group) => GOOGLE_DOCTOR_GROUPS.includes(group))) {
-    doctorDeps.store = doctorStore(googleStore(session));
+    doctorDeps.store = doctorStore(store ?? googleStore(session));
     if (isValidUserId(user)) options.user = user;
   }
   // probe: a configured Omega backend is not proof, so the question is really asked.
@@ -185,21 +201,64 @@ async function githubGroup(session, results) {
     showSteps(session, "github", ["  1. Run `node ops/cli.mjs setup --only github` in an interactive terminal, without --from-env."]);
     return "needs you";
   }
-  const code = await session.deps.connect({
-    home: session.home,
-    env,
-    reauth: session.flags.reconfigure === true,
-    ask: (question) => session.ask(question),
-  });
-  // The connect command catches every error, so an interrupted question is remembered here.
-  if (session.interrupted) throw new Interrupted();
-  const after = await check(session, ["github"]);
-  if (code === 0 && allPass(after)) {
+  return session.guard.hold(() => connectGroup(session, env));
+}
+
+const GITHUB_REVOKE =
+  "github: the access you approved is still valid at GitHub (the token was discarded here, not revoked); revoke it at https://github.com/settings/applications";
+
+// The connect command writes before the doctor can judge, so every write is recorded and undone unless all pass.
+async function connectGroup(session, env) {
+  const journal = createJournal(session.io, session.envFile);
+  let issued = false;
+  const undo = () => {
+    const undone = journal.rollback();
+    if (issued) session.say(GITHUB_REVOKE);
+    return undone;
+  };
+  let passed = false;
+  try {
+    const code = await session.deps.connect({
+      home: session.home,
+      env,
+      reauth: session.flags.reconfigure === true,
+      ask: (question) => session.ask(question),
+      interrupted: session.guard.interrupted,
+      beforeWrite: (file) => {
+        // The only .env.local write of the connect command is a newly issued token.
+        if (file === session.envFile) issued = true;
+        session.guard.stopIfInterrupted();
+      },
+      onWrite: (file, record) => journal.record(file, record),
+    });
+    // The connect command catches every error, so an interrupted question is remembered here.
+    session.guard.stopIfInterrupted();
+    const after = await session.guard.unlessInterrupted(check(session, ["github"]));
+    passed = code === 0 && allPass(after);
+    if (!passed) showProblems(session, after);
+  } catch (error) {
+    const undone = undo();
+    if (session.interrupted) throw noteInterrupt(session, undone);
+    session.say(`[FAIL] github: ${outcomeOf(undone)}`);
+    throw error;
+  }
+  if (passed) {
     session.say("[ok] github: connected and checked");
     return "ok";
   }
-  showProblems(session, after);
+  session.say(`[FAIL] github: ${outcomeOf(undo())}`);
   return "FAIL";
+}
+
+function outcomeOf({ restored, problems }) {
+  if (problems.length > 0) return problems.join("; ");
+  return restored.length > 0 ? "the previous files were restored" : "nothing was saved";
+}
+
+function noteInterrupt(session, { restored, problems }) {
+  session.undone.restored.push(...restored);
+  session.undone.problems.push(...problems);
+  return new Interrupted();
 }
 
 // The report file as it is now. A file that cannot be safely rewritten refuses the group.
@@ -317,77 +376,50 @@ async function askId(session, group, token) {
   return answer === "" ? (current ?? "") : answer;
 }
 
-function snapshot(session, file) {
-  try {
-    return { file, bytes: session.io.readFileSync(file), mode: session.io.statSync(file).mode & 0o777 };
-  } catch (error) {
-    if (error?.code === "ENOENT") return { file, bytes: null };
-    throw refuse(`could not read ${file} (${error?.code ?? "read error"}); nothing was saved`);
-  }
-}
-
-const tempFor = (session, file) =>
-  file === session.envFile ? envTempFile(file) : `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
-
-function unchanged(session, { file, bytes }) {
-  try {
-    return bytes !== null && bytes.equals(session.io.readFileSync(file));
-  } catch {
-    return false;
-  }
-}
-
-// Puts back the previous bytes; a file the wizard created is deleted. Returns the files that could not be.
-function restore(session, saved) {
-  const failed = [];
-  for (const entry of saved) {
-    try {
-      if (entry.bytes === null) session.io.rmSync(entry.file, { force: true });
-      else if (!unchanged(session, entry)) {
-        writeFileAtomic(entry.file, entry.bytes, { mode: entry.mode, temp: tempFor(session, entry.file), fs: session.io });
-      }
-    } catch {
-      failed.push(entry.file);
-    }
-  }
-  return failed;
-}
-
-async function writeValues(session, group, token, id) {
-  const spec = CREDENTIALS[group];
-  const report = readReport(session, group);
-  await saveSecret({
+async function writeSecret(session, journal, name, value) {
+  const record = await saveSecret({
     envFile: session.envFile,
-    name: spec.secret,
-    value: token,
+    name,
+    value,
     isIgnored: session.deps.isIgnored ?? ((file) => gitIgnores(file, session.exec)),
     notIgnored: notIgnoredError,
     fs: session.io,
   });
-  if (String(report.json[group]?.[spec.key] ?? "") === id) return;
-  writeReport(session, report, { ...report.json, [group]: { ...report.json[group], [spec.key]: id } });
+  journal.record(session.envFile, record);
 }
 
-function writeReport(session, report, next) {
+async function writeValues(session, journal, group, token, id) {
+  const spec = CREDENTIALS[group];
+  await writeSecret(session, journal, spec.secret, token);
+  session.guard.stopIfInterrupted();
+  // Read now, not before the wait above, so an edit made meanwhile is kept.
+  const report = readReport(session, group);
+  if (String(report.json[group]?.[spec.key] ?? "") === id) return;
+  writeReport(session, journal, report, { ...report.json, [group]: { ...report.json[group], [spec.key]: id } });
+}
+
+function writeReport(session, journal, report, next) {
   session.io.mkdirSync(path.dirname(session.reportFile), { recursive: true });
   const mode = report.bytes === null ? 0o644 : session.io.statSync(session.reportFile).mode & 0o777;
-  writeFileAtomic(session.reportFile, reportText(report, next), {
+  const written = Buffer.from(reportText(report, next));
+  writeFileAtomic(session.reportFile, written, {
     mode,
-    temp: tempFor(session, session.reportFile),
+    temp: `${session.reportFile}.${crypto.randomBytes(6).toString("hex")}.tmp`,
     fs: session.io,
   });
+  journal.record(session.reportFile, { previous: report.bytes, mode, written });
 }
 
 // Writes, then judges what is on disk; anything short of all ok puts the files back.
 async function save(session, group, token, id) {
   const spec = CREDENTIALS[group];
-  const saved = [snapshot(session, session.envFile), snapshot(session, session.reportFile)];
+  const journal = createJournal(session.io, session.envFile);
   let problem;
   try {
-    await writeValues(session, group, token, id);
+    await writeValues(session, journal, group, token, id);
     const env = { ...session.processEnv };
     delete env[spec.secret];
-    const results = await check(session, [group], { env });
+    const results = await session.guard.unlessInterrupted(check(session, [group], { env }));
     if (!allPass(results)) {
       showProblems(session, results);
       problem = "the check after saving did not pass";
@@ -395,10 +427,10 @@ async function save(session, group, token, id) {
   } catch (error) {
     problem = error?.message ?? String(error);
   }
+  // Ctrl-C also reaches child processes, so whatever failed after it is the interrupt.
+  if (session.interrupted) throw noteInterrupt(session, journal.rollback());
   if (problem === undefined) return;
-  const failed = restore(session, saved);
-  const outcome = failed.length === 0 ? "the previous files were restored" : `could NOT restore ${failed.join(", ")}; check them by hand`;
-  throw refuse(`${problem}; ${outcome}`);
+  throw refuse(`${problem}; ${outcomeOf(journal.rollback())}`);
 }
 
 async function configure(session, group) {
@@ -433,7 +465,7 @@ async function configure(session, group) {
     shape: (value) => spec.idShape.test(value),
     accept: (value) => judge(session, group, token, { id: value }),
   });
-  await save(session, group, token, id);
+  await session.guard.hold(() => save(session, group, token, id));
   session.say(`[ok] ${group}: saved and checked (${spec.idLabel} ${id})`);
   if (session.processEnv[spec.secret] && session.processEnv[spec.secret] !== token) {
     session.say(`warning: ${spec.secret} is set in this shell and overrides .env.local; remove it from the shell`);
@@ -453,19 +485,14 @@ async function credentialGroup(session, group) {
 }
 
 // Own lines of .env.local through saveSecret, and the one userId key of the report file.
-async function writeGoogle(session, { clientId, clientSecret, userId }) {
-  const report = readReport(session, "google");
+async function writeGoogle(session, journal, { clientId, clientSecret, userId }) {
   for (const [name, value] of [[ENV.GOOGLE_CLIENT_ID, clientId], [ENV.GOOGLE_CLIENT_SECRET, clientSecret]]) {
-    await saveSecret({
-      envFile: session.envFile,
-      name,
-      value,
-      isIgnored: session.deps.isIgnored ?? ((file) => gitIgnores(file, session.exec)),
-      notIgnored: notIgnoredError,
-      fs: session.io,
-    });
+    session.guard.stopIfInterrupted();
+    await writeSecret(session, journal, name, value);
   }
-  if (report.json.userId !== userId) writeReport(session, report, { ...report.json, userId });
+  session.guard.stopIfInterrupted();
+  const report = readReport(session, "google");
+  if (report.json.userId !== userId) writeReport(session, journal, report, { ...report.json, userId });
 }
 
 async function googleGroup(session) {
@@ -478,7 +505,7 @@ async function googleGroup(session) {
       session.say(`[ok] google: already working - ${results.map((r) => r.detail).join("; ")}`);
       return "ok";
     }
-    await configureGoogle(session, { refuse, needsYou, check, showProblems, allPass, readReport, snapshot, restore, writeGoogle });
+    await configureGoogle(session, { refuse, needsYou, check, showProblems, allPass, readReport, writeGoogle, noteInterrupt });
     session.say("[ok] google: saved and checked");
     for (const name of [ENV.GOOGLE_CLIENT_ID, ENV.GOOGLE_CLIENT_SECRET]) {
       if (session.processEnv[name]) session.say(`warning: ${name} is set in this shell and overrides .env.local; remove it from the shell`);
@@ -510,6 +537,7 @@ async function runGroup(session, group) {
 
 // The table and the verdict come from one more doctor pass, not from what each step believed.
 async function summarize(session, groups, outcomes) {
+  session.summarizing = true;
   const results = await check(session, groups);
   let open = 0;
   session.say("");
@@ -529,17 +557,42 @@ async function summarize(session, groups, outcomes) {
   return open === 0 ? 0 : 1;
 }
 
+async function runGroups(session, groups) {
+  const outcomes = new Map();
+  for (const group of groups) outcomes.set(group, await runGroup(session, group));
+  return summarize(session, groups, outcomes);
+}
+
+// Says what Ctrl-C left behind; exit 1 instead of 130 when something could not be put back.
+function reportInterrupt(session) {
+  const { restored, problems } = session.undone;
+  if (problems.length > 0) {
+    session.say(`interrupted; ${problems.join("; ")}`);
+    return 1;
+  }
+  if (restored.length > 0) session.say(`interrupted; restored what was there before: ${restored.join(", ")}`);
+  else if (session.summarizing) session.say("interrupted during the final check; what the groups saved was kept");
+  else session.say("interrupted; nothing was saved for the group in progress");
+  return 130;
+}
+
 /** Runs the wizard and returns the exit code: 0 all ok, 1 something is open, 130 interrupted. */
 export async function runSetup(flags = {}, deps = {}) {
   const groups = selectedGroups(flags.only);
   const session = createSession(flags, deps);
-  const outcomes = new Map();
+  const lock = acquireLock(session.home, { now: deps.now, alive: deps.pidAlive });
+  if (lock.refusal) {
+    session.say(`[FAIL] setup: ${lock.refusal}`);
+    return 1;
+  }
+  session.guard = watchInterrupts(session, deps.signals);
   try {
-    for (const group of groups) outcomes.set(group, await runGroup(session, group));
-    return await summarize(session, groups, outcomes);
+    return await session.guard.race(runGroups(session, groups));
   } catch (error) {
     if (!(error instanceof Interrupted)) throw error;
-    session.say("interrupted; nothing was saved for the group in progress");
-    return 130;
+    return reportInterrupt(session);
+  } finally {
+    session.guard.stop();
+    lock.release();
   }
 }
