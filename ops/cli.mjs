@@ -636,6 +636,7 @@ export async function connectCommand({ target, flags, repo }, deps = {}) {
     configFile: deps.configFile,
     // For a caller that may have to undo the writes: `beforeWrite` may throw to stop one.
     beforeWrite: deps.beforeWrite ?? (() => {}),
+    onIssued: deps.onIssued ?? (() => {}),
     onWrite: deps.onWrite ?? (() => {}),
   };
   try {
@@ -796,7 +797,7 @@ async function inspectProject({ say, fetch }, token, { fullName, defaultBranch }
 }
 
 // Reuses a stored token that still works; otherwise runs the device flow and saves the new one.
-async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored, beforeWrite, onWrite }) {
+async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, now, isIgnored, beforeWrite, onIssued, onWrite }) {
   const existing = String(env[TOKEN_KEY] ?? "").trim();
   if (existing !== "") secrets.push(existing);
   if (existing !== "" && flags.reauth !== true) {
@@ -818,6 +819,7 @@ async function signIn({ flags, repo, env, clientId, secrets, say, fetch, sleep, 
   say(`Open ${DEVICE_PAGE_URL} and enter the code: ${device.userCode}`);
   const token = await pollForToken({ clientId, ...device, fetch, sleep, now });
   secrets.push(token);
+  onIssued();
   const { login, scopes } = await validateToken({ token, fetch });
   beforeWrite(envFile);
   onWrite(envFile, await saveToken({ envFile, token, isIgnored }));
@@ -945,7 +947,7 @@ export async function doctorCommand({ target, flags, home }, deps = {}) {
 export async function setupCommand({ target, flags, home }, deps = {}) {
   if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
   // The wizard's GitHub step is the connect command itself, with the wizard's terminal and dependencies.
-  const connect = ({ home: repo, env, reauth, ask, beforeWrite, onWrite, interrupted }) =>
+  const connect = ({ home: repo, env, reauth, ask, beforeWrite, onIssued, onWrite, interrupted }) =>
     connectCommand(
       { target: "github", flags: reauth ? { reauth: true } : {}, repo },
       {
@@ -963,6 +965,7 @@ export async function setupCommand({ target, flags, home }, deps = {}) {
         now: deps.now,
         configFile: deps.configFile,
         beforeWrite,
+        onIssued,
         onWrite,
       },
     );

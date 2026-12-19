@@ -224,11 +224,11 @@ async function connectGroup(session, env) {
       reauth: session.flags.reconfigure === true,
       ask: (question) => session.ask(question),
       interrupted: session.guard.interrupted,
-      beforeWrite: (file) => {
-        // The only .env.local write of the connect command is a newly issued token.
-        if (file === session.envFile) issued = true;
-        session.guard.stopIfInterrupted();
+      // From here on a failure discards a token the provider still honours.
+      onIssued: () => {
+        issued = true;
       },
+      beforeWrite: () => session.guard.stopIfInterrupted(),
       onWrite: (file, record) => journal.record(file, record),
     });
     // The connect command catches every error, so an interrupted question is remembered here.

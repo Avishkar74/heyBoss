@@ -2,6 +2,7 @@
 // Each fake token is built by concatenation, so no token-shaped literal is in the repository.
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -38,9 +39,9 @@ function fakeStore() {
 }
 
 // One request to the wizard's server; resolves to { status, body } or { error }.
-const visit = (url, method = "GET") =>
+const visit = (url, method = "GET", headers = {}) =>
   new Promise((resolve) => {
-    const request = http.request(url, { method, agent: false }, (response) => {
+    const request = http.request(url, { method, headers, agent: false }, (response) => {
       let body = "";
       response.on("data", (chunk) => (body += chunk));
       response.on("end", () => resolve({ status: response.statusCode, body }));
@@ -301,7 +302,7 @@ test("Ctrl-C while waiting closes the server and exits 130", async (t) => {
   await refused(w, /interrupted/, undefined, 130);
 });
 
-test("Calendar 403 refuses before any file is written and restores the store", async (t) => {
+test("Calendar 403 refuses before any file or the store is written", async (t) => {
   for (const previous of [undefined, OLD_RECORD]) {
     const w = world(t);
     if (previous) w.store.records.set("me", structuredClone(previous));
@@ -316,6 +317,87 @@ test("Gmail revoked after the write rolls back files and store byte for byte", a
   w.store.records.set("me", structuredClone(OLD_RECORD));
   w.broken = (url) => (url.includes("/gmail/") && fs.readFileSync(w.envFile, "utf8").includes(SECRET) ? [401, {}] : undefined);
   await refused(w, /the check after saving did not pass; nothing was kept/);
+});
+
+const REVOKE = /still valid at Google[^\n]*https:\/\/myaccount\.google\.com\/permissions/;
+
+test("the real store is not written until both live checks pass", async (t) => {
+  const w = world(t);
+  const seen = [];
+  w.broken = (url) => {
+    const live = url.includes("/gmail/") || url.includes("/calendar/");
+    if (live && !fs.readFileSync(w.envFile, "utf8").includes(SECRET)) seen.push(w.store.records.size);
+    return undefined;
+  };
+  assert.equal(await w.setup(), 0, w.text());
+  assert.ok(seen.length >= 2);
+  assert.ok(seen.every((size) => size === 0));
+  assert.equal(w.store.records.size, 1);
+});
+
+test("a failed live check never calls put or delete and prints the revoke hint", async (t) => {
+  const w = world(t);
+  w.store.records.set("me", structuredClone(OLD_RECORD));
+  w.store.put = () => assert.fail("the real store was written");
+  w.store.delete = () => assert.fail("the real store was written");
+  w.broken = (url) => (url.includes("/calendar/") ? [403, {}] : undefined);
+  await refused(w, REVOKE);
+  assert.doesNotMatch(w.text(), /the real store was written/);
+});
+
+test("a rollback after saving prints the revoke hint", async (t) => {
+  const w = world(t);
+  w.broken = (url) => (url.includes("/gmail/") && fs.readFileSync(w.envFile, "utf8").includes(SECRET) ? [401, {}] : undefined);
+  await refused(w, REVOKE);
+});
+
+test("Ctrl-C during the check after saving rolls back files and store", async (t) => {
+  const w = world(t);
+  w.broken = (url) => {
+    if (url.includes("/gmail/") && fs.readFileSync(w.envFile, "utf8").includes(SECRET)) w.signals.emit("SIGINT");
+    return undefined;
+  };
+  await refused(w, /interrupted; restored what was there before/, undefined, 130);
+  assert.match(w.text(), REVOKE);
+});
+
+test("a request with another Host header is refused before its query is read", async (t) => {
+  const w = world(t);
+  w.browser = async (callback, url) => {
+    const params = new URL(url).searchParams;
+    const target = `${params.get("redirect_uri")}/?${new URLSearchParams({ state: params.get("state"), code: CODE })}`;
+    w.pages.push(await visit(target, "GET", { host: "evil.example.test" }));
+    assert.equal(w.exchanges.length, 0);
+    await callback({ code: CODE });
+  };
+  assert.equal(await w.setup(), 0, w.text());
+  assert.deepEqual(w.pages.map((page) => page.status), [400, 200]);
+  w.closed();
+});
+
+test("a flood of bad requests ends the wait, with at most 3 refused lines", async (t) => {
+  const w = world(t);
+  w.browser = async (callback) => {
+    for (let i = 0; i < 10; i += 1) await callback({ code: CODE }, { state: "wrong" });
+  };
+  await refused(w, /too many unexpected requests on the sign-in port; run setup again/);
+  assert.equal(w.lines.filter((line) => line.startsWith("[refused]")).length, 3);
+  assert.equal(w.exchanges.length, 0);
+});
+
+test("the state is compared with timingSafeEqual on equal-length buffers", async (t) => {
+  const w = world(t);
+  const spy = t.mock.method(crypto, "timingSafeEqual");
+  w.browser = async (callback, url) => {
+    const state = new URL(url).searchParams.get("state");
+    await callback({ code: CODE }, { state: "x".repeat(state.length) });
+    await callback({ code: CODE }, { state: "short" });
+    await callback({ code: CODE });
+  };
+  assert.equal(await w.setup(), 0, w.text());
+  assert.deepEqual(w.pages.map((page) => page.status), [400, 400, 200]);
+  assert.equal(spy.mock.callCount(), 2);
+  for (const { arguments: [a, b] } of spy.mock.calls) assert.equal(a.length, b.length);
 });
 
 test("an invalid user id is refused", async (t) => {

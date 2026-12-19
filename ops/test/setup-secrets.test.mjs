@@ -27,6 +27,15 @@ test("saveSecret replaces its own line and keeps every other byte", async (t) =>
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
+test("saveSecret refuses every character outside printable ASCII", async (t) => {
+  const file = envFileWith(t, "A=1\n");
+  for (const value of ["ab\u00e9", "ab\u20ac", "ab\ud800", "ab\u007f"]) {
+    const save = saveSecret({ envFile: file, name: NAME, value, isIgnored });
+    await assert.rejects(save, { code: "invalid_value" });
+  }
+  assert.equal(fs.readFileSync(file, "utf8"), "A=1\n");
+});
+
 test("saveSecret rejects unsafe values and unknown names without writing", async (t) => {
   const file = envFileWith(t, "A=1\n");
   const bad = ["", `${VALUE}\nB=2`, `B=${VALUE}`, `${VALUE}\u0000`, `${VALUE}\t`, `${VALUE}'`, `${VALUE}"`, `${VALUE}#`, "q".repeat(MAX_SECRET_LENGTH + 1)];
