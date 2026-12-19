@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightshift · night of Thu 17 Dec</title>
+<link rel="stylesheet" href="page.css">
+</head>
+<body class="">
+<main>
+<header class="band">
+<div class="line1"><span class="mono muted">repository not recorded · night of Thu 17 Dec · 03:38 to 03:40 IST</span>
+<span class="chip mono" data-chip><svg viewBox="0 0 20 12" aria-hidden="true"><circle cx="4" cy="6" r="3"/><circle cx="16" cy="6" r="3"/><path d="M7 6h6"/></svg><span data-chip-text>Chain not checked · 9 records</span></span></div>
+<h1 data-verdict>Nothing was kept from 1 attempted change; 1 of 5 gate conditions could not be computed.</h1>
+<div class="line3"><span class="mono muted">run compressed-2 · builder tirion · agent version not recorded · base c0c9358 · 3 records · 2m 20s</span>
+<span class="theme" role="group" aria-label="Theme"><button type="button" data-theme-choice="system" aria-pressed="true">System</button><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button></span></div>
+</header>
+<section class="strip" aria-label="Counts">
+<div class="stat"><span class="label">Kept</span><span class="value">0</span><span class="sub">of 1 attempted</span></div>
+<div class="stat"><span class="label">Discarded</span><span class="value">1</span><span class="sub">each with a written reason</span></div>
+<div class="stat"><span class="label">Not proven</span><span class="value">0</span><span class="sub">no kept change has a condition not computed</span></div>
+<p class="strip-caption">these counts describe a record that does not verify</p>
+</section>
+<div class="layout">
+<ul class="changes" aria-label="Changes">
+<li class="item" data-last="6">
+<span class="spine" aria-hidden="true"><span class="node"></span></span>
+<a class="row row-discarded" href="#card-6" data-card="card-6" aria-current="true">
+<svg class="glyph glyph-discarded" viewBox="0 0 16 16" role="img" aria-label="Discarded"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 12L12 4" stroke="currentColor" stroke-width="1.5"/></svg>
+<span class="row-text"><span class="row-title">Discarded: Fix 3 drifted references in docs/api.md</span><span class="row-reason">gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass</span></span>
+<span class="row-size mono">not recorded</span>
+<span class="row-record mono">6<span class="stamp">unverified</span></span>
+</a></li>
+<li class="item" data-last="8">
+<span class="spine" aria-hidden="true"><span class="node"></span></span>
+<a class="row row-skipped" href="#card-7" data-card="card-7">
+<svg class="glyph glyph-skipped" viewBox="0 0 16 16" role="img" aria-label="Examined, not attempted"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2.4"/></svg>
+<span class="row-text"><span class="row-title">1 candidate examined and skipped</span><span class="row-reason">this exact proposal was rejected on an earlier run</span></span>
+<span class="row-size mono">not attempted</span>
+<span class="row-record mono">7, 8<span class="stamp">unverified</span></span>
+</a></li>
+</ul>
+<div class="detail">
+<article class="card card-discarded selected" id="card-6" data-last="6" tabindex="-1">
+<h2><svg class="glyph glyph-discarded" viewBox="0 0 16 16" role="img" aria-label="Discarded"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4 12L12 4" stroke="currentColor" stroke-width="1.5"/></svg> Discarded: Fix 3 drifted references in docs/api.md <span class="stamp">unverified</span></h2>
+<p class="meta mono">files and lines: not recorded · record 6 · chain holds 9 records</p>
+<p class="verdict-line"><strong>Discarded.</strong> 3 of 5 gate conditions passed, 1 could not be computed, 1 skipped. Tests run and passed: not recorded.</p>
+<p class="reason"><strong>Why.</strong> gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass</p><p class="thin">The record for this decision holds the gate output, not the agent's reasoning. Reasoning was not recorded for this change.</p>
+<p class="state">Reason written: not recorded. Change applied: not recorded. Working tree restored: not recorded. Recorded at Fri 18 Dec 03:38:35 IST.</p>
+<dl class="facts">
+<dt>Candidate</dt><dd class="mono">docs/api.md#2efa11a4ca57</dd>
+<dt>Commit</dt><dd class="mono">49802219dbe96291dcf115a2f70385f838f52bc9</dd>
+<dt>Branch</dt><dd class="mono">not recorded</dd>
+<dt>Base</dt><dd class="mono">c0c9358ea574ed06d727a9d3a61948c8b6a8110c</dd>
+<dt>Builder</dt><dd>tirion, attempts: 1</dd>
+<dt>Review</dt><dd>not recorded</dd>
+</dl>
+
+<section><h3>Gate</h3><p class="gate-summary">5 conditions. 3 passed, 1 not computed, 1 skipped.</p>
+<table class="gate"><thead><tr><th scope="col">Condition</th><th scope="col">Checked with</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
+<tbody>
+<tr class="cond is-nc"><td>static-analysis</td><td class="mono">not recorded</td><td class="result mono">NOT COMPUTED</td><td class="evidence">no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass</td></tr>
+<tr class="cond is-skipped"><td>chore-checks</td><td class="mono">not recorded</td><td class="result mono">SKIPPED</td><td class="evidence">not recorded</td></tr>
+<tr class="cond is-pass"><td>scope</td><td class="mono">not recorded</td><td class="result mono">PASS</td><td class="evidence">not recorded</td></tr>
+<tr class="cond is-pass"><td>setup</td><td class="mono">not recorded</td><td class="result mono">PASS</td><td class="evidence">not recorded</td></tr>
+<tr class="cond is-pass"><td>tests</td><td class="mono">not recorded</td><td class="result mono">PASS</td><td class="evidence">not recorded</td></tr>
+</tbody></table>
+<p class="footnote">Recorded stage status to result: passed is PASS, failed is FAIL, unavailable is NOT COMPUTED (its detail is the evidence), skipped is SKIPPED. Skipped means the condition was not applied to this change; not computed means it applies and could not be evaluated. The condition is the recorded stage name. Gate digest 3c9c6d4ac9b9. Gate policy identity: not recorded.</p></section>
+<section class="diff"><h3>Diff</h3><p>Diff: not recorded. Files and lines changed: not recorded.</p></section>
+<section class="panel"><h3 data-chain-heading>This page checks the chain itself.</h3>
+<p data-chain-summary>It recomputes the fingerprint of all 9 records from their contents. That needs JavaScript and has not run yet.</p>
+<p><strong>What that proves.</strong> When the check passes, each record still matches the fingerprint taken when it was written. Record 6 was recorded at Fri 18 Dec 03:38:35 IST. Changing a single character in it would break the check at that record.</p>
+<p><strong>What that does not prove.</strong> That the run was right. The chain protects the record, not the judgement. To check the judgement, read the gate conditions.</p>
+<dl class="facts"><dt>Record 6 fingerprint</dt><dd class="mono hash">019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337</dd><dt>Record 6 points back to</dt><dd class="mono hash">580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee</dd><dt>Root fingerprint</dt><dd class="mono hash">8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a</dd></dl>
+<p><span class="mono">runs/attestations.jsonl.head</span> is absent, so there is no committed anchor to compare with. Without one, this page cannot show that records were not removed from the end, or that the page and its data were not edited together.</p></section>
+<details class="raw-record"><summary>Raw record</summary><p class="files">Record 6, run <span class="mono">compressed-2-c1</span> · <a href="../runs/compressed-2-c1/report.md">report</a> · <a href="../runs/compressed-2-c1/log.ndjson">log</a> · <a href="../runs/compressed-2-c1/state.json">state</a></p>
+<pre class="raw">{
+  &quot;seq&quot;: 6,
+  &quot;ts&quot;: &quot;2026-12-17T22:08:35.589Z&quot;,
+  &quot;prev&quot;: &quot;580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee&quot;,
+  &quot;runId&quot;: &quot;compressed-2-c1&quot;,
+  &quot;chore&quot;: &quot;docs-drift&quot;,
+  &quot;candidate&quot;: {
+    &quot;id&quot;: &quot;docs/api.md#2efa11a4ca57&quot;,
+    &quot;key&quot;: &quot;docs/api.md#2efa11a4ca57&quot;,
+    &quot;family&quot;: &quot;docs/api.md&quot;,
+    &quot;title&quot;: &quot;Fix 3 drifted references in docs/api.md&quot;
+  },
+  &quot;baseCommit&quot;: &quot;c0c9358ea574ed06d727a9d3a61948c8b6a8110c&quot;,
+  &quot;commit&quot;: &quot;49802219dbe96291dcf115a2f70385f838f52bc9&quot;,
+  &quot;branch&quot;: null,
+  &quot;gate&quot;: {
+    &quot;pass&quot;: false,
+    &quot;digest&quot;: &quot;3c9c6d4ac9b9565fb9330b6291db38bee8e38560cb529cbcdd705d9485571ea1&quot;,
+    &quot;stages&quot;: [
+      {
+        &quot;name&quot;: &quot;scope&quot;,
+        &quot;status&quot;: &quot;passed&quot;
+      },
+      {
+        &quot;name&quot;: &quot;setup&quot;,
+        &quot;status&quot;: &quot;passed&quot;
+      },
+      {
+        &quot;name&quot;: &quot;tests&quot;,
+        &quot;status&quot;: &quot;passed&quot;
+      },
+      {
+        &quot;name&quot;: &quot;static-analysis&quot;,
+        &quot;status&quot;: &quot;unavailable&quot;,
+        &quot;detail&quot;: &quot;no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass&quot;
+      },
+      {
+        &quot;name&quot;: &quot;chore-checks&quot;,
+        &quot;status&quot;: &quot;skipped&quot;
+      }
+    ]
+  },
+  &quot;decision&quot;: &quot;reject&quot;,
+  &quot;reason&quot;: &quot;gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass&quot;,
+  &quot;review&quot;: null,
+  &quot;builder&quot;: {
+    &quot;name&quot;: &quot;tirion&quot;,
+    &quot;attempts&quot;: 1
+  },
+  &quot;hash&quot;: &quot;019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337&quot;
+}</pre></details>
+</article>
+<article class="card card-skipped" id="card-7" data-last="8" tabindex="-1">
+<h2><svg class="glyph glyph-skipped" viewBox="0 0 16 16" role="img" aria-label="Examined, not attempted"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2.4"/></svg> 1 candidate examined and skipped <span class="stamp">unverified</span></h2>
+<p class="meta mono">records 7, 8</p>
+<p class="verdict-line"><strong>Not attempted.</strong> 0 gate conditions evaluated: nothing was built.</p>
+<ul class="skipped"><li><span class="mono">docs/api.md#2efa11a4ca57</span>: this exact proposal was rejected on an earlier run <span class="muted">(records 7, 8)</span></li></ul>
+<p class="state">Recorded: record 7 at Fri 18 Dec 03:39:18 IST, record 8 at Fri 18 Dec 03:40:28 IST.</p>
+<section class="panel"><h3 data-chain-heading>This page checks the chain itself.</h3>
+<p data-chain-summary>It recomputes the fingerprint of all 9 records from their contents. That needs JavaScript and has not run yet.</p>
+<p><strong>What that proves.</strong> When the check passes, each record still matches the fingerprint taken when it was written. Record 7 was recorded at Fri 18 Dec 03:39:18 IST. Changing a single character in it would break the check at that record.</p>
+<p><strong>What that does not prove.</strong> That the run was right. The chain protects the record, not the judgement. To check the judgement, read the gate conditions.</p>
+<dl class="facts"><dt>Record 7 fingerprint</dt><dd class="mono hash">cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9</dd><dt>Record 7 points back to</dt><dd class="mono hash">019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337</dd><dt>Record 8 fingerprint</dt><dd class="mono hash">8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a</dd><dt>Record 8 points back to</dt><dd class="mono hash">cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9</dd><dt>Root fingerprint</dt><dd class="mono hash">8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a</dd></dl>
+<p><span class="mono">runs/attestations.jsonl.head</span> is absent, so there is no committed anchor to compare with. Without one, this page cannot show that records were not removed from the end, or that the page and its data were not edited together.</p></section>
+<details class="raw-record"><summary>Raw record</summary><p class="files">Record 7, run <span class="mono">compressed-2-c2</span> · <a href="../runs/compressed-2-c2/report.md">report</a> · <a href="../runs/compressed-2-c2/log.ndjson">log</a> · <a href="../runs/compressed-2-c2/state.json">state</a></p>
+<pre class="raw">{
+  &quot;seq&quot;: 7,
+  &quot;ts&quot;: &quot;2026-12-17T22:09:18.131Z&quot;,
+  &quot;prev&quot;: &quot;019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337&quot;,
+  &quot;runId&quot;: &quot;compressed-2-c2&quot;,
+  &quot;chore&quot;: &quot;docs-drift&quot;,
+  &quot;decision&quot;: &quot;all-skipped&quot;,
+  &quot;reason&quot;: &quot;triage skipped every candidate&quot;,
+  &quot;skipped&quot;: [
+    {
+      &quot;id&quot;: &quot;docs/api.md#2efa11a4ca57&quot;,
+      &quot;reason&quot;: &quot;this exact proposal was rejected on an earlier run&quot;
+    }
+  ],
+  &quot;gate&quot;: null,
+  &quot;commit&quot;: null,
+  &quot;hash&quot;: &quot;cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9&quot;
+}</pre><p class="files">Record 8, run <span class="mono">compressed-2-c3</span> · <a href="../runs/compressed-2-c3/report.md">report</a> · <a href="../runs/compressed-2-c3/log.ndjson">log</a> · <a href="../runs/compressed-2-c3/state.json">state</a></p>
+<pre class="raw">{
+  &quot;seq&quot;: 8,
+  &quot;ts&quot;: &quot;2026-12-17T22:10:28.134Z&quot;,
+  &quot;prev&quot;: &quot;cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9&quot;,
+  &quot;runId&quot;: &quot;compressed-2-c3&quot;,
+  &quot;chore&quot;: &quot;docs-drift&quot;,
+  &quot;decision&quot;: &quot;all-skipped&quot;,
+  &quot;reason&quot;: &quot;triage skipped every candidate&quot;,
+  &quot;skipped&quot;: [
+    {
+      &quot;id&quot;: &quot;docs/api.md#2efa11a4ca57&quot;,
+      &quot;reason&quot;: &quot;this exact proposal was rejected on an earlier run&quot;
+    }
+  ],
+  &quot;gate&quot;: null,
+  &quot;commit&quot;: null,
+  &quot;hash&quot;: &quot;8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a&quot;
+}</pre></details>
+</article>
+</div>
+</div>
+<nav class="nights mono" aria-label="Nights"><a href="night-compressed-1.html">Previous night</a> <span class="muted">All nights:</span> <a href="night-2026-12-17.html">Thu 17 Dec · 2026-12-17</a> <a href="night-compressed-1.html">Thu 17 Dec · compressed-1</a> <a href="night-compressed-2.html" aria-current="page">Thu 17 Dec · compressed-2</a></nav>
+<footer>Generated from the run's own files at base c0c9358. Nothing on this page was fetched when it loaded.</footer>
+</main>
+<script type="application/json" id="night-data">{"id":"compressed-2","session":"compressed-2","date":"2026-12-17","start":"2026-12-17T22:08:08.080Z","end":"2026-12-17T22:10:28.134Z","base":"c0c9358ea574ed06d727a9d3a61948c8b6a8110c","repo":{"recorded":false},"agentVersion":{"recorded":false},"policy":{"recorded":false},"sessionRecord":{"status":"done","finished":true,"createdAt":"2026-12-17T22:08:08.080Z"},"unfinished":false,"counts":{"attempted":1,"kept":0,"discarded":1,"keptUnproven":0,"unexamined":0,"notProven":0,"conditions":5,"notComputed":1},"rows":[{"kind":"discarded","entries":[{"index":6,"seq":6,"ts":"2026-12-17T22:08:35.589Z","prev":"580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee","hash":"019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337","runId":"compressed-2-c1","chore":"docs-drift","decision":"reject","reason":"gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass","candidateId":"docs/api.md#2efa11a4ca57","title":"Fix 3 drifted references in docs/api.md","baseCommit":"c0c9358ea574ed06d727a9d3a61948c8b6a8110c","commit":"49802219dbe96291dcf115a2f70385f838f52bc9","branch":{"recorded":false},"builder":{"name":"tirion","attempts":1},"review":{"recorded":false},"gate":{"pass":false,"digest":"3c9c6d4ac9b9565fb9330b6291db38bee8e38560cb529cbcdd705d9485571ea1"},"conditions":[{"name":"static-analysis","result":"NOT COMPUTED","command":{"recorded":false},"evidence":"no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"},{"name":"chore-checks","result":"SKIPPED","command":{"recorded":false},"evidence":{"recorded":false}},{"name":"scope","result":"PASS","command":{"recorded":false},"evidence":{"recorded":false}},{"name":"setup","result":"PASS","command":{"recorded":false},"evidence":{"recorded":false}},{"name":"tests","result":"PASS","command":{"recorded":false},"evidence":{"recorded":false}}],"skipped":[],"reasonAt":{"recorded":false},"appliedAt":{"recorded":false},"restoredAt":{"recorded":false},"recordedAt":"2026-12-17T22:08:35.589Z","diff":{"recorded":false},"files":{"recorded":false},"added":{"recorded":false},"removed":{"recorded":false},"run":{"state":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c1\\state.json","log":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c1\\log.ndjson","report":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c1\\report.md"}}]},{"kind":"skipped","entries":[{"index":7,"seq":7,"ts":"2026-12-17T22:09:18.131Z","prev":"019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337","hash":"cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9","runId":"compressed-2-c2","chore":"docs-drift","decision":"all-skipped","reason":"triage skipped every candidate","candidateId":{"recorded":false},"title":{"recorded":false},"baseCommit":{"recorded":false},"commit":{"recorded":false},"branch":{"recorded":false},"builder":{"recorded":false},"review":{"recorded":false},"gate":{"recorded":false},"conditions":[],"skipped":[{"id":"docs/api.md#2efa11a4ca57","reason":"this exact proposal was rejected on an earlier run"}],"reasonAt":{"recorded":false},"appliedAt":{"recorded":false},"restoredAt":{"recorded":false},"recordedAt":"2026-12-17T22:09:18.131Z","diff":{"recorded":false},"files":{"recorded":false},"added":{"recorded":false},"removed":{"recorded":false},"run":{"state":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c2\\state.json","log":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c2\\log.ndjson","report":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c2\\report.md"}},{"index":8,"seq":8,"ts":"2026-12-17T22:10:28.134Z","prev":"cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9","hash":"8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a","runId":"compressed-2-c3","chore":"docs-drift","decision":"all-skipped","reason":"triage skipped every candidate","candidateId":{"recorded":false},"title":{"recorded":false},"baseCommit":{"recorded":false},"commit":{"recorded":false},"branch":{"recorded":false},"builder":{"recorded":false},"review":{"recorded":false},"gate":{"recorded":false},"conditions":[],"skipped":[{"id":"docs/api.md#2efa11a4ca57","reason":"this exact proposal was rejected on an earlier run"}],"reasonAt":{"recorded":false},"appliedAt":{"recorded":false},"restoredAt":{"recorded":false},"recordedAt":"2026-12-17T22:10:28.134Z","diff":{"recorded":false},"files":{"recorded":false},"added":{"recorded":false},"removed":{"recorded":false},"run":{"state":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c3\\state.json","log":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c3\\log.ndjson","report":"D:\\hackathon\\heyBoss\\.nightshift\\dash-wt\\runs\\compressed-2-c3\\report.md"}}],"candidates":[{"id":"docs/api.md#2efa11a4ca57","reasons":["this exact proposal was rejected on an earlier run"],"records":[7,8]}]}]}</script>
+<script type="application/json" id="chain-data">{"entries":[{"seq":0,"ts":"2026-12-17T17:45:29.115Z","prev":"0000000000000000000000000000000000000000000000000000000000000000","runId":"20261217174524-dependency-watch","chore":"dependency-watch","candidate":{"id":"semver@7.5.4->7.8.6","key":"semver@7.8.6","family":"semver","title":"Bump semver 7.5.4 -> 7.8.6 (minor)"},"baseCommit":"5b7ad700f1c78fdeb4e1b0c8c175e00e40c3c65d","commit":null,"branch":null,"gate":null,"decision":"reject","reason":"build-failed","review":null,"builder":{"name":"tirion","attempts":2},"hash":"c4f980779f979c7a5f9bd3e0a8cda0f82d12b2422273f9bebe8672b19dafaeb9"},{"seq":1,"ts":"2026-12-17T17:49:37.028Z","prev":"c4f980779f979c7a5f9bd3e0a8cda0f82d12b2422273f9bebe8672b19dafaeb9","runId":"20261217174859-dependency-watch","chore":"dependency-watch","candidate":{"id":"semver@7.5.4->7.8.6","key":"semver@7.8.6","family":"semver","title":"Bump semver 7.5.4 -> 7.8.6 (minor)"},"baseCommit":"d53cf4269ed3c713fae5b3b67850af4e05114c13","commit":null,"branch":null,"gate":null,"decision":"reject","reason":"the builder changed nothing","review":null,"builder":{"name":"tirion","attempts":1},"hash":"740b66107643d943d5eef1fdad20fa983b09bed23da952037de313375a6b0276"},{"seq":2,"ts":"2026-12-17T17:51:51.373Z","prev":"740b66107643d943d5eef1fdad20fa983b09bed23da952037de313375a6b0276","runId":"20261217175128-dependency-watch","chore":"dependency-watch","candidate":{"id":"semver@7.5.4->7.8.6","key":"semver@7.8.6","family":"semver","title":"Bump semver 7.5.4 -> 7.8.6 (minor)"},"baseCommit":"3a76a1d44225bf6b3866ced46f1d19f9a343f290","commit":"887efb7b2bfef5170efe1c9aa624d99b4f5177f9","branch":null,"gate":{"pass":false,"digest":"672e85f635f8327f06ea7048ce8ba559463c75379583a374211cbaccbff76048","stages":[{"name":"scope","status":"passed"},{"name":"setup","status":"passed"},{"name":"tests","status":"passed"},{"name":"static-analysis","status":"unavailable","detail":"SONAR_TOKEN is not set in the orchestrator environment"},{"name":"chore-checks","status":"skipped"}]},"decision":"reject","reason":"gate red: static-analysis [unavailable] SONAR_TOKEN is not set in the orchestrator environment","review":null,"builder":{"name":"tirion","attempts":1},"hash":"7681c5e38ee922b08c3b9b511eaf5c3f2292955768fa911261f9b255f9d82e39"},{"seq":3,"ts":"2026-12-17T21:54:03.215Z","prev":"7681c5e38ee922b08c3b9b511eaf5c3f2292955768fa911261f9b255f9d82e39","runId":"compressed-1-c1","chore":"dependency-watch","decision":"all-skipped","reason":"triage skipped every candidate","skipped":[{"id":"semver@7.5.4->7.8.6","reason":"this exact proposal was rejected on an earlier run"}],"gate":null,"commit":null,"hash":"1422419a75032ac23a3f0f261df9101b83a4d932ab599fa0f809d6ea161962f5"},{"seq":4,"ts":"2026-12-17T21:56:33.154Z","prev":"1422419a75032ac23a3f0f261df9101b83a4d932ab599fa0f809d6ea161962f5","runId":"compressed-1-c2","chore":"dependency-watch","decision":"all-skipped","reason":"triage skipped every candidate","skipped":[{"id":"semver@7.5.4->7.8.6","reason":"this exact proposal was rejected on an earlier run"}],"gate":null,"commit":null,"hash":"851cae6f297a8e68b412d8cbde6454c15c6653e6b72a6406a5a227e31d074548"},{"seq":5,"ts":"2026-12-17T21:59:12.946Z","prev":"851cae6f297a8e68b412d8cbde6454c15c6653e6b72a6406a5a227e31d074548","runId":"compressed-1-c3","chore":"dependency-watch","decision":"all-skipped","reason":"triage skipped every candidate","skipped":[{"id":"semver@7.5.4->7.8.6","reason":"this exact proposal was rejected on an earlier run"}],"gate":null,"commit":null,"hash":"580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee"},{"seq":6,"ts":"2026-12-17T22:08:35.589Z","prev":"580f338df85330a89ad024d064ba38703d56dce5c4dac7b6e2d8211df1a038ee","runId":"compressed-2-c1","chore":"docs-drift","candidate":{"id":"docs/api.md#2efa11a4ca57","key":"docs/api.md#2efa11a4ca57","family":"docs/api.md","title":"Fix 3 drifted references in docs/api.md"},"baseCommit":"c0c9358ea574ed06d727a9d3a61948c8b6a8110c","commit":"49802219dbe96291dcf115a2f70385f838f52bc9","branch":null,"gate":{"pass":false,"digest":"3c9c6d4ac9b9565fb9330b6291db38bee8e38560cb529cbcdd705d9485571ea1","stages":[{"name":"scope","status":"passed"},{"name":"setup","status":"passed"},{"name":"tests","status":"passed"},{"name":"static-analysis","status":"unavailable","detail":"no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass"},{"name":"chore-checks","status":"skipped"}]},"decision":"reject","reason":"gate red: static-analysis [unavailable] no SonarQube Cloud analysis exists for nightshift/compressed-2-c1: a pull request has to be opened and analysed by CI before it can be judged (the free plan does not expose branch gates); a missing analysis is a failure, not a pass","review":null,"builder":{"name":"tirion","attempts":1},"hash":"019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337"},{"seq":7,"ts":"2026-12-17T22:09:18.131Z","prev":"019aec802cdbafa9e1ccb7e720f131938f6631b853db4d05af727446fa74c337","runId":"compressed-2-c2","chore":"docs-drift","decision":"all-skipped","reason":"triage skipped every candidate","skipped":[{"id":"docs/api.md#2efa11a4ca57","reason":"this exact proposal was rejected on an earlier run"}],"gate":null,"commit":null,"hash":"cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9"},{"seq":8,"ts":"2026-12-17T22:10:28.134Z","prev":"cbfa3198b98b98e98509f4d3a046c67e484c591844dcff81184b6d77f2c1fed9","runId":"compressed-2-c3","chore":"docs-drift","decision":"all-skipped","reason":"triage skipped every candidate","skipped":[{"id":"docs/api.md#2efa11a4ca57","reason":"this exact proposal was rejected on an earlier run"}],"gate":null,"commit":null,"hash":"8e33282a5e30c1425a6d423f176aba80a1a0089b1656fa6003b0ae070c5ff43a"}],"anchor":{"recorded":false}}</script>
+<script src="chain.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

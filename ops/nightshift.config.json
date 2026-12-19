@@ -14,7 +14,8 @@
   },
   "neverExemptPaths": [
     "package.json",
-    "package-lock.json"
+    "package-lock.json",
+    "docs/dashboard-spec.md"
   ],
   "protectedPaths": [
     "test/",
@@ -26,7 +27,8 @@
     ".env",
     ".env.local",
     "nightshift.config.json",
-    "sonar-project.properties"
+    "sonar-project.properties",
+    "docs/dashboard-spec.md"
   ],
   "coverage": {
     "cmd": "node",

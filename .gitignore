@@ -16,3 +16,5 @@ lcov.info
 voice/.venv/
 voice/models/
 __pycache__/
+runs/**/change.patch
+runs/**/change.patch.*
