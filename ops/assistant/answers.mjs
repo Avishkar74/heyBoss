@@ -325,6 +325,8 @@ const TOPICS = [
   // Last, so a question that also names one of the topics above gets that answer.
   ["summary", /\b(?:hi|hello|hey|status|summary|summari[sz]e|overview|report|update|morning)\b/],
   ["summary", /\b(?:what happened|how did it go|how did last night go|how was the night|what's the news|tell me everything)\b/],
+  ["summary", /\b(?:simply|explain|tldr|tl;dr|in short|short version|in a nutshell|the gist|so what)\b/],
+  ["summary", /\b(?:in (?:simple|plain) words|plain english|what does (?:that|this|it) mean)\b/],
 ];
 
 /** The topic a question asks about, or null. */
