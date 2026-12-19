@@ -1,9 +1,10 @@
 // Rules-only follow-up answers, built from the report object and nothing else, written to be read on a
-// phone: plain ASCII, no markup, digits and file names as written, at most MAX_ANSWER characters.
+// phone: plain ASCII, no markup, digits and file names as written, at most MAX_ANSWER characters. The
+// one exception is the summary topic, which is the briefing exactly as the report command sends it.
 // Record text is cleaned word by word, so no pattern here can backtrack over a long input.
 
 import { groupRepeats, normalizeText, plainReason, rangeLabel, shortReason, stageNotPassed } from "../report/collapse.mjs";
-import { chainStatus } from "../report/morning.mjs";
+import { chainStatus, renderPlainText } from "../report/morning.mjs";
 
 export const UNKNOWN = "I don't have that.";
 export const MAX_ANSWER = 700;
@@ -321,11 +322,14 @@ const TOPICS = [
   ["wentWrong", /\bwent wrong\b/],
   ["changed", /\bwhat(?: has|'s)? changed\b|\baccepted\b/],
   ["chain", /\bintegrity\b|\bchain\b|\bverified\b/],
+  // Last, so a question that also names one of the topics above gets that answer.
+  ["summary", /\b(?:hi|hello|hey|status|summary|summari[sz]e|overview|report|update|morning)\b/],
+  ["summary", /\b(?:what happened|how did it go|how did last night go|how was the night|what's the news|tell me everything)\b/],
 ];
 
 /** The topic a question asks about, or null. */
 export function topicOf(question) {
-  const asked = String(question ?? "").toLowerCase().replaceAll("\u2019", "'");
+  const asked = String(question ?? "").toLowerCase().replaceAll("\u2019", "'").replace(/\s+/g, " ");
   return TOPICS.find(([, pattern]) => pattern.test(asked))?.[0] ?? null;
 }
 
@@ -352,6 +356,7 @@ function fit(lead, items, after) {
 export function answerQuestion(question, report) {
   const topic = topicOf(question);
   if (topic === null) return UNKNOWN;
+  if (topic === "summary") return renderPlainText(report);
   if (topic === "chain") return cut(chainLine(report));
   if (topic === "why") return why(report, runIdsOf(report));
   const { header, items, after } = BUILDERS[topic](report, runIdsOf(report));
