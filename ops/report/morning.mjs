@@ -361,6 +361,8 @@ function rejectedText(run) {
   return `the gate could not decide at ${where}; the run was rejected, not accepted; ${reason}`;
 }
 
+const timesWords = (n) => ({ 1: "once", 2: "twice" })[n] ?? `${n} times`;
+
 const buildAttempts = (run) => (Array.isArray(run.build?.attempts) ? run.build.attempts : []);
 
 // A build that needed more than one attempt and then succeeded. Its earlier attempts are not failures.
@@ -411,7 +413,7 @@ function buildWentWrong(run) {
     if (attempt.timedOut === true) add(`build attempt ${label} timed out`);
   });
   if (run.build?.timedOut === true) add("build timed out");
-  if (run.resumes > 0) add(`run was resumed ${run.resumes} time(s)`);
+  if (run.resumes > 0) add(`the run was resumed ${timesWords(run.resumes)}`);
   else if (run.resumedByCycle) add("the session's cycle summary records this run as resumed");
   if (run.decision === "failed") add(`run ended aborted: ${run.abortError ?? "(no error recorded)"}`);
   return out;
@@ -433,7 +435,7 @@ function sessionItems(session, loadedRunIds) {
   for (const { name, step } of session.steps) {
     if (step.status === "failed") wentWrong.push(make(`step ${name} failed: ${str(step.error) ?? "(no error recorded)"}`));
   }
-  if (session.resumes > 0) wentWrong.push(make(`session was resumed ${session.resumes} time(s)`));
+  if (session.resumes > 0) wentWrong.push(make(`the session was resumed ${timesWords(session.resumes)}`));
   for (const runId of session.resumedRuns) {
     if (!loadedRunIds.has(runId)) wentWrong.push(make(`cycle run ${runId} is recorded as resumed`));
   }
@@ -732,7 +734,6 @@ const numberOf = (report, key) => (Number.isInteger(report?.counts?.[key]) ? rep
 const decisionOf = (entry) => entry.decision ?? /^decision ([\w-]+)/.exec(entry.text ?? "")?.[1] ?? "unknown";
 const reasonFor = (entry) => (decisionOf(entry) === "reject" ? plainReason(entry) : "");
 const titleOf = (entry) => plainLine(entry.title ?? entry.chore ?? "no candidate picked");
-const wasWere = (n) => (n === 1 ? "was" : "were");
 const runsWord = (n) => (n === 1 ? "run" : "runs");
 
 function rejectedVerdict(runs) {
@@ -766,8 +767,10 @@ function verdict(report) {
   }
   if (accepted === 0 && broken.length === 0 && rejected === total && ran.length === total) return rejectedVerdict(ran);
   const parts = [];
-  if (accepted > 0) parts.push(`${accepted} ${runsWord(accepted)} ${wasWere(accepted)} accepted`);
-  if (rejected > 0) parts.push(`${rejected} ${wasWere(rejected)} rejected`);
+  const decided = [];
+  if (accepted > 0) decided.push(`${accepted} ${accepted === 1 ? "change was" : "changes were"} accepted`);
+  if (rejected > 0) decided.push(`${rejected} ${rejected === 1 ? "attempt was" : "attempts were"} rejected`);
+  if (decided.length) parts.push(decided.join(" and "));
   parts.push(...broken);
   if (parts.length === 0) parts.push(`${total} ${runsWord(total)}, none accepted or rejected`);
   const sentence = `${parts.join(", ")}.`;
@@ -793,7 +796,8 @@ function attemptLines(report) {
     const range = rangeLabel(items.map((entry) => entry.runId));
     return `- ${titleOf(first)}: ${decision} ${times}${reason ? ` (${reason})` : ""}${range ? `, ${range}` : ""}`;
   });
-  if (groups.length > MAX_GROUPS) lines.push(`and ${groups.length - MAX_GROUPS} more groups`);
+  const hidden = groups.length - MAX_GROUPS;
+  if (hidden > 0) lines.push(`and ${hidden} more ${hidden === 1 ? "group" : "groups"}`);
   return lines;
 }
 
@@ -804,11 +808,20 @@ function needWords(text) {
   return plainLine(text.replace(/<\w+>/g, "(id)"), 100);
 }
 
-// One line per distinct sentence, each ending in how many items it stands for.
+// A session's cycle counts say which session, so two that differ only by numbers can be told apart.
+// The id goes in after the cleaning, which would otherwise replace it as a run id.
+function needLine(entry) {
+  const words = needWords(normalizeText(entry.text));
+  const id = String(entry.runId ?? "").replace(/[^\x21-\x7e]/g, "");
+  if (entry.title !== "session" || !id) return words;
+  return words.replace(/^session (?=has no recorded end|ended with)/, () => `session ${id} `);
+}
+
+// One line per distinct sentence, with a count when it stands for more than one item.
 function countedLines(label, entries, words) {
-  const groups = groupRepeats(entries, (entry) => words(normalizeText(entry.text)));
-  const lines = groups.slice(0, MAX_NEEDS).map(({ key, count }) => `${label}: ${key} (${count}).`);
-  if (groups.length > MAX_NEEDS) lines.push(`${label}: and ${groups.length - MAX_NEEDS} more kinds.`);
+  const groups = groupRepeats(entries, words);
+  const lines = groups.slice(0, MAX_NEEDS).map(({ key, count }) => `${label}: ${key}${count > 1 ? ` (x${count})` : ""}.`);
+  if (groups.length > MAX_NEEDS) lines.push(`${label}: and ${groups.length - MAX_NEEDS} more.`);
   return lines;
 }
 
@@ -850,8 +863,8 @@ function briefing(report) {
     countsLine(report),
     chainStatus(report),
     ...attemptLines(report),
-    ...countedLines("Needs you", needs, needWords),
-    ...countedLines("Went wrong", wrong, (text) => plainLine(text.replace(/<\w+>/g, "(id)"), 100)),
+    ...countedLines("Needs you", needs, needLine),
+    ...countedLines("Went wrong", wrong, (entry) => plainLine(normalizeText(entry.text).replace(/<\w+>/g, "(id)"), 100)),
     ...(recovered.length ? [recoveredLine(recovered)] : []),
     ASK_LINE,
   ];

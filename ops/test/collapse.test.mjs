@@ -128,7 +128,7 @@ test("a session that did not finish still needs you", () => {
   const report = night(same(2));
   const text = "session has no recorded end; 1 of 18 cycles recorded";
   report.sections.needsHuman.push({ runId: "night", chore: "schedule", title: "session", text, evidence: {} });
-  assert.deepEqual(linesStarting(renderPlainText(report), "Needs you:"), [`Needs you: ${text} (1).`]);
+  assert.deepEqual(linesStarting(renderPlainText(report), "Needs you:"), ["Needs you: session night has no recorded end; 1 of 18 cycles recorded."]);
 });
 
 test("a run that does not match the chain is said on the chain line", () => {
@@ -151,7 +151,7 @@ test("two candidates make two groups; accepted and rejected are both counted; no
   const two = renderPlainText(night([{}, { title: "Other thing" }]));
   assert.equal(linesStarting(two, "- ").length, 2);
   const mixed = renderPlainText(night([{ decision: "accept" }, {}, {}]));
-  assert.match(mixed, /^1 run was accepted, 2 were rejected\.\nruns 3, accepted 1, rejected 2\./);
+  assert.match(mixed, /^1 change was accepted and 2 attempts were rejected\.\nruns 3, accepted 1, rejected 2\./);
   assert.match(renderPlainText(night([])), /^Nothing ran in this window\.\nruns 0, accepted 0, rejected 0\./);
 });
 

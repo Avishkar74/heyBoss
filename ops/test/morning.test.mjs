@@ -329,7 +329,7 @@ test("renderers lead with the headline, keep section order and invent nothing", 
   const md = renderMarkdown(report);
   const plain = renderPlainText(report);
   assert.equal(md.split("\n")[0], `# ${report.headline}`);
-  assert.equal(plain.split("\n")[0], "1 run was accepted, 1 was rejected.");
+  assert.equal(plain.split("\n")[0], "1 change was accepted and 1 attempt was rejected.");
   const order = ["Needs a human", "What went wrong", "What was rejected and why", "What changed", "What ran"];
   const positions = order.map((h) => md.indexOf(`## ${h}`));
   assert.deepEqual([...positions].sort((x, y) => x - y), positions);
