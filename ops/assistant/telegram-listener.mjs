@@ -1,0 +1,201 @@
+// The inbound Telegram assistant: long-polls the bot and answers the operator's follow-up questions
+// about the last report. Only a private chat with the configured chat id is answered. The token is
+// put in the URL at call time and is redacted from every message that leaves this module. The journal
+// holds ids, topics and statuses, never message text or names.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { TELEGRAM_HOST, splitMessage } from "../report/adapters/telegram.mjs";
+import { writeFileAtomic } from "../report/envfile.mjs";
+import { renderPlainText, stripControls } from "../report/morning.mjs";
+import { ENV, isSet, redact } from "../report/notify.mjs";
+import { answerQuestion, topicOf } from "./answers.mjs";
+
+export const POLL_SECONDS = 25;
+// getUpdates returns at most this many, so a full batch means more may be waiting.
+export const BATCH_LIMIT = 100;
+const SEND_TIMEOUT_MS = 30_000;
+const FIRST_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 30_000;
+
+export const HELP_TEXT = [
+  "You can ask me about the last report:",
+  "- what was rejected?",
+  "- what needs a human?",
+  "- what went wrong?",
+  "- what changed?",
+  "- is the integrity chain verified?",
+  "/report sends the whole report. /help shows this list.",
+].join("\n");
+export const NOT_TEXT = "I only read text.";
+
+export class TelegramError extends Error {}
+export class NetworkError extends Error {}
+
+function readOffset(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return 0;
+    throw new Error(`could not read offset file ${file}: ${error?.code ?? "read error"}`);
+  }
+  let offset;
+  try {
+    offset = JSON.parse(text)?.offset;
+  } catch {
+    offset = undefined;
+  }
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error(`offset file ${file} does not hold an offset`);
+  return offset;
+}
+
+function saveOffset(file, offset) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.${crypto.randomBytes(6).toString("hex")}.tmp`;
+  writeFileAtomic(file, `${JSON.stringify({ offset })}\n`, { mode: 0o600, temp });
+}
+
+// Why a message is not acted on, or null when it is the operator's own private chat.
+function refusal(message, chat) {
+  if (!message) return "not_a_message";
+  if (message.chat?.type !== "private") return "not_private_chat";
+  if (String(message.chat.id) !== chat) return "wrong_chat";
+  if (message.from?.id === undefined) return "missing_sender";
+  if (String(message.from.id) !== chat) return "wrong_sender";
+  return null;
+}
+
+export function createAssistant({
+  env = process.env,
+  chatId,
+  buildReport,
+  fetch = globalThis.fetch,
+  journalFile,
+  offsetFile,
+  now = () => new Date().toISOString(),
+  sleep = (ms, signal) => delay(ms, undefined, { signal }),
+  log = console.log,
+}) {
+  if (!isSet(env?.[ENV.TELEGRAM_TOKEN])) throw new Error(`${ENV.TELEGRAM_TOKEN} is not set`);
+  if (!isSet(chatId)) throw new Error("the Telegram chat id is not set");
+  const chat = String(chatId).trim();
+  const token = () => String(env[ENV.TELEGRAM_TOKEN]).trim();
+  const clean = (text) => stripControls(redact(text, [token(), env[ENV.TELEGRAM_TOKEN]])).replace(/\s+/g, " ");
+
+  async function call(method, { query = "", body, signal, timeoutMs }) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    let status;
+    let answer;
+    try {
+      const response = await fetch(`${TELEGRAM_HOST}/bot${token()}/${method}${query}`, {
+        ...(body === undefined
+          ? { method: "GET" }
+          : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      status = response.status;
+      try {
+        answer = await response.json();
+      } catch (error) {
+        // A success whose body was cut off is a network fault; an error page keeps its status.
+        if (status >= 200 && status < 300) throw error;
+      }
+    } catch (error) {
+      // Only the message: the error's cause may hold the URL.
+      throw new NetworkError(clean(`telegram ${method} could not be reached: ${error?.message ?? error}`));
+    }
+    if (status < 200 || status >= 300 || answer?.ok !== true) {
+      const description = typeof answer?.description === "string" ? answer.description : "no description";
+      throw new TelegramError(clean(`telegram ${method} failed with status ${status}: ${description}`));
+    }
+    return answer.result;
+  }
+
+  function journal(entry) {
+    fs.mkdirSync(path.dirname(journalFile), { recursive: true });
+    fs.appendFileSync(journalFile, `${JSON.stringify({ at: String(now()), ...entry })}\n`);
+  }
+
+  async function answerTo(message) {
+    if (typeof message.text !== "string") return { topic: "non_text", text: NOT_TEXT };
+    const text = message.text.trim();
+    const command = text.split(/\s/, 1)[0].split("@", 1)[0].toLowerCase();
+    if (command === "/start" || command === "/help") return { topic: "help", text: HELP_TEXT };
+    const report = await buildReport();
+    if (command === "/report") return { topic: "report", text: renderPlainText(report) };
+    return { topic: topicOf(text) ?? "unknown", text: answerQuestion(text, report) };
+  }
+
+  async function reply(updateId, message, signal) {
+    const { topic, text } = await answerTo(message);
+    const entry = { updateId, messageId: message.message_id, topic, outboundIds: [] };
+    try {
+      for (const chunk of splitMessage(stripControls(text))) {
+        const sent = await call("sendMessage", {
+          body: { chat_id: chat, text: chunk, disable_web_page_preview: true, reply_to_message_id: message.message_id },
+          signal,
+          timeoutMs: SEND_TIMEOUT_MS,
+        });
+        entry.outboundIds.push(sent?.message_id ?? null);
+      }
+    } catch (error) {
+      journal({ ...entry, status: "failed" });
+      throw error;
+    }
+    journal({ ...entry, status: "replied" });
+  }
+
+  // One getUpdates call and everything it returns. The offset moves past an update only once it was
+  // answered or deliberately ignored; a failure throws and leaves it to be fetched again.
+  async function pollOnce({ signal, waitSeconds = POLL_SECONDS } = {}) {
+    const query = new URLSearchParams({
+      timeout: String(waitSeconds),
+      allowed_updates: JSON.stringify(["message"]),
+      offset: String(readOffset(offsetFile)),
+    });
+    const updates = await call("getUpdates", { query: `?${query}`, signal, timeoutMs: (waitSeconds + 15) * 1000 });
+    const summary = { received: 0, replied: 0, ignored: 0 };
+    for (const update of Array.isArray(updates) ? updates : []) {
+      if (signal?.aborted) break;
+      if (!Number.isSafeInteger(update?.update_id)) continue;
+      summary.received += 1;
+      const reason = refusal(update.message, chat);
+      if (reason === null) {
+        await reply(update.update_id, update.message, signal);
+        summary.replied += 1;
+      } else {
+        journal({ updateId: update.update_id, status: "ignored", reason });
+        summary.ignored += 1;
+      }
+      saveOffset(offsetFile, update.update_id + 1);
+    }
+    return summary;
+  }
+
+  // Polls until the signal aborts. A network fault is retried with a growing pause; anything else,
+  // a Telegram error above all, is thrown and ends the loop.
+  async function run({ signal } = {}) {
+    let backoff = FIRST_BACKOFF_MS;
+    while (!signal?.aborted) {
+      try {
+        await pollOnce({ signal });
+        backoff = FIRST_BACKOFF_MS;
+      } catch (error) {
+        if (signal?.aborted) return;
+        if (!(error instanceof NetworkError)) throw error;
+        log(`assistant: ${error.message}; retrying in ${backoff / 1000}s`);
+        try {
+          await sleep(backoff, signal);
+        } catch (failure) {
+          if (signal?.aborted) return;
+          throw failure;
+        }
+        backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+      }
+    }
+  }
+
+  return { pollOnce, run };
+}
