@@ -26,6 +26,7 @@ import { buildMorningReport, renderMarkdown, stripControls } from "./report/morn
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
+import { BATCH_LIMIT, createAssistant } from "./assistant/telegram-listener.mjs";
 import { SetupUsageError, runSetup } from "./setup/wizard.mjs";
 import { dryRun } from "./report/adapters/dry-run.mjs";
 import { redactText } from "./harness/redact.mjs";
@@ -78,6 +79,7 @@ const USAGE = `usage:
   node ops/cli.mjs connect accept [--yes]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
+  node ops/cli.mjs assistant [--once] [--runs <dir>] [--repo <dir>]
   node ops/cli.mjs doctor [--only <group>]... [--json] [--strict] [--offline] [--probe] [--home <dir>] [--user <id>]
   node ops/cli.mjs setup [--only <group>]... [--from-env] [--reconfigure] [--home <dir>] [--user <id>]
 chores: ${Object.keys(chores).join(", ")}`;
@@ -91,6 +93,7 @@ const COMMANDS = {
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
+  assistant: { handler: assistantCommand, flags: ["repo", "runs", "once"] },
   // repoIsName: the doctor reads no connection through the CLI; its own checks report what is wrong with it.
   doctor: { handler: doctorCommand, flags: ["only", "json", "strict", "offline", "probe", "home", "user"], repoIsName: true },
   setup: { handler: setupCommand, flags: ["only", "from-env", "reconfigure", "home", "user"], repoIsName: true },
@@ -123,7 +126,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget", "no-preflight"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget", "no-preflight", "once"]);
 // Flags that may be given more than once: their value is a list.
 const REPEATABLE_FLAGS = new Set(["protect", "only", "note"]);
 
@@ -996,9 +999,7 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   if (flags.test === true) {
     report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
-    const built = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
-    // Redacted here, before any use: records written before redaction existed may hold a secret.
-    report = redactReport(built, { env });
+    report = buildRunReport({ runs, since, until, now, env });
     process.stdout.write(renderMarkdown(report));
     if (jsonFile !== undefined) writeReportJson(jsonFile, report);
   }
@@ -1016,6 +1017,79 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   for (const result of results) log(describeDelivery(result));
   if (targets.includes("dry-run")) log(`dry-run files: ${outDir}`);
   return results.some((r) => r.status === "failed") ? 1 : 0;
+}
+
+// The report of one runs directory, as the report command and the assistant use it.
+function buildRunReport({ runs, since, until, now, env }) {
+  const built = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
+  // Redacted here, before any use: records written before redaction existed may hold a secret.
+  return redactReport(built, { env });
+}
+
+// The start of the last overnight window: the latest local time at which the configured hour struck.
+function overnightSince(now) {
+  let hour = 18;
+  try {
+    const set = JSON.parse(fs.readFileSync(path.join(here, "nightshift.report.json"), "utf8")).window?.overnightFromHour;
+    if (Number.isInteger(set) && set >= 0 && set <= 23) hour = set;
+  } catch {
+    // No readable window setting: the default hour.
+  }
+  const at = new Date(now);
+  const start = new Date(at);
+  start.setHours(hour, 0, 0, 0);
+  if (start > at) start.setDate(start.getDate() - 1);
+  return start.toISOString();
+}
+
+// Answers the operator's Telegram questions about the last report until interrupted. With --once,
+// handles what is pending and exits. The second argument exists for tests.
+export async function assistantCommand({ target, flags, repo, runsDir }, deps = {}) {
+  if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
+  const { fetch = globalThis.fetch, now = () => new Date().toISOString(), log = console.log } = deps;
+  const runs = path.resolve(flags.runs ?? runsDir);
+  const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
+  const config = deps.config ?? loadReportConfig(path.join(here, "nightshift.report.json"));
+  const { chatId } = config.telegram;
+  const missing = [];
+  if (!env[ENV.TELEGRAM_TOKEN]?.trim()) missing.push(ENV.TELEGRAM_TOKEN);
+  if (!chatId) missing.push("telegram.chatId in ops/nightshift.report.json");
+  if (missing.length > 0) {
+    log(`assistant: cannot start, missing ${missing.join(" and ")}`);
+    return 1;
+  }
+
+  const assistant = createAssistant({
+    env,
+    chatId,
+    fetch,
+    now,
+    log,
+    journalFile: path.join(runs, "assistant", "journal.jsonl"),
+    offsetFile: path.join(runs, "assistant", "offset.json"),
+    buildReport: () => buildRunReport({ runs, since: overnightSince(now()), now, env }),
+  });
+  const stop = new AbortController();
+  const interrupt = () => stop.abort();
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", interrupt);
+  log(`assistant: listening for chat id ending ${String(chatId).slice(-4)}`);
+  try {
+    if (flags.once === true) {
+      let summary;
+      do summary = await assistant.pollOnce({ signal: stop.signal, waitSeconds: 0 });
+      while (summary.received >= BATCH_LIMIT && !stop.signal.aborted);
+    } else {
+      await assistant.run({ signal: stop.signal });
+    }
+    return 0;
+  } catch (error) {
+    log(`assistant: stopped: ${redactText(error?.message ?? error, { env })}`);
+    return 1;
+  } finally {
+    process.removeListener("SIGINT", interrupt);
+    process.removeListener("SIGTERM", interrupt);
+  }
 }
 
 // Checks every prerequisite and prints one line for each. The second argument exists for tests.
