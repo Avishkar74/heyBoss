@@ -310,7 +310,7 @@ test("the log is append-only with events in order and ISO timestamps", async () 
   const text = fs.readFileSync(second.paths.log, "utf8");
   assert.ok(text.startsWith(before), "earlier lines are kept unchanged");
   const log = readLog(second.paths.log);
-  assert.deepEqual(log.map((e) => e.event), ["run_start", "step_start", "step_done", "run_resumed", "step_skipped"]);
+  assert.deepEqual(log.map((e) => e.event), ["run_start", "step_start", "step_done", "process_stopped", "run_resumed", "step_skipped"]);
   for (const e of log) {
     assert.match(e.ts, ISO);
     assert.equal(new Date(e.ts).toISOString(), e.ts);
@@ -320,9 +320,9 @@ test("the log is append-only with events in order and ISO timestamps", async () 
   assert.equal(log[0].chore, "c");
   assert.equal(log[1].step, "a");
   assert.equal(log[1].attempts, 1);
-  assert.deepEqual(log[3].completed, ["a"]);
-  assert.equal(log[3].resumes, 1);
-  assert.equal(log[4].step, "a");
+  assert.deepEqual(log[4].completed, ["a"]);
+  assert.equal(log[4].resumes, 1);
+  assert.equal(log[5].step, "a");
 });
 
 test("appendLog uses the injected clock and creates the directory", () => {
@@ -474,6 +474,7 @@ test("SIGKILL mid-step: resume reruns the killed step as attempt 2 and skips don
     "step_start:first", "step_done:first",
     "step_start:second", "step_done:second",
     "step_start:hang",
+    "process_stopped:hang",
     "run_resumed",
     "step_skipped:first", "step_skipped:second",
     "step_start:hang", "step_done:hang",
