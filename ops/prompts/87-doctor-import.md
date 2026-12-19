@@ -1,0 +1,3 @@
+You write all code. Do not run tests; `node --check` is fine. No NOSONAR. Never loosen an assertion.
+
+Bug in prompt 86's output: ops/doctor/index.mjs line 6 imports `resolveLauncher` from "../agents/omega-agents.mjs", but it is exported from "../agents/model-advisor.mjs" (line 25). That made ops/test/doctor.test.mjs fail to load. Fix the import, then check EVERY other import in ops/doctor/*.mjs and ops/test/doctor.test.mjs against the real export lists of the target modules (grep `export` in each target file), and fix any other name that does not exist. Also confirm no module in ops/doctor imports a name that only exists in a test helper. Report each import you checked and what you changed.

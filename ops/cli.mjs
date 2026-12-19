@@ -17,6 +17,7 @@ import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
+import { DoctorUsageError, diagnose, renderText } from "./doctor/index.mjs";
 import { buildMorningReport, renderMarkdown, stripControls } from "./report/morning.mjs";
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
@@ -72,6 +73,7 @@ const USAGE = `usage:
   node ops/cli.mjs connect accept [--yes]
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
+  node ops/cli.mjs doctor [--only <group>]... [--json] [--strict] [--offline] [--probe] [--home <dir>] [--user <id>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -83,6 +85,8 @@ const COMMANDS = {
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
+  // repoIsName: the doctor reads no connection through the CLI; its own checks report what is wrong with it.
+  doctor: { handler: doctorCommand, flags: ["only", "json", "strict", "offline", "probe", "home", "user"], repoIsName: true },
   // Here --repo names a GitHub repository (owner/name), not a local directory.
   connect: {
     handler: connectCommand,
@@ -112,9 +116,9 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe"]);
 // Flags that may be given more than once: their value is a list.
-const REPEATABLE_FLAGS = new Set(["protect"]);
+const REPEATABLE_FLAGS = new Set(["protect", "only"]);
 
 export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
 export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
@@ -904,6 +908,21 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   return results.some((r) => r.status === "failed") ? 1 : 0;
 }
 
+// Checks every prerequisite and prints one line for each. The second argument exists for tests.
+export async function doctorCommand({ target, flags, home }, deps = {}) {
+  if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
+  const log = deps.log ?? ((line) => console.log(line));
+  let report;
+  try {
+    report = await diagnose({ ...flags, home: flags.home ?? home }, deps);
+  } catch (error) {
+    if (error instanceof DoctorUsageError) throw new UsageError(error.message);
+    throw error;
+  }
+  log(flags.json === true ? JSON.stringify(report, null, 2) : renderText(report));
+  return report.summary.exitCode;
+}
+
 // The report object as built, for readers such as the voice bridge. Delivery is not affected.
 function writeReportJson(file, report) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1055,7 +1074,8 @@ function parseCommandLine(argv) {
       continue;
     }
     const name = argv[i].slice(2);
-    if (BOOLEAN_FLAGS.has(name)) {
+    // --json takes a file for report and nothing for doctor.
+    if (BOOLEAN_FLAGS.has(name) || (name === "json" && words[0] === "doctor")) {
       flags[name] = true;
       continue;
     }
