@@ -1039,6 +1039,8 @@ async function commitAndPush({ repo, sessionId, remote, branchFlag, cycle, entry
     : [];
   paths.push(...cycleDirs);
   if (fs.existsSync(path.join(repo, "runs", "attestations.jsonl"))) paths.push("runs/attestations.jsonl");
+  // The kept patch stays local by operator decision: only its attested hash is published, through the chain.
+  paths.push(":(exclude,glob)runs/**/change.patch", ":(exclude,glob)runs/**/*.tmp");
   await git(repo, ["add", "-f", "--", ...paths]);
   const committed = (await git(repo, ["diff", "--cached", "--name-only", "--", ...paths])) !== "";
   if (committed) {

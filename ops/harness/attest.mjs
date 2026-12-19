@@ -33,7 +33,7 @@ function sleep(ms) {
 }
 
 // Windows can refuse a rename or read while another process briefly holds the file open.
-function retrying(action) {
+export function retrying(action) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return action();

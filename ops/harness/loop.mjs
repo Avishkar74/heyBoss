@@ -183,7 +183,8 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       // Everything is already committed, as after an interrupted earlier try.
       return { commit: headCommit !== wt.baseCommit ? headCommit : null };
     };
-    // Logged inside the step, so a resume that skips the step does not repeat the event.
+    // Logged inside the step, so a resume that skips the step does not repeat the event. A step killed after
+    // the log and before its state is saved runs again, and then the event appears twice.
     const { commit } = await judgingStep("commit", async () => {
       const frozen = await freeze();
       if (frozen.commit) rec.log("change_committed", { commit: frozen.commit });
@@ -235,8 +236,10 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     // Attest while the commit still exists, then dispose of the work.
     try {
       record.attestation = await rec.step("attest", () => {
+        const entry = findEntry() ?? appendAttestation(attestFile, { runId, chore: chore.name, ...attestationFields(record, wt) }, now);
+        // Only after the entry exists, so the log never claims an append that failed.
         rec.log("decision_recorded", { decision });
-        return findEntry() ?? appendAttestation(attestFile, { runId, chore: chore.name, ...attestationFields(record, wt) }, now);
+        return entry;
       });
     } catch (error) {
       if (error?.code === "chain_broken" && wt) await discard(repo, wt, env);

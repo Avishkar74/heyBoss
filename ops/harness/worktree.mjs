@@ -135,17 +135,23 @@ export async function diffText(wt, env) {
 // Larger than any diff that is kept, so the size reported for an oversized one is still meaningful.
 const MAX_DIFF_BYTES = 64 * 1024 * 1024;
 
-// The diff from the base commit to `commit`: its text and its NUL separated --numstat listing.
-export async function commitDiff(wt, commit, env, { run: exec = run } = {}) {
+// The diff from the base commit to `commit`: its text, its NUL separated --numstat listing, and whether
+// either one filled the collection cap and so may be cut short.
+export async function commitDiff(wt, commit, env, { run: exec = run, maxBytes = MAX_DIFF_BYTES } = {}) {
   const read = async (extra) => {
     const args = ["diff", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", ...extra, `${wt.baseCommit}..${commit}`, "--"];
-    const result = await exec("git", hardened(args), { cwd: wt.path, env, timeoutMs: GIT_TIMEOUT_MS, maxBytes: MAX_DIFF_BYTES });
+    const result = await exec("git", hardened(args), { cwd: wt.path, env, timeoutMs: GIT_TIMEOUT_MS, maxBytes });
     if (result.code !== 0) {
-      throw new Error(`git diff failed: ${result.stderr.trim()} (exit ${result.code}, timedOut ${result.timedOut === true})`);
+      const error = new Error(`git diff failed: ${result.stderr.trim()} (exit ${result.code}, timedOut ${result.timedOut === true})`);
+      if (result.timedOut === true) error.code = "ETIMEDOUT";
+      throw error;
     }
     return result.stdout;
   };
-  return { text: await read([]), numstat: await read(["--numstat", "-z"]) };
+  const text = await read([]);
+  const numstat = await read(["--numstat", "-z"]);
+  const truncated = [text, numstat].some((out) => Buffer.byteLength(out, "utf8") >= maxBytes);
+  return { text, numstat, truncated };
 }
 
 // Stages everything, commits with the nightshift identity, and returns the new HEAD sha.
