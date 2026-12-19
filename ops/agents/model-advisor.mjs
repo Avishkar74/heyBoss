@@ -12,8 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { run as runProcess } from "../harness/util.mjs";
 import { redactText } from "../harness/redact.mjs";
-
-const DEFAULT_MODEL = "claude-opus-5-5";
+import { DEFAULT_RUN_MODEL, mentionsLimit } from "../harness/budget.mjs";
 const DEFAULT_BACKEND = "claude-code";
 const DEFAULT_TIMEOUT_MS = 180000;
 const OUTPUT_CAP_BYTES = 1000000;
@@ -66,13 +65,23 @@ export function parseTurn(stdout) {
       if (event && event.kind === COMPLETED_EVENT) completed = event;
     }
     const meta = completed?.metadata ?? {};
+    const usage = tokenCounts(value.usage) ?? tokenCounts(meta.usage) ?? tokenCounts(completed?.usage);
     return {
+      ...(usage ? { usage } : {}),
       content: value.content,
       providerId: typeof meta.providerId === "string" && meta.providerId !== "" ? meta.providerId : null,
       api: typeof meta.api === "string" && meta.api !== "" ? meta.api : null,
     };
   }
   return null;
+}
+
+// Token counts where a turn carries them under either usual spelling; null otherwise.
+function tokenCounts(usage) {
+  const input = usage?.inputTokens ?? usage?.input_tokens;
+  const output = usage?.outputTokens ?? usage?.output_tokens;
+  const isCount = (n) => Number.isInteger(n) && n >= 0;
+  return isCount(input) && isCount(output) ? { input, output } : null;
 }
 
 // The first JSON object in a model's text, tolerating prose or a code fence around it; null when none.
@@ -129,7 +138,7 @@ function apiKeyIsSet(env) {
 }
 
 export function createAdvisor({
-  model = DEFAULT_MODEL,
+  model = DEFAULT_RUN_MODEL,
   backend = DEFAULT_BACKEND,
   run,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -203,10 +212,15 @@ export function createAdvisor({
       if (!result || typeof result !== "object") return fail("omega returned no result");
       if (result.timedOut) return fail(`omega did not answer within ${timeoutMs} ms`);
       if (result.unavailable) return fail("omega launcher not found");
-      if (result.code !== 0) return fail(`omega exited with code ${result.code}`);
+      // Looked for only when the turn failed, so a judgement that talks about limits is not mistaken.
+      const limited = () => {
+        const last = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trimEnd().split(/\r?\n/).slice(-5).join("\n");
+        return mentionsLimit(last) ? { limitHit: true } : {};
+      };
+      if (result.code !== 0) return fail(`omega exited with code ${result.code}`, limited());
 
       const turn = parseTurn(result.stdout);
-      if (!turn) return fail("no JSON result line in omega's output");
+      if (!turn) return fail("no JSON result line in omega's output", limited());
       // The model that answered is the one the turn reports, never the one that was asked for.
       if (!turn.providerId) return fail("the turn reported no providerId");
       return {
@@ -214,6 +228,7 @@ export function createAdvisor({
         text: redactText(turn.content, { env }),
         providerId: turn.providerId,
         api: turn.api,
+        ...(turn.usage ? { usage: turn.usage } : {}),
         ms: Date.now() - started,
       };
     } catch {

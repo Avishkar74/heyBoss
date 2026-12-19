@@ -9,8 +9,10 @@ import { fileURLToPath } from "node:url";
 import { chores } from "./chores/index.mjs";
 import { runChore } from "./harness/loop.mjs";
 import { runSchedule } from "./harness/schedule.mjs";
+import { startKeepAwake } from "./harness/keepawake.mjs";
 import { appendLog, readState, findUnfinished } from "./harness/runrecord.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
+import { budgetSettings, createGovernor, modelPolicy } from "./harness/budget.mjs";
 import { createSonarCloud } from "./harness/sonar.mjs";
 import { strippedEnv } from "./harness/env.mjs";
 import { run } from "./harness/util.mjs";
@@ -68,7 +70,7 @@ const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
+           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--note "<text>"]...
   node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
            [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
   node ops/cli.mjs connect accept [--yes]
@@ -83,7 +85,7 @@ const COMMANDS = {
   resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only"], usesLocalPath: true },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "install-command", "rules-only"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "install-command", "rules-only", "no-budget", "note"],
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
@@ -119,9 +121,9 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget"]);
 // Flags that may be given more than once: their value is a list.
-const REPEATABLE_FLAGS = new Set(["protect", "only"]);
+const REPEATABLE_FLAGS = new Set(["protect", "only", "note"]);
 
 export const MODE_ADVISOR = "triage and review: Claude advisor (omega claude-code backend), rules as fallback";
 export const MODE_RULES_FLAG = "triage and review: rules only (--rules-only)";
@@ -151,20 +153,39 @@ function invokedDirectly() {
 // rules alone. Rules only when asked for (--rules-only or NIGHTSHIFT_RULES_ONLY=1) or when the advisor's
 // own provider guard would refuse the call. The model is never called here.
 // Returns the startOmega options and the one line that names the mode.
-export function omegaOptions({ flags = {}, env = process.env, makeAdvisor = createAdvisor } = {}) {
+export function omegaOptions({ flags = {}, env = process.env, makeAdvisor = createAdvisor, model } = {}) {
   if (flags["rules-only"] === true || env?.NIGHTSHIFT_RULES_ONLY === "1") {
     return { options: { useJudgement: false }, description: MODE_RULES_FLAG };
   }
-  const advisor = makeAdvisor({ env });
+  const advisor = makeAdvisor(model === undefined ? { env } : { env, model });
   if (!advisor.check().ok) return { options: { useJudgement: false }, description: MODE_RULES_API_KEY };
   return { options: { advisor, useJudgement: true }, description: MODE_ADVISOR };
 }
 
 // Decides the mode once and prints it, so every run of a command (every cycle of a schedule) uses the same.
-function announceMode(flags) {
-  const { options, description } = omegaOptions({ flags });
+function announceMode(flags, session) {
+  let config;
+  try {
+    config = session.config();
+  } catch {
+    // Reported where the config is needed; the advisor keeps its default model until then.
+  }
+  const { options, description } = omegaOptions({ flags, model: config && modelPolicy(config).advisorModel });
   console.log(description);
   return options;
+}
+
+// Refuses to start anything whose configured models break the policy.
+function enforceModelPolicy(session) {
+  const { problem } = modelPolicy(session.config());
+  if (problem) throw new Error(problem);
+}
+
+// The builder's options: the config's, with the policy's model and effort filled in.
+export function builderOptions(config) {
+  const { tirionModel, reasoningEffort, problem } = modelPolicy(config);
+  if (problem) throw new Error(problem);
+  return { ...config.tirion, model: tirionModel, reasoningEffort };
 }
 
 /**
@@ -349,12 +370,13 @@ function reportChanged(session, ...logDirs) {
 export async function runCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
-  const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
+  const omegaMode = announceMode(flags, session);
   // A run id that already has a record continues that run.
   assertRecordIsFor(path.join(runsDir, runId), runId, chore);
   checkBaseline(path.join(runsDir, runId), session);
   checkAnchor(home, session);
+  enforceModelPolicy(session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
   return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
@@ -386,10 +408,11 @@ export async function resumeCommand({ target, flags, repo, home, runsDir, sessio
     return 1;
   }
   const chore = knownChore(state.chore);
-  const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
+  const omegaMode = announceMode(flags, session);
   checkBaseline(path.join(runsDir, runId), session);
   checkAnchor(home, session);
+  enforceModelPolicy(session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
   return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
@@ -412,10 +435,21 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
 
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
-  const omegaMode = announceMode(flags);
   session ??= openSession({ home, configFile: deps.configFile });
+  const omegaMode = announceMode(flags, session);
   checkBaseline(dir, session);
   checkAnchor(home, session);
+  enforceModelPolicy(session);
+  const { budget } = session.config();
+  let governor;
+  if (budget && flags["no-budget"] === true) {
+    console.log("budget: governor turned off (--no-budget)");
+    appendLog(path.join(dir, "log.ndjson"), "budget_disabled", { runId: sessionId });
+  } else if (budget) {
+    const snapshotFile = path.resolve(home ?? repo, budgetSettings(budget).snapshotFile);
+    console.log(printable(`budget: usage snapshot file ${snapshotFile}`));
+    governor = createGovernor({ budget, snapshotFile });
+  }
   const currentDefaults = () => connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   let announced = announceDefaults(await currentDefaults());
   recordBaseline(dir, session);
@@ -427,11 +461,23 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   const stopped = new Promise((_, reject) => {
     stop = reject;
   });
+  // Held only when the caller supplies it (the command line does), so importing this starts no process.
+  let awake;
+  const keepAwake =
+    deps.keepAwake &&
+    (async (options) => {
+      awake = await deps.keepAwake(options);
+      console.log(printable(`keep-awake: ${awake.held ? "held" : "NOT held"} (${awake.method}): ${awake.reason}`));
+      return awake;
+    });
   const schedule = runSchedule({
     dir,
     sessionId,
     hours,
     everyMs,
+    governor,
+    keepAwake,
+    notes: flags.note,
     runCycle: async ({ runId }) => {
       try {
         session.verify();
@@ -441,8 +487,16 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         // A cycle cut short by a restart has a record of its own.
         checkBaseline(path.join(runsDir, runId), session);
         try {
-          const { decision, reason, resumed } = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
-          return { decision, reason, resumed };
+          const record = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+          const { decision, reason, resumed, modelUsage, limitHits } = record;
+          // A build's limit ends the cycle; an advisor's only made the rules decide.
+          return {
+            decision,
+            reason,
+            resumed,
+            ...(modelUsage?.length ? { usage: modelUsage } : {}),
+            ...(limitHits?.length ? { limitHits } : {}),
+          };
         } finally {
           changed = reportChanged(session, path.join(runsDir, runId), dir) || changed;
         }
@@ -460,7 +514,13 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         ? undefined
         : ({ cycle, entry }) => publishCycle({ repo, sessionId, remote, branchFlag: flags["publish-branch"], cycle, entry }),
   });
-  const { cycles } = await Promise.race([schedule, stopped]);
+  let cycles;
+  try {
+    ({ cycles } = await Promise.race([schedule, stopped]));
+  } finally {
+    // A stopped session leaves runSchedule unsettled, so its own release is never reached.
+    awake?.release?.();
+  }
 
   console.log(`\nsession ${sessionId}: ${cycles.length} cycle(s)`);
   for (const entry of cycles) console.log(`  ${describeCycle(entry)}`);
@@ -1042,7 +1102,8 @@ async function commitAndPush({ repo, sessionId, remote, branchFlag, cycle, entry
   await git(repo, ["add", "-f", "--", ...paths]);
   const committed = (await git(repo, ["diff", "--cached", "--name-only", "--", ...paths])) !== "";
   if (committed) {
-    const outcome = entry.ok ? entry.summary.decision : "FAILED";
+    const ran = entry.ok ? entry.summary?.decision : "FAILED";
+    const outcome = entry.throttled ? "throttled" : ran;
     const message = `log: ${sessionId} cycle ${cycle} ${outcome} ${new Date().toISOString()}`;
     // The paths keep anything else that happens to be staged out of this commit.
     await git(repo, ["commit", "-q", "-m", message, "--", ...paths]);
@@ -1077,7 +1138,7 @@ async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults, sessio
   // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
   // fails the gate.
   const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
-  const builder = createTirionBuilder({ ...config.tirion });
+  const builder = createTirionBuilder(builderOptions(config));
   const omega = await (deps.startOmega ?? startOmega)({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, ...omegaMode });
   try {
     const record = await (deps.runChore ?? runChore)({
@@ -1104,11 +1165,13 @@ function printRun(record, attestFile) {
   if (commit) console.log(`commit:    ${commit}  ${decision === "accept" ? `(branch ${branch})` : "(discarded)"}`);
   for (const stage of gate?.stages ?? []) console.log(`  ${stage.status.padEnd(11)} ${stage.name}`);
   const chain = JSON.stringify(verifyChain(attestFile));
-  console.log(`attestation #${attestation.seq} ${attestation.hash.slice(0, 16)}...  chain: ${chain}`);
-  console.log(`report: ${report}`);
+  if (attestation) console.log(`attestation #${attestation.seq} ${attestation.hash.slice(0, 16)}...  chain: ${chain}`);
+  else console.log(`attestation: none, no change was judged  chain: ${chain}`);
+  if (report) console.log(`report: ${report}`);
 }
 
-function describeCycle({ cycle, ok, summary, error }) {
+function describeCycle({ cycle, ok, summary, error, throttled, reason }) {
+  if (throttled) return `cycle ${cycle}: THROTTLED: ${reason}`;
   if (!ok) return `cycle ${cycle}: FAILED: ${error}`;
   return `cycle ${cycle}: ${summary.decision.toUpperCase()}: ${summary.reason}${summary.resumed ? " (resumed)" : ""}`;
 }
@@ -1186,7 +1249,8 @@ if (invokedDirectly()) {
     // Read before anything runs; a build cannot change what this session works from.
     const session = fromConnection ? openSession({ home }) : undefined;
     const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection, session });
-    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session });
+    const deps = handler === scheduleCommand ? { keepAwake: startKeepAwake } : undefined;
+    exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session }, deps);
   } catch (error) {
     if (error instanceof UsageError) {
       console.error(`${error.message}\n${USAGE}`);

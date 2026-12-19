@@ -48,7 +48,7 @@ test("ask parses the JSON line after the notice and reports the turn's providerI
   assert.ok(Number.isInteger(answer.ms));
   const { args } = calls[0];
   assert.equal(args[0], "chat");
-  assert.deepEqual(args.slice(1, 5), ["--backend", "claude-code", "--model", "claude-opus-5-5"]);
+  assert.deepEqual(args.slice(1, 5), ["--backend", "claude-code", "--model", "claude-sonnet-5-5"]);
   assert.ok(args.includes("--json") && args.includes("--solo") && args.includes("--no-tui"));
   assert.equal(args.at(-1), "SYSTEM\n\nUSER");
 });
