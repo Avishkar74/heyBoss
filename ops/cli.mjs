@@ -75,7 +75,7 @@ const USAGE = `usage:
   node ops/cli.mjs report [--runs <dir>] [--since <iso>] [--until <iso>] [--to <target>[,<target>...]] [--test] [--out <dir>] [--json <file>] [--repo <dir>]
            targets: dry-run (default), telegram; --test sends one test line instead of the report
   node ops/cli.mjs doctor [--only <group>]... [--json] [--strict] [--offline] [--probe] [--home <dir>] [--user <id>]
-  node ops/cli.mjs setup [--only <group>]... [--from-env] [--reconfigure] [--home <dir>]
+  node ops/cli.mjs setup [--only <group>]... [--from-env] [--reconfigure] [--home <dir>] [--user <id>]
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
@@ -89,7 +89,7 @@ const COMMANDS = {
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
   // repoIsName: the doctor reads no connection through the CLI; its own checks report what is wrong with it.
   doctor: { handler: doctorCommand, flags: ["only", "json", "strict", "offline", "probe", "home", "user"], repoIsName: true },
-  setup: { handler: setupCommand, flags: ["only", "from-env", "reconfigure", "home"], repoIsName: true },
+  setup: { handler: setupCommand, flags: ["only", "from-env", "reconfigure", "home", "user"], repoIsName: true },
   // Here --repo names a GitHub repository (owner/name), not a local directory.
   connect: {
     handler: connectCommand,

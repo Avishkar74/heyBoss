@@ -314,9 +314,7 @@ test("github without a client id prints the OAuth App steps", async (t) => {
   await refused(w, 1, () => w.setup("github"), /Enable Device Flow[\s\S]*NIGHTSHIFT_GITHUB_CLIENT_ID/);
 });
 
-test("Google groups are not in this version, and unknown groups are a usage error", async (t) => {
+test("unknown groups are a usage error", async (t) => {
   const w = world(t);
-  for (const group of ["google", "gmail", "calendar"]) assert.equal(await w.setup(group), 2);
-  assert.match(w.text(), /not in this version/);
   await assert.rejects(w.setup("nope"), /valid groups: tirion, omega, sonar, github, telegram, slack, discord/);
 });

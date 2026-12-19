@@ -9,11 +9,14 @@ import { run } from "../harness/util.mjs";
 import { TELEGRAM_HOST } from "../report/adapters/telegram.mjs";
 import { envTempFile, isSavableValue, loadEnvFile, saveSecret, writeFileAtomic } from "../report/envfile.mjs";
 import { ENV, loadReportConfig, secretsIn } from "../report/notify.mjs";
+import { isValidUserId } from "../report/connections.mjs";
+import { configureGoogle, doctorStore, GOOGLE_DOCTOR_GROUPS, GOOGLE_STEPS, googleStore } from "./google.mjs";
 import { Interrupted, readLine } from "./prompt.mjs";
 import { DISCORD_STEPS, GITHUB_APP_STEPS, OMEGA_STEPS, SLACK_STEPS, TELEGRAM_STEPS, TIRION_STEPS, sonarSteps } from "./steps.mjs";
 
-export const SETUP_GROUPS = Object.freeze(["tirion", "omega", "sonar", "github", "telegram", "slack", "discord"]);
-const LATER_GROUPS = new Set(["google", "gmail", "calendar"]);
+export const SETUP_GROUPS = Object.freeze(["tirion", "omega", "sonar", "github", "telegram", "slack", "discord", "google"]);
+// Other names that select a group.
+const ALIASES = Object.freeze({ gmail: "google", calendar: "google" });
 const MANUAL = Object.freeze({ tirion: () => TIRION_STEPS, omega: () => OMEGA_STEPS, sonar: sonarSteps });
 
 const CREDENTIALS = Object.freeze({
@@ -74,10 +77,15 @@ const passes = (result) => result.status === "ok" || (result.id === "sonar-token
 const allPass = (results) => results.length > 0 && results.every(passes);
 
 function selectedGroups(only = []) {
-  const unknown = only.find((group) => !SETUP_GROUPS.includes(group) && !LATER_GROUPS.has(group));
-  if (unknown !== undefined) throw new SetupUsageError(`unknown group for --only; valid groups: ${SETUP_GROUPS.join(", ")}`);
-  return only.length === 0 ? [...SETUP_GROUPS] : SETUP_GROUPS.filter((group) => only.includes(group));
+  const named = only.map((group) => (Object.hasOwn(ALIASES, group) ? ALIASES[group] : group));
+  if (named.some((group) => !SETUP_GROUPS.includes(group))) {
+    throw new SetupUsageError(`unknown group for --only; valid groups: ${SETUP_GROUPS.join(", ")}`);
+  }
+  return named.length === 0 ? [...SETUP_GROUPS] : SETUP_GROUPS.filter((group) => named.includes(group));
 }
+
+// The doctor's names for the wizard's groups.
+const doctorGroups = (groups) => groups.flatMap((group) => (group === "google" ? GOOGLE_DOCTOR_GROUPS : [group]));
 
 function createSession(flags, deps) {
   const home = path.resolve(flags.home ?? deps.home);
@@ -115,6 +123,8 @@ function createSession(flags, deps) {
     return redactText(text, { env, extra: [...secretsIn(env), ...session.secrets] });
   };
   session.say = (text) => write(session.clean(text));
+  // Unredacted: only for the sign-in URL, which holds the client id by design.
+  session.write = write;
   const prompt = deps.prompt ?? ((question, { secret }) => readLine({ input, output, question, secret }));
   session.ask = async (question, { secret = false } = {}) => {
     try {
@@ -128,10 +138,16 @@ function createSession(flags, deps) {
 }
 
 /** The doctor's results for the groups; `env` and `reportConfig` let a candidate be judged before it is saved. */
-async function check(session, groups, { env = session.processEnv, reportConfig } = {}) {
+async function check(session, groups, { env = session.processEnv, reportConfig, user = session.flags.user } = {}) {
+  const only = doctorGroups(groups);
   const doctorDeps = { fetch: session.fetch, run: session.exec, ...session.deps.doctor, env, reportConfig };
+  const options = { home: session.home, only, probe: true };
+  if (only.some((group) => GOOGLE_DOCTOR_GROUPS.includes(group))) {
+    doctorDeps.store = doctorStore(googleStore(session));
+    if (isValidUserId(user)) options.user = user;
+  }
   // probe: a configured Omega backend is not proof, so the question is really asked.
-  const { results } = await diagnose({ home: session.home, only: groups, probe: true }, doctorDeps);
+  const { results } = await diagnose(options, doctorDeps);
   return results;
 }
 
@@ -218,8 +234,7 @@ function indentOf(text) {
   return "  ";
 }
 
-function reportText({ text, json }, group, key, id) {
-  const next = { ...json, [group]: { ...json[group], [key]: id } };
+function reportText({ text }, next) {
   let out = JSON.stringify(next, null, indentOf(text));
   if (text === "" || text.endsWith("\n")) out += "\n";
   return text.includes("\r\n") ? out.replaceAll("\n", "\r\n") : out;
@@ -350,9 +365,13 @@ async function writeValues(session, group, token, id) {
     fs: session.io,
   });
   if (String(report.json[group]?.[spec.key] ?? "") === id) return;
+  writeReport(session, report, { ...report.json, [group]: { ...report.json[group], [spec.key]: id } });
+}
+
+function writeReport(session, report, next) {
   session.io.mkdirSync(path.dirname(session.reportFile), { recursive: true });
   const mode = report.bytes === null ? 0o644 : session.io.statSync(session.reportFile).mode & 0o777;
-  writeFileAtomic(session.reportFile, reportText(report, group, spec.key, id), {
+  writeFileAtomic(session.reportFile, reportText(report, next), {
     mode,
     temp: tempFor(session, session.reportFile),
     fs: session.io,
@@ -433,7 +452,48 @@ async function credentialGroup(session, group) {
   }
 }
 
+// Own lines of .env.local through saveSecret, and the one userId key of the report file.
+async function writeGoogle(session, { clientId, clientSecret, userId }) {
+  const report = readReport(session, "google");
+  for (const [name, value] of [[ENV.GOOGLE_CLIENT_ID, clientId], [ENV.GOOGLE_CLIENT_SECRET, clientSecret]]) {
+    await saveSecret({
+      envFile: session.envFile,
+      name,
+      value,
+      isIgnored: session.deps.isIgnored ?? ((file) => gitIgnores(file, session.exec)),
+      notIgnored: notIgnoredError,
+      fs: session.io,
+    });
+  }
+  if (report.json.userId !== userId) writeReport(session, report, { ...report.json, userId });
+}
+
+async function googleGroup(session) {
+  try {
+    if (session.flags.user !== undefined && !isValidUserId(session.flags.user)) {
+      throw refuse("invalid user id: use 1-128 characters of A-Z a-z 0-9 . _ @ -; nothing was saved");
+    }
+    const results = await check(session, ["google"]);
+    if (allPass(results) && session.flags.reconfigure !== true) {
+      session.say(`[ok] google: already working - ${results.map((r) => r.detail).join("; ")}`);
+      return "ok";
+    }
+    await configureGoogle(session, { refuse, needsYou, check, showProblems, allPass, readReport, snapshot, restore, writeGoogle });
+    session.say("[ok] google: saved and checked");
+    for (const name of [ENV.GOOGLE_CLIENT_ID, ENV.GOOGLE_CLIENT_SECRET]) {
+      if (session.processEnv[name]) session.say(`warning: ${name} is set in this shell and overrides .env.local; remove it from the shell`);
+    }
+    return "ok";
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    session.say(`[${error.status}] google: ${error.message}`);
+    if (error.status === "needs you") for (const step of GOOGLE_STEPS) session.say(step);
+    return error.status;
+  }
+}
+
 async function runGroup(session, group) {
+  if (group === "google") return googleGroup(session);
   const results = await check(session, [group]);
   const manual = Object.hasOwn(MANUAL, group);
   if (allPass(results) && (manual || session.flags.reconfigure !== true)) {
@@ -456,7 +516,8 @@ async function summarize(session, groups, outcomes) {
   for (const group of SETUP_GROUPS) {
     let status = "skipped";
     if (groups.includes(group)) {
-      const passed = allPass(results.filter((result) => result.group === group));
+      const own = doctorGroups([group]);
+      const passed = allPass(results.filter((result) => own.includes(result.group)));
       const attempted = outcomes.get(group);
       if (passed && attempted !== "FAIL") status = "ok";
       else status = attempted === "FAIL" ? "FAIL" : "needs you";
@@ -468,14 +529,10 @@ async function summarize(session, groups, outcomes) {
   return open === 0 ? 0 : 1;
 }
 
-/** Runs the wizard and returns the exit code: 0 all ok, 1 something is open, 2 not available, 130 interrupted. */
+/** Runs the wizard and returns the exit code: 0 all ok, 1 something is open, 130 interrupted. */
 export async function runSetup(flags = {}, deps = {}) {
   const groups = selectedGroups(flags.only);
   const session = createSession(flags, deps);
-  if ((flags.only ?? []).some((group) => LATER_GROUPS.has(group))) {
-    session.say("not in this version");
-    return 2;
-  }
   const outcomes = new Map();
   try {
     for (const group of groups) outcomes.set(group, await runGroup(session, group));
