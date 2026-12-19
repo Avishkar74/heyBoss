@@ -203,6 +203,7 @@ class SidecarTest(unittest.TestCase):
     def test_listener_is_only_armed_when_playback_is_quiet(self):
         detector = FakeTrigger(events=[{"kind": "clap", "score": 0.9}], playback=self.playback)
         app = self.sidecar(
+            wanted="clap", experimental=True,
             opener=lambda: ("fake mic", main.FrameSource(silent_frames(10), live=False)),
             trigger_factory=lambda _name, _source: detector)
         self.reactions["trigger"] = lambda _event: app.submit(

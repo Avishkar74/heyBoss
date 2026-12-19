@@ -6,6 +6,8 @@ audio. Writes voice/live_test_result.json. No audio content is printed or stored
 python -m voice.live_test --diagnose only measures what the microphone hears for
 30 seconds and writes voice/live_diagnostic_result.json (numbers, no audio).
 It also lists every transient, at the clap threshold and at a lower probe level.
+
+Both modes are explicit experiments with the parked clap trigger and enable it themselves.
 """
 
 import argparse
@@ -49,6 +51,7 @@ LIMIT_MS = 1500
 WINDOW_SECONDS = 60.0
 BRIEFING = pathlib.Path(__file__).with_name("tests") / "briefing.txt"
 RESULT = pathlib.Path(__file__).with_name("live_test_result.json")
+EXPERIMENTAL_LINE = "EXPERIMENTAL: the clap trigger is parked and off by default"
 
 
 def evaluate(times_ms, kind):
@@ -343,7 +346,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m voice.live_test")
     parser.add_argument("--diagnose", action="store_true",
                         help="only measure microphone levels for 30 seconds")
-    if parser.parse_args(argv).diagnose:
+    args = parser.parse_args(argv)
+    _say(EXPERIMENTAL_LINE)
+    if args.diagnose:
         return run_diagnose()
     rounds = []
     listener = playback = None
@@ -355,7 +360,7 @@ def main(argv=None):
         device, output = output_device(lambda error: _say(f"No output: {short_reason(error)}"))
         playback = Playback(device=device)
         _say("Stay quiet for 2 seconds while I listen to the room.")
-        listener = build_listener("clap", _degraded)
+        listener = build_listener("clap", _degraded, experimental=True)
         if listener.kind == "hotkey":
             _say("HOTKEY MODE: timing starts at the keypress. This does not test the clap.")
         try:

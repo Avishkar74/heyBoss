@@ -43,8 +43,10 @@ async function main() {
     finish("voice/tests/wake_and_ask.wav is missing: run python -m voice.tools.make_wake_and_ask in voice/.venv");
     return;
   }
-  // The fixture is a clap, whatever VOICE_TRIGGER says in this shell.
+  // The fixture is a clap, whatever VOICE_TRIGGER says in this shell. The clap trigger is
+  // parked, so this check opts in explicitly; the sidecar inherits both variables.
   process.env.VOICE_TRIGGER = "clap";
+  process.env.VOICE_EXPERIMENTAL_AUDIO_TRIGGER = "1";
   const options = parseArgs(["--report", REPORT, "--wav", WAV, "--null-sink"]);
   // exit() runs the bridge's exit handler, which kills the sidecar.
   const limit = setTimeout(() => {
