@@ -3,7 +3,7 @@
 // plain ASCII, no markup, at most MAX_ANSWER characters. Record text is cleaned word by word, so no
 // pattern here can backtrack over a long input.
 
-import { groupRepeats, normalizeText, rangeLabel, shortReason, stageNotPassed } from "../report/collapse.mjs";
+import { groupRepeats, normalizeText, plainReason, rangeLabel, shortReason, stageNotPassed } from "../report/collapse.mjs";
 
 export const UNKNOWN = "I don't have that.";
 export const MAX_ANSWER = 700;
@@ -239,7 +239,8 @@ function rejected(report, runIds) {
 }
 
 function needsHuman(report, runIds) {
-  const entries = section(report, "needsHuman");
+  // A rejected run is told under "rejected" and "why", not again here.
+  const entries = section(report, "needsHuman").filter((entry) => !entry.absorbed);
   if (!entries.length) return reply("Nothing is listed as needing a human.");
   return reply(
     `${sentence(plural(entries.length, "item")).slice(0, -1)} ${entries.length === 1 ? "needs" : "need"} a human.`,
@@ -276,9 +277,7 @@ function changed(report, runIds) {
 function reasonSentence(entry, runIds) {
   const stage = stageNotPassed(entry);
   if (!stage) return `because of this recorded reason: ${rejectionReason(entry, runIds)}`;
-  const what = stage.status === "failed" ? "failed" : `was ${stage.status}`;
-  const missing = /\bno [\w ]{0,40}analysis exists\b/i.test(entry.text ?? "") ? ", as no analysis exists for the candidate" : "";
-  return `because the ${stage.name} stage ${what}${missing}`;
+  return `because ${plainReason(entry)}`;
 }
 
 // The evidence for a whole group, said once: stages, attestation range, first and last commit.

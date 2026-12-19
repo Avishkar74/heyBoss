@@ -99,6 +99,28 @@ export function stageNotPassed(entry) {
   return stages.find((stage) => stage?.status !== "passed") ?? null;
 }
 
+// Why a run was rejected, as a person would say it, by the first gate stage that did not pass.
+const PLAIN_REASONS = new Map([
+  ["static-analysis unavailable", "Sonar had no pull request to analyse, and a missing analysis counts as a refusal"],
+  ["tests failed", "its tests failed"],
+  ["scope failed", "it touched files it was not allowed to touch"],
+  ["setup failed", "the install step failed"],
+  ["chore-checks failed", "the chore's own checks failed"],
+]);
+
+/** The plain phrase for a rejection; never the recorded reason itself. */
+export function plainReason(entry) {
+  const stage = stageNotPassed(entry);
+  if (stage) {
+    const key = `${stage.name} ${stage.status}`;
+    return PLAIN_REASONS.get(key) ?? plainLine(key);
+  }
+  const recorded = String(entry?.reason ?? "");
+  if (/^build\b/i.test(recorded)) return "the build did not succeed";
+  if (/^review\b/i.test(recorded)) return "the review turned it down";
+  return "no check failed, so ask me why";
+}
+
 /** "<stage> <status>" from the evidence, else the first 80 characters of the recorded reason. */
 export function shortReason(entry) {
   const stage = stageNotPassed(entry);

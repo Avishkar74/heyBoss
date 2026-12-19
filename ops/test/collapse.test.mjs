@@ -96,14 +96,55 @@ test("18 identical rejections make a short briefing", () => {
   const lines = text.split("\n");
   assert.ok(text.length < 900, `${text.length} characters`);
   assert.match(text, /^[\x20-\x7e\n]+$/);
-  assert.equal(lines[0], `Nothing was kept: 18 attempts at one candidate, "${TITLE}", all rejected because static-analysis was unavailable.`);
-  assert.equal(lines[1], "runs 18, accepted 0, rejected 18.");
-  assert.deepEqual(linesStarting(text, "- "), [`- ${TITLE}: rejected 18 times (static-analysis unavailable), cycles 1-18`]);
-  assert.deepEqual(linesStarting(text, "Needs you:"), [
-    "Needs you: the gate could not decide because no analysis exists for the candidate, so a person must look; nothing was kept (18).",
+  assert.equal(lines[0], `Nothing was kept: 18 attempts at one candidate, "${TITLE}", all rejected.`);
+  assert.doesNotMatch(text, /[0-9a-f]{12}|nightshift\/|Went wrong|Needs you|Note:/);
+});
+
+const PHRASE = "Sonar had no pull request to analyse, and a missing analysis counts as a refusal";
+const ASK = "Ask me why it was rejected, what needs a human, or what went wrong, for the evidence.";
+const RETRIED = [{ attempt: 1, code: 1 }, { attempt: 2, code: 0 }];
+
+test("the whole briefing for 18 identical rejections with one retry", () => {
+  const report = night(Array.from({ length: 18 }, (_, i) => (i === 4 ? { attempts: RETRIED } : {})));
+  const text = renderPlainText(report);
+  assert.deepEqual(text.split("\n"), [
+    `Nothing was kept: 18 attempts at one candidate, "${TITLE}", all rejected.`,
+    "runs 18, accepted 0, rejected 18.",
+    "Chain verified: 18 entries, 18 attested runs checked, 18 matching, 0 unreadable.",
+    `- ${TITLE}: rejected 18 times (${PHRASE}), cycles 1-18`,
+    "Note: 1 build needed a second attempt (cycle 5) and then went through.",
+    ASK,
+    "",
   ]);
-  assert.ok(lines.includes("Integrity: chain verified, 18 entries."));
-  assert.doesNotMatch(text, /[0-9a-f]{12}|nightshift\/|Went wrong|Recovered/);
+  assert.doesNotMatch(text, /analyser|attestation|chore-checks|hash/i);
+  assert.deepEqual(report.sections.wentWrong, []);
+  assert.equal(report.counts.failed, 0);
+  assert.match(report.headline, /^0 need a human, 18 rejected, 0 went wrong/);
+  assert.equal(answerQuestion("what needs a human", report), "Nothing is listed as needing a human.");
+  assert.equal(answerQuestion("what went wrong", report), "Nothing is recorded as gone wrong.");
+});
+
+test("a session that did not finish still needs you", () => {
+  const report = night(same(2));
+  const text = "session has no recorded end; 1 of 18 cycles recorded";
+  report.sections.needsHuman.push({ runId: "night", chore: "schedule", title: "session", text, evidence: {} });
+  assert.deepEqual(linesStarting(renderPlainText(report), "Needs you:"), [`Needs you: ${text} (1).`]);
+});
+
+test("a run that does not match the chain is said on the chain line", () => {
+  const report = night(same(2));
+  report.integrity.attested[1].matches = false;
+  assert.match(
+    renderPlainText(report).split("\n")[2],
+    /2 attested runs checked, 1 matching, 0 unreadable\. 1 run does not match the chain \(cycle 2\)/,
+  );
+});
+
+test("Markdown lists a rejected run once", () => {
+  const md = renderMarkdown(night([{ attempts: RETRIED }]));
+  assert.match(md, /## Needs a human \(0\)\nnone/);
+  assert.match(md, /## What ran \(0\)\nnone besides the accepted and rejected runs/);
+  assert.equal(md.match(/evidence: /g).length, 1);
 });
 
 test("two candidates make two groups; accepted and rejected are both counted; no runs", () => {
@@ -121,13 +162,12 @@ test("a failed run is named in the verdict", () => {
 });
 
 test("a build retried and then passed is recovered, not wrong", () => {
-  const attempts = [{ attempt: 1, code: 1 }, { attempt: 2, code: 0 }];
-  const report = night([{}, { attempts }]);
+  const report = night([{}, { attempts: RETRIED }]);
   assert.equal(report.counts.recovered, 1);
   assert.deepEqual(report.sections.wentWrong, []);
   assert.equal(report.sections.recovered.length, 1);
   const text = renderPlainText(report);
-  assert.match(text, /Recovered: 1 build needed a second attempt \(cycle 2\) and then passed\./);
+  assert.match(text, /Note: 1 build needed a second attempt \(cycle 2\) and then went through\./);
   assert.doesNotMatch(text, /Went wrong/);
   assert.match(renderMarkdown(report), /## Recovered on its own \(1\)/);
 });
@@ -150,6 +190,7 @@ test("why gives the reason and the evidence once; rejected is one group line", (
   assert.match(answer, /^[\x20-\x7e]+$/);
   assert.equal(answer.match(/because/g).length, 1);
   assert.equal(answer.match(/Gate stages:/g).length, 1);
+  assert.ok(answer.includes(`because ${PHRASE}.`));
   assert.match(answer, /scope passed, static-analysis unavailable/);
   assert.match(answer, /Attestations 0 to 17\./);
   assert.ok(answer.includes(`First commit ${commitOf(1).slice(0, 12)}, last commit ${commitOf(18).slice(0, 12)}.`));

@@ -5,11 +5,11 @@
 // is why injection into a delivered message is unlikely; the plain-text send is the second defence.
 //
 // Order is fixed: what needs a human, what went wrong, what was rejected, what changed, what
-// recovered on its own, what ran. Repeated identical outcomes are shown once, with a count.
+// recovered on its own, what else ran. Repeated identical outcomes are shown once, with a count.
 import fs from "node:fs";
 import path from "node:path";
 import { readChain, verifyChain } from "../harness/attest.mjs";
-import { groupRepeats, normalizeText, plainLine, rangeLabel, shortReason, stageNotPassed } from "./collapse.mjs";
+import { groupRepeats, normalizeText, plainLine, plainReason, rangeLabel } from "./collapse.mjs";
 
 const SKIP_DIRS = new Set(["demo", "omega"]);
 const SESSION_CHORE = "schedule";
@@ -473,6 +473,7 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
     const text = `attestation chain NOT verified: ${chain.problem}`;
     problems.push({ runId: null, problem: text });
     sections.needsHuman.push(item(null, null, "attestation chain", text, { ...emptyEvidence(), attestationHash: chain.head }));
+    sections.needsHuman.at(-1).briefed = true; // the briefing's chain line says it
   }
   for (const entry of unreadable) {
     sections.wentWrong.push(item(null, null, "unreadable file", `could not read ${entry.path}: ${entry.message}`));
@@ -487,20 +488,24 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
     if (run.decision === "accept") {
       const passed = run.stages.filter((s) => s.status === "passed").map((s) => s.name);
       add("changed", `accepted at commit ${run.commit ?? "(none recorded)"} on branch ${run.branch ?? "(none recorded)"}; gate stages passed: ${passed.join(", ") || "(none recorded)"}`);
+      sections.changed.at(-1).decided = decidedText(run.decided);
       add("needsHuman", `accepted, needs merge: branch ${run.branch ?? "(none recorded)"} at commit ${run.commit ?? "(none recorded)"}`);
     }
     if (run.decision === "reject") {
       add("rejected", rejectedText(run));
-      sections.rejected.at(-1).reason = run.reason;
+      Object.assign(sections.rejected.at(-1), { reason: run.reason, decided: decidedText(run.decided) });
     }
     if (buildRecovered(run)) add("recovered", recoveredText(run));
     const changedFiles = changedFilesOf(run.log);
     if (changedFiles.length > 0) add("needsHuman", changedText(changedFiles));
     for (const stage of run.stages.filter((s) => s.status === "unavailable")) {
       add("needsHuman", `gate could not decide: stage ${stage.name} is unavailable: ${str(stage.detail) ?? "(no detail recorded)"}`);
+      // A rejected run is listed in full under Rejected; any run is in the briefing's attempts lines.
+      Object.assign(sections.needsHuman.at(-1), { briefed: true, absorbed: run.decision === "reject" });
     }
     if (run.decision === "incomplete") {
       add("needsHuman", `run is incomplete: no attestation and no run_end decision recorded; state status ${run.status ?? "(none recorded)"}`);
+      sections.needsHuman.at(-1).briefed = true;
     }
 
     // A run the provider stopped has no change to attest.
@@ -515,6 +520,7 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
       if (problem) {
         problems.push({ runId: run.runId, problem });
         add("needsHuman", problem);
+        sections.needsHuman.at(-1).briefed = true;
       }
     }
 
@@ -545,10 +551,11 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
     runs.length > 0 && unreadable.length === 0 && chain.ok && everyStepDone && sections.wentWrong.length === 0;
 
   const chainWords = chain.ok ? "chain verified" : "chain NOT verified";
+  const needing = sections.needsHuman.filter((entry) => !entry.absorbed).length;
   const headline =
     runs.length === 0
-      ? `${NO_RUNS}; ${sections.needsHuman.length} need a human, ${sections.wentWrong.length} went wrong; ${chainWords}.`
-      : `${sections.needsHuman.length} need a human, ${counts.rejected} rejected, ${sections.wentWrong.length} went wrong, ` +
+      ? `${NO_RUNS}; ${needing} need a human, ${sections.wentWrong.length} went wrong; ${chainWords}.`
+      : `${needing} need a human, ${counts.rejected} rejected, ${sections.wentWrong.length} went wrong, ` +
         `${counts.accepted} accepted, ${counts.skipped} skipped, ${counts.failed} failed, ${counts.incomplete} incomplete ` +
         `of ${counts.runs} runs; ${chainWords}.`;
 
@@ -618,26 +625,32 @@ function emptyText(report, key) {
     if ((report.counts?.runs ?? 0) === 0) return NO_RUNS;
     return "none listed; not every source was readable or not every step is done";
   }
-  if (key === "ran") return report.notes?.ran ?? NO_RUNS;
+  if (key === "ran") {
+    if ((report.counts?.runs ?? 0) > 0) return "none besides the accepted and rejected runs listed above";
+    return report.notes?.ran ?? NO_RUNS;
+  }
   return "none";
 }
 
 // One section entry. A repeated one is told once, with evidence for its first and last run only.
-function sectionLines(key, group) {
+// Outside Rejected, a rejected run's evidence is not printed again.
+function sectionLines(key, group, rejectedIds) {
   const { first, last, count } = group;
   // The ran text already names the candidate title.
   const titled = key !== "ran" && first.title && first.title !== first.text;
-  const body = indent(titled ? `${first.title}: ${first.text}` : first.text);
+  const text = `${first.text}${first.decided ?? ""}`;
+  const body = indent(titled ? `${first.title}: ${text}` : text);
   const lines = [];
+  const shownElsewhere = key !== "rejected" && group.items.every((entry) => rejectedIds.has(entry.runId));
   if (count === 1) {
     lines.push(`- ${first.runId ? `\`${first.runId}\`: ` : ""}${body}`);
     const evidence = evidenceLine(first.evidence);
-    if (evidence) lines.push(`  evidence: ${evidence}`);
+    if (evidence && !shownElsewhere) lines.push(`  evidence: ${evidence}`);
     return lines;
   }
   const range = rangeLabel(group.items.map((entry) => entry.runId));
   lines.push(`- ${count} times${range ? `, ${range}` : ""}: ${body}`);
-  for (const [which, entry] of [["first", first], ["last", last]]) {
+  for (const [which, entry] of shownElsewhere ? [] : [["first", first], ["last", last]]) {
     const run = entry.runId ? ` (\`${entry.runId}\`)` : "";
     lines.push(`  ${which}${run} evidence: ${evidenceLine(entry.evidence) || "(none recorded)"}`);
   }
@@ -646,7 +659,15 @@ function sectionLines(key, group) {
 }
 
 const indent = (text) => String(text ?? "").replace(/\r?\n/g, "\n    ");
-const groupKey = (entry) => normalizeText(JSON.stringify([entry.chore, entry.title, entry.text]));
+const groupKey = (entry) => normalizeText(JSON.stringify([entry.chore, entry.title, entry.text, entry.decided]));
+
+// What Markdown lists under a heading: a run is not told again where an earlier section has it.
+function listed(report, key) {
+  const items = Array.isArray(report?.sections?.[key]) ? report.sections[key] : [];
+  if (key === "needsHuman") return items.filter((entry) => !entry.absorbed);
+  if (key === "ran") return items.filter((entry) => !["accept", "reject"].includes(entry.decision));
+  return items;
+}
 
 function render(report) {
   const lines = [];
@@ -661,11 +682,12 @@ function render(report) {
   lines.push(`Generated ${report?.generatedAt ?? "(no time)"}.`);
   lines.push(`Window: ${report?.window?.since ?? "unbounded"} to ${report?.window?.until ?? "unbounded"}.`);
 
+  const rejectedIds = new Set(listed(report, "rejected").map((entry) => entry.runId).filter(Boolean));
   for (const key of SECTION_ORDER) {
-    const items = Array.isArray(report?.sections?.[key]) ? report.sections[key] : [];
+    const items = listed(report, key);
     heading(`${SECTION_TITLES[key]} (${items.length})`);
     if (items.length === 0) lines.push(emptyText(report, key));
-    for (const group of groupRepeats(items, groupKey)) lines.push(...sectionLines(key, group));
+    for (const group of groupRepeats(items, groupKey)) lines.push(...sectionLines(key, group, rejectedIds));
   }
 
   heading("Sessions");
@@ -708,17 +730,10 @@ const DECISION_WORDS = { accept: "accepted", reject: "rejected" };
 const listIn = (report, key) => (Array.isArray(report?.sections?.[key]) ? report.sections[key].filter(isObject) : []);
 const numberOf = (report, key) => (Number.isInteger(report?.counts?.[key]) ? report.counts[key] : 0);
 const decisionOf = (entry) => entry.decision ?? /^decision ([\w-]+)/.exec(entry.text ?? "")?.[1] ?? "unknown";
-const reasonFor = (entry) => (decisionOf(entry) === "reject" ? shortReason(entry) : "");
+const reasonFor = (entry) => (decisionOf(entry) === "reject" ? plainReason(entry) : "");
 const titleOf = (entry) => plainLine(entry.title ?? entry.chore ?? "no candidate picked");
 const wasWere = (n) => (n === 1 ? "was" : "were");
 const runsWord = (n) => (n === 1 ? "run" : "runs");
-
-// "static-analysis was unavailable", "tests failed", or the recorded reason as it was written.
-function because(entry) {
-  const stage = stageNotPassed(entry);
-  if (!stage) return `of this recorded reason: ${shortReason(entry)}`;
-  return plainLine(`${stage.name} ${stage.status === "failed" ? "failed" : `was ${stage.status}`}`);
-}
 
 function rejectedVerdict(runs) {
   const n = runs.length;
@@ -729,7 +744,7 @@ function rejectedVerdict(runs) {
   const at = n === 1 ? `"${titleOf(runs[0])}"` : `one candidate, "${titleOf(runs[0])}"`;
   const all = n === 1 ? "rejected" : "all rejected";
   if (reasons.length > 1) return `Nothing was kept: ${subject} at ${at}, ${all}, for ${reasons.length} different reasons.`;
-  return `Nothing was kept: ${subject} at ${at}, ${all} because ${because(runs[0]).replace(/\.$/, "")}.`;
+  return `Nothing was kept: ${subject} at ${at}, ${all}.`; // the attempts line says why, once
 }
 
 function verdict(report) {
@@ -761,7 +776,7 @@ function verdict(report) {
 
 function countsLine(report) {
   const parts = ["runs", "accepted", "rejected"].map((key) => `${key} ${numberOf(report, key)}`);
-  for (const key of ["failed", "incomplete", "resumed", "recovered"]) {
+  for (const key of ["failed", "incomplete", "resumed"]) {
     if (numberOf(report, key) > 0) parts.push(`${key} ${numberOf(report, key)}`);
   }
   return `${parts.join(", ")}.`;
@@ -783,14 +798,8 @@ function attemptLines(report) {
 }
 
 // What a person has to do, in plain words. Takes text already normalized, so repeats read alike.
-function needWords(text, nothingKept) {
-  const gate = /^gate could not decide: stage ([\w-]+) is unavailable/.exec(text);
-  if (gate) {
-    const why = /\bno [\w ]{0,40}analysis exists\b/i.test(text) ? "no analysis exists for the candidate" : `${gate[1]} was unavailable`;
-    return `the gate could not decide because ${why}, so a person must look${nothingKept ? "; nothing was kept" : ""}`;
-  }
+function needWords(text) {
   if (text.startsWith("accepted, needs merge")) return "an accepted change is waiting to be merged";
-  if (text.startsWith("run is incomplete")) return "a run did not finish and has no decision";
   if (text.startsWith("changed during the run")) return plainLine(text, 140);
   return plainLine(text.replace(/<\w+>/g, "(id)"), 100);
 }
@@ -807,29 +816,43 @@ function recoveredLine(entries) {
   const n = entries.length;
   const range = rangeLabel(entries.map((entry) => entry.runId));
   const what = n === 1 ? "1 build needed a second attempt" : `${n} builds needed more than one attempt`;
-  return `Recovered: ${what}${range ? ` (${range})` : ""} and then passed.`;
+  return `Note: ${what}${range ? ` (${range})` : ""} and then went through.`;
 }
 
-function integrityLine(report) {
+// The chain, stated once: what was checked, and plainly when it is broken or a run does not match.
+function chainStatus(report) {
   const chain = report?.integrity?.chain ?? {};
-  if (chain.ok === true) return `Integrity: chain verified, ${chain.entries ?? 0} entries.`;
-  const problem = plainLine(String(chain.problem ?? "no reason recorded").split(/: [A-Za-z]:[\\/]| in [A-Za-z]:[\\/]/)[0]);
-  return `Integrity: the chain is NOT verified (${problem}), so do not trust this report.`;
+  const attested = Array.isArray(report?.integrity?.attested) ? report.integrity.attested : [];
+  const unreadable = Array.isArray(report?.integrity?.unreadable) ? report.integrity.unreadable.length : 0;
+  const unmatched = attested.filter((a) => !a.matches);
+  const entries = chain.entries ?? 0;
+  const checked =
+    `${attested.length} attested ${runsWord(attested.length)} checked, ` +
+    `${attested.length - unmatched.length} matching, ${unreadable} unreadable.`;
+  if (chain.ok !== true) {
+    const problem = plainLine(String(chain.problem ?? "no reason recorded").split(/: [A-Za-z]:[\\/]| in [A-Za-z]:[\\/]/)[0]);
+    return `Chain NOT verified (${problem}), so do not trust this report. ${checked}`;
+  }
+  const line = `Chain verified: ${entries} ${entries === 1 ? "entry" : "entries"}, ${checked}`;
+  if (unmatched.length === 0) return line;
+  const range = rangeLabel(unmatched.map((a) => a.runId));
+  const what = unmatched.length === 1 ? "1 run does" : `${unmatched.length} runs do`;
+  return `${line} ${what} not match the chain (${range}), so check that before trusting this report.`;
 }
 
 function briefing(report) {
-  const needs = listIn(report, "needsHuman");
+  // Items the attempts lines or the chain line already cover do not get a line of their own.
+  const needs = listIn(report, "needsHuman").filter((entry) => !entry.briefed);
   const wrong = listIn(report, "wentWrong");
   const recovered = listIn(report, "recovered");
-  const nothingKept = numberOf(report, "accepted") === 0;
   const lines = [
     verdict(report),
     countsLine(report),
+    chainStatus(report),
     ...attemptLines(report),
-    ...countedLines("Needs you", needs, (text) => needWords(text, nothingKept)),
+    ...countedLines("Needs you", needs, needWords),
     ...countedLines("Went wrong", wrong, (text) => plainLine(text.replace(/<\w+>/g, "(id)"), 100)),
     ...(recovered.length ? [recoveredLine(recovered)] : []),
-    integrityLine(report),
     ASK_LINE,
   ];
   return `${lines.join("\n")}\n`;
