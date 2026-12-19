@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chores } from "./chores/index.mjs";
 import { runChore } from "./harness/loop.mjs";
 import { runSchedule } from "./harness/schedule.mjs";
+import { publishManifest } from "./harness/manifest.mjs";
 import { startKeepAwake } from "./harness/keepawake.mjs";
 import { appendLog, readState, findUnfinished } from "./harness/runrecord.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
@@ -70,7 +71,7 @@ const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>]] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--note "<text>"]...
+           [--publish <remote> [--publish-branch <name>] | --publish-manifest <remote>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--note "<text>"]...
   node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
            [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
   node ops/cli.mjs connect accept [--yes]
@@ -85,7 +86,7 @@ const COMMANDS = {
   resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only"], usesLocalPath: true },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "test-command", "install-command", "rules-only", "no-budget", "note"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "publish-manifest", "test-command", "install-command", "rules-only", "no-budget", "note"],
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
@@ -425,6 +426,13 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   const everyMs = parseDuration(flags.every);
   const sessionId = safeId(flags.session ?? `${timestamp()}-schedule-${chore}`);
   const remote = flags.publish;
+  const manifestRemote = flags["publish-manifest"];
+  if (remote !== undefined && manifestRemote !== undefined) {
+    throw new UsageError("--publish and --publish-manifest cannot be used together");
+  }
+  if (manifestRemote !== undefined && !SAFE_ID.test(manifestRemote)) {
+    throw new UsageError("--publish-manifest must be the name of a git remote");
+  }
   if (remote === undefined && flags["publish-branch"] !== undefined) {
     throw new UsageError("--publish-branch needs --publish");
   }
@@ -470,6 +478,12 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
       console.log(printable(`keep-awake: ${awake.held ? "held" : "NOT held"} (${awake.method}): ${awake.reason}`));
       return awake;
     });
+  let afterCycle;
+  if (remote !== undefined) {
+    afterCycle = ({ cycle, entry }) => publishCycle({ repo, sessionId, remote, branchFlag: flags["publish-branch"], cycle, entry });
+  } else if (manifestRemote !== undefined) {
+    afterCycle = ({ cycle }) => manifestCycle({ repo, runsDir, sessionId, remote: manifestRemote, cycle });
+  }
   const schedule = runSchedule({
     dir,
     sessionId,
@@ -509,10 +523,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         return new Promise(() => {});
       }
     },
-    afterCycle:
-      remote === undefined
-        ? undefined
-        : ({ cycle, entry }) => publishCycle({ repo, sessionId, remote, branchFlag: flags["publish-branch"], cycle, entry }),
+    afterCycle,
   });
   let cycles;
   try {
@@ -1077,6 +1088,17 @@ async function publishCycle({ cycle, ...options }) {
     console.log(`publish ${cycle}: FAILED: ${error.message.replace(/\s+/g, " ")}`);
     throw error;
   }
+}
+
+// Records and pushes the cycle's manifest line and prints one line about it. A failure is already in the
+// session log, sanitised; it is returned so the report sees it, and the schedule carries on.
+async function manifestCycle(options) {
+  const result = await publishManifest(options);
+  const where = `${result.remote}/${result.branch}`;
+  const what = result.commit ? result.commit.slice(0, 12) : "no commit";
+  const failed = result.error ? `FAILED: ${result.reason}: ` : "";
+  console.log(`manifest ${options.cycle}: ${failed}${what} -> ${where}`);
+  return result;
 }
 
 async function commitAndPush({ repo, sessionId, remote, branchFlag, cycle, entry }) {

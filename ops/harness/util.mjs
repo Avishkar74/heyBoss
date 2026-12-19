@@ -138,7 +138,7 @@ function trackGroup(pid) {
   });
 }
 
-function runOnce(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
+function runOnce(cmd, args = [], { cwd, env, input, timeoutMs = 120000, maxBytes = 2000000 } = {}) {
   const resolved = resolveCommand(cmd, args);
   return new Promise((resolve) => {
     const out = collector(maxBytes);
@@ -167,6 +167,12 @@ function runOnce(cmd, args = [], { cwd, env, timeoutMs = 120000, maxBytes = 2000
     child.on("exit", () => {
       if (groupPid) liveGroups.delete(groupPid);
     });
+
+    if (input !== undefined && child.stdin) {
+      // A child that exits without reading closes the pipe; its exit code already says what happened.
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+    }
 
     child.stdout?.on("data", (chunk) => out.push(chunk));
     child.stderr?.on("data", (chunk) => err.push(chunk));
