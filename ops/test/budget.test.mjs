@@ -155,6 +155,44 @@ test("the Tirion completion line is parsed, and its absence tolerated", () => {
   assert.equal(parseUsage("done"), null);
 });
 
+const SUMMARY =
+  "tirion: completed in 8s, 1 tool call, 1 file, claude-sonnet-5-5, 35,263 input and 130 output tokens, $0.06, session sess_268dd4b01dca0e12";
+const SUMMARY_USAGE = { model: "claude-sonnet-5-5", input: 35263, output: 130, costUsd: 0.06, session: "sess_268dd4b01dca0e12" };
+
+test("the non-interactive completion line is parsed, with plural or singular counts", () => {
+  assert.deepEqual(parseUsage(`work\r\n${SUMMARY}\r\n`), SUMMARY_USAGE);
+  const plural = SUMMARY.replace("8s, 1 tool call, 1 file", "2m 15s, 18 tool calls, 22 files");
+  assert.deepEqual(parseUsage(plural), SUMMARY_USAGE);
+});
+
+test("the non-interactive completion line may omit the cost and the session", () => {
+  const noCost = SUMMARY.replace(", $0.06", "");
+  assert.deepEqual(parseUsage(noCost), { ...SUMMARY_USAGE, costUsd: null });
+  const noSession = SUMMARY.replace(", session sess_268dd4b01dca0e12", "");
+  assert.deepEqual(parseUsage(noSession), { ...SUMMARY_USAGE, session: null });
+  assert.deepEqual(parseUsage(noCost.replace(", session sess_268dd4b01dca0e12", "")), { ...SUMMARY_USAGE, costUsd: null, session: null });
+});
+
+test("garbage and very long lines report no usage", () => {
+  const garbage = [
+    "tirion: completed in 8s",
+    "tirion: completed in 8s, 35,263 input and 130 output tokens",
+    `said ${SUMMARY}`,
+    `${SUMMARY}, and more`,
+    SUMMARY.replace("35,263", "many"),
+    SUMMARY.replace("claude-sonnet-5-5", "not a model"),
+  ];
+  for (const line of garbage) assert.equal(parseUsage(line), null, line);
+  assert.equal(parseUsage(SUMMARY.replace("1 file", `${"x".repeat(400)} files`)), null);
+});
+
+test("the last completion line wins, in either format", () => {
+  const interactive = "m · 1 input and 2 output tokens";
+  assert.equal(parseUsage(`${interactive}\n${SUMMARY}`).model, "claude-sonnet-5-5");
+  assert.equal(parseUsage(`${SUMMARY}\n${interactive}\nbye`).model, "m");
+  assert.equal(parseUsage(`${SUMMARY}\n${SUMMARY.replace("130 output", "131 output")}`).output, 131);
+});
+
 test("the session ends at the same time with and without a governor", async () => {
   const governed = await sim({ weeklyStart: 89 });
   const free = await sim({ governed: false });

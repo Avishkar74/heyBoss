@@ -13,6 +13,7 @@ import { publishManifest } from "./harness/manifest.mjs";
 import { startKeepAwake } from "./harness/keepawake.mjs";
 import { appendLog, readState, findUnfinished } from "./harness/runrecord.mjs";
 import { createTirionBuilder } from "./harness/builder.mjs";
+import { preflightLine, probeBuilder } from "./harness/builder-probe.mjs";
 import { budgetSettings, createGovernor, modelPolicy } from "./harness/budget.mjs";
 import { createSonarCloud } from "./harness/sonar.mjs";
 import { strippedEnv } from "./harness/env.mjs";
@@ -71,7 +72,7 @@ const USAGE = `usage:
   node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>] | --publish-manifest <remote>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--note "<text>"]...
+           [--publish <remote> [--publish-branch <name>] | --publish-manifest <remote>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--no-preflight] [--note "<text>"]...
   node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
            [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
   node ops/cli.mjs connect accept [--yes]
@@ -86,7 +87,7 @@ const COMMANDS = {
   resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only"], usesLocalPath: true },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "publish-manifest", "test-command", "install-command", "rules-only", "no-budget", "note"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "publish-manifest", "test-command", "install-command", "rules-only", "no-budget", "no-preflight", "note"],
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
@@ -122,7 +123,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget", "no-preflight"]);
 // Flags that may be given more than once: their value is a list.
 const REPEATABLE_FLAGS = new Set(["protect", "only", "note"]);
 
@@ -176,16 +177,21 @@ function announceMode(flags, session) {
   return options;
 }
 
-// Refuses to start anything whose configured models break the policy.
+// Refuses to start anything whose configured models break the policy, or whose builder settings are invalid.
 function enforceModelPolicy(session) {
-  const { problem } = modelPolicy(session.config());
-  if (problem) throw new Error(problem);
+  builderOptions(session.config());
 }
 
 // The builder's options: the config's, with the policy's model and effort filled in.
 export function builderOptions(config) {
   const { tirionModel, reasoningEffort, problem } = modelPolicy(config);
   if (problem) throw new Error(problem);
+  for (const key of ["home", "claudeConfigDir"]) {
+    const dir = config.tirion?.[key];
+    if (dir !== undefined && (typeof dir !== "string" || !path.isAbsolute(dir))) {
+      throw new Error(`will not start: tirion.${key} in the harness config must be an absolute path`);
+    }
+  }
   return { ...config.tirion, model: tirionModel, reasoningEffort };
 }
 
@@ -461,6 +467,19 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   const currentDefaults = () => connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   let announced = announceDefaults(await currentDefaults());
   recordBaseline(dir, session);
+  // Run only when the caller supplies a builder factory (the command line does), like keep-awake below.
+  if (deps.preflightBuilder && flags["no-preflight"] !== true) {
+    const builder = deps.preflightBuilder(builderOptions(session.config()));
+    const probe = await probeBuilder({ builder });
+    const { model, input, output } = probe.usage ?? {};
+    const spent = probe.usage ? { model, input, output } : { tokens: "not recorded" };
+    appendLog(path.join(dir, "log.ndjson"), "model_usage", { role: "preflight", ...spent, runId: sessionId });
+    if (!probe.ok) {
+      console.error(printable(preflightLine(probe)));
+      return 1;
+    }
+    console.log(printable(preflightLine(probe)));
+  }
   let changed = false;
 
   // runSchedule records a failed cycle and carries on, so a stop is raised beside it. The cycle that met it
@@ -1273,7 +1292,7 @@ if (invokedDirectly()) {
     // Read before anything runs; a build cannot change what this session works from.
     const session = fromConnection ? openSession({ home }) : undefined;
     const repo = repoIsName ? home : repoDirFor({ flags, home, fromConnection, session });
-    const deps = handler === scheduleCommand ? { keepAwake: startKeepAwake } : undefined;
+    const deps = handler === scheduleCommand ? { keepAwake: startKeepAwake, preflightBuilder: createTirionBuilder } : undefined;
     exitCode = await handler({ target, flags, repo, home, runsDir: path.join(repo, "runs"), session }, deps);
   } catch (error) {
     if (error instanceof UsageError) {

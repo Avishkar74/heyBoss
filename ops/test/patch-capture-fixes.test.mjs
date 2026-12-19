@@ -205,7 +205,7 @@ test("a published session contains no patch or temp file, and both stay on disk"
 
   const r = await run(
     process.execPath,
-    [CLI, "schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub", "--publish", "origin", "--repo", repo],
+    [CLI, "schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub", "--publish", "origin", "--no-preflight", "--repo", repo],
     { cwd: repo, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
   );
   assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
