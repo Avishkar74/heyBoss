@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { redactDeep } from "./redact.mjs";
+import { retrying } from "./attest.mjs";
 
 const STATE_FILE = "state.json";
 const LOG_FILE = "log.ndjson";
@@ -35,7 +36,8 @@ export function appendLog(file, event, fields = {}, now = isoNow) {
 export function writeJsonAtomic(file, value) {
   const tmp = `${file}.tmp`;
   writeDurably(tmp, "w", JSON.stringify(redactDeep(value), null, 2));
-  fs.renameSync(tmp, file);
+  // A reader holding the old file open makes Windows refuse the rename for a moment.
+  retrying(() => fs.renameSync(tmp, file));
 }
 
 export function readState(dir) {
