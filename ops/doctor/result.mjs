@@ -25,8 +25,22 @@ export function clean(ctx, text) {
     .trim();
 }
 
+const LETTER = /[a-z]/i;
+
+// One whitespace-free word: everything from the first `scheme://rest` on becomes <url>.
+function withoutUrl(word) {
+  for (let at = word.indexOf("://"); at !== -1; at = word.indexOf("://", at + 1)) {
+    let start = at;
+    while (start > 0 && LETTER.test(word[start - 1])) start -= 1;
+    if (start < at && at + 3 < word.length) return `${word.slice(0, start)}<url>`;
+  }
+  return word;
+}
+
+export const withoutUrls = (text) => text.split(/(\s)/).map(withoutUrl).join("");
+
 /** A transport error's text, redacted and without any URL (a Telegram URL holds the token). */
-export const reasonOf = (ctx, error) => clean(ctx, String(error?.message ?? error).replace(/[a-z]+:\/\/\S+/gi, "<url>")).slice(0, 200);
+export const reasonOf = (ctx, error) => clean(ctx, withoutUrls(String(error?.message ?? error))).slice(0, 200);
 
 // The status says nothing about the thing being checked: the service was busy or broken.
 export const isTransient = (status) => status === 429 || status >= 500;

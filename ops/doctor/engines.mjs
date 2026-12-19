@@ -82,12 +82,37 @@ async function tirionProvider(ctx) {
   return report ? providerResult(report, profile, result.code) : unreadable(ctx, result);
 }
 
+const isDigit = (char) => char >= "0" && char <= "9";
+const VERSION_TAIL = /[\w.+-]/;
+
+/** The first `digits.digits.digits` in the text with whatever version characters follow it, in one pass. */
+export function versionIn(text) {
+  let start = -1;
+  let dots = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (isDigit(text[i])) {
+      if (start < 0) start = i;
+      if (dots === 2) {
+        let end = i + 1;
+        while (end < text.length && VERSION_TAIL.test(text[end])) end += 1;
+        return text.slice(start, end);
+      }
+    } else if (text[i] === "." && isDigit(text[i - 1])) {
+      dots += 1;
+    } else {
+      start = -1;
+      dots = 0;
+    }
+  }
+  return undefined;
+}
+
 async function omegaLauncher(ctx) {
   const launcher = ctx.resolveLauncher({ env: ctx.processEnv });
   const install = "install Omega with `npm install -g @future-agi/omega` (or set OMEGA_LAUNCH to omega-launch.cjs), then run `omega --version`";
   if (!launcher) return fail("the omega launcher was not found", install);
   const result = await ctx.run(launcher.cmd, [...launcher.prefix, "--version"], { env: ctx.processEnv, timeoutMs: 30_000 });
-  const version = /\d+\.\d+\.\d+[\w.+-]*/.exec(result.stdout ?? "")?.[0];
+  const version = versionIn(String(result.stdout ?? ""));
   if (result.code !== 0 || !version) return fail(`\`omega --version\` failed with exit code ${result.code}`, install);
   return ok(`omega ${version} starts`);
 }

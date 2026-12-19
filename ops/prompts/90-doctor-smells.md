@@ -1,0 +1,6 @@
+You write all code. Do not run tests; `node --check` is fine. No NOSONAR, no suppression. Never loosen an assertion. Do not touch gate.mjs, attest.mjs, chore.mjs or the attestation chain.
+
+SonarQube Cloud reports 66 code smells on this branch (main has 0); fix the code, not the analysis:
+1. javascript:S2970 x63 in ops/test/doctor.test.mjs: the file's local helper `expect(w, id, status, detail, fix, options)` (line ~146) is named like a test-framework assertion, so every `await expect(...)` is flagged "Complete this assertion". Rename the helper to `assertCheck` (and every call). Behaviour unchanged.
+2. javascript:S8786 x3 (regular expression with super-linear backtracking): ops/doctor/engines.mjs:90 (`/\d+\.\d+\.\d+[\w.+-]*/`), ops/doctor/project.mjs:25 (`.replace(/\/+$/, "")`), ops/doctor/result.mjs:29 (`.replace(/[a-z]+:\/\/\S+/gi, "<url>")`). Rewrite each without a regex-backtracking risk and with identical results for every input the existing tests use plus: a very long run of slashes, a 100000-character string of digits and dots, and a 100000-character string of letters (add tests asserting these finish quickly, e.g. under 200 ms, and give the same outputs as before for normal inputs). A plain loop or indexOf/slice approach is fine.
+Report what you changed.

@@ -22,7 +22,13 @@ const SECRET_REF = "secrets.SONAR_TOKEN";
 const RERUN_SONAR = "run `node ops/cli.mjs doctor --only sonar` again";
 const RERUN_GITHUB = "run `node ops/cli.mjs doctor --only github` again";
 
-const sonarHost = (ctx) => (isText(ctx.env.SONAR_HOST) ? ctx.env.SONAR_HOST.trim().replace(/\/+$/, "") : "https://sonarcloud.io");
+export function withoutTrailingSlashes(text) {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end -= 1;
+  return text.slice(0, end);
+}
+
+const sonarHost = (ctx) => (isText(ctx.env.SONAR_HOST) ? withoutTrailingSlashes(ctx.env.SONAR_HOST.trim()) : "https://sonarcloud.io");
 
 function properties(ctx) {
   let text;

@@ -8,7 +8,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { doctorCommand } from "../cli.mjs";
+import { versionIn } from "../doctor/engines.mjs";
 import { CHECKS, diagnose, renderText } from "../doctor/index.mjs";
+import { withoutTrailingSlashes } from "../doctor/project.mjs";
+import { withoutUrls } from "../doctor/result.mjs";
 
 const CLI = fileURLToPath(new URL("../cli.mjs", import.meta.url));
 const NOW = Date.UTC(2026, 11, 19);
@@ -143,7 +146,7 @@ function world(t) {
 
 const resultOf = (report, id) => report.results.find((result) => result.id === id);
 
-async function expect(w, id, status, detail, fix, options) {
+async function assertCheck(w, id, status, detail, fix, options) {
   const found = resultOf(await w.diagnose(options), id);
   assert.equal(found.status, status, `${id}: ${found.detail}`);
   if (detail instanceof RegExp) assert.match(found.detail, detail);
@@ -201,7 +204,7 @@ test("tirion: every failure has its own fix", async (t) => {
   const w = world(t);
   const bad = async (result, detail, fix) => {
     w.tirion = result;
-    await expect(w, "tirion-provider", "fail", detail, fix);
+    await assertCheck(w, "tirion-provider", "fail", detail, fix);
   };
   await bad(exited(-1, "", "spawn tirion ENOENT"), "tirion was not found on PATH", /^install Tirion, then rerun/);
   await bad(exited(3, "", "boom"), /exit code 3\): boom$/, /`tirion doctor --json/);
@@ -217,67 +220,67 @@ test("tirion: every failure has its own fix", async (t) => {
 
   const signedOut = { name: "provider:claude-plan", status: "fail", detail: "Claude Code is not signed in" };
   w.tirion = exited(1, tirionReport([signedOut]));
-  const found = await expect(w, "tirion-provider", "fail", /: Claude Code is not signed in$/, /claude auth login.*`tirion doctor`/);
+  const found = await assertCheck(w, "tirion-provider", "fail", /: Claude Code is not signed in$/, /claude auth login.*`tirion doctor`/);
   assert.doesNotMatch(found.detail, /no usable report/);
   const other = { name: "provider:other", status: "fail", detail: "no key" };
   await bad(exited(1, tirionReport([...signedIn(), other])), /another problem \(exit code 1\): check provider:other$/, /`tirion doctor`/);
   await bad(exited(1, tirionReport(signedIn())), /another problem.*names no failing check/, /`tirion doctor`/);
 
   w.tirion = exited(0, tirionReport(signedIn()));
-  await expect(w, "tirion-provider", "ok", /provider claude-plan/);
+  await assertCheck(w, "tirion-provider", "ok", /provider claude-plan/);
   w.processEnv = { ANTHROPIC_API_KEY: "k".repeat(20) };
-  await expect(w, "tirion-provider", "fail", /metered key/, /Remove-Item Env:ANTHROPIC_API_KEY.*user environment variables/);
+  await assertCheck(w, "tirion-provider", "fail", /metered key/, /Remove-Item Env:ANTHROPIC_API_KEY.*user environment variables/);
   w.processEnv = {};
   write(w.home, "ops/nightshift.config.json", {});
-  await expect(w, "tirion-provider", "fail", /names no Tirion provider/, /tirion\.provider in ops\/nightshift\.config\.json/);
+  await assertCheck(w, "tirion-provider", "fail", /names no Tirion provider/, /tirion\.provider in ops\/nightshift\.config\.json/);
 });
 
 test("omega: launcher and backend failures", async (t) => {
   const w = world(t);
   w.launcher = null;
-  await expect(w, "omega-launcher", "fail", "the omega launcher was not found", /npm install -g @future-agi\/omega.*omega --version/);
+  await assertCheck(w, "omega-launcher", "fail", "the omega launcher was not found", /npm install -g @future-agi\/omega.*omega --version/);
   w.launcher = { cmd: "node", prefix: [] };
   w.version = exited(1);
-  await expect(w, "omega-launcher", "fail", /exit code 1/, /omega --version/);
+  await assertCheck(w, "omega-launcher", "fail", /exit code 1/, /omega --version/);
   w.version = exited(0, "hello");
-  await expect(w, "omega-launcher", "fail", /exit code 0/, /npm install -g/);
+  await assertCheck(w, "omega-launcher", "fail", /exit code 0/, /npm install -g/);
 
   write(w.homedir, ".omega/config.json", { backend: "api", model: "m1" });
-  await expect(w, "omega-backend", "fail", "omega's backend is api, not claude-code; model is m1", /`omega config`.*"backend": "claude-code"/);
+  await assertCheck(w, "omega-backend", "fail", "omega's backend is api, not claude-code; model is m1", /`omega config`.*"backend": "claude-code"/);
   write(w.homedir, ".omega/config.json", "{broken");
-  await expect(w, "omega-backend", "fail", /missing or is not valid JSON/, /omega config/);
+  await assertCheck(w, "omega-backend", "fail", /missing or is not valid JSON/, /omega config/);
   fs.rmSync(path.join(w.homedir, ".omega"), { recursive: true });
-  await expect(w, "omega-backend", "fail", /missing/, /config\.json and set/);
+  await assertCheck(w, "omega-backend", "fail", /missing/, /config\.json and set/);
 });
 
 test("omega-plan is never ok by inference", async (t) => {
   const w = world(t);
-  await expect(w, "omega-plan", "unchecked", /a configured backend is not proof/, /doctor --probe.*one short turn/);
+  await assertCheck(w, "omega-plan", "unchecked", /a configured backend is not proof/, /doctor --probe.*one short turn/);
   w.probeAnswer = { ok: true, providerId: "" };
-  await expect(w, "omega-plan", "fail", /no providerId/, /claude auth login.*--probe/, { probe: true });
+  await assertCheck(w, "omega-plan", "fail", /no providerId/, /claude auth login.*--probe/, { probe: true });
   w.probeAnswer = { ok: false, error: "omega exited with code 2" };
-  await expect(w, "omega-plan", "fail", /omega exited with code 2/, /claude auth status/, { probe: true });
+  await assertCheck(w, "omega-plan", "fail", /omega exited with code 2/, /claude auth status/, { probe: true });
   w.probeAnswer = undefined;
-  await expect(w, "omega-plan", "fail", /probe turn failed/, /--probe/, { probe: true });
+  await assertCheck(w, "omega-plan", "fail", /probe turn failed/, /--probe/, { probe: true });
 });
 
 test("sonar: the files", async (t) => {
   const w = world(t);
   write(w.home, "sonar-project.properties", "sonar.organization=acme\n");
-  await expect(w, "sonar-properties", "fail", "sonar-project.properties has no sonar.projectKey", "add sonar.projectKey=<value> to sonar-project.properties");
-  await expect(w, "sonar-project", "unchecked", /no sonar\.projectKey/);
+  await assertCheck(w, "sonar-properties", "fail", "sonar-project.properties has no sonar.projectKey", "add sonar.projectKey=<value> to sonar-project.properties");
+  await assertCheck(w, "sonar-project", "unchecked", /no sonar\.projectKey/);
   write(w.home, "sonar-project.properties", "sonar.projectKey=acme_app\n");
-  await expect(w, "sonar-properties", "fail", /no sonar\.organization/, /add sonar\.organization=/);
+  await assertCheck(w, "sonar-properties", "fail", /no sonar\.organization/, /add sonar\.organization=/);
   fs.rmSync(path.join(w.home, "sonar-project.properties"));
-  await expect(w, "sonar-properties", "fail", /missing or unreadable/, /^create sonar-project\.properties/);
+  await assertCheck(w, "sonar-properties", "fail", /missing or unreadable/, /^create sonar-project\.properties/);
 
   const workflow = ".github/workflows/sonar.yml";
   write(w.home, workflow, "steps:\n  - uses: SonarSource/sonarqube-scan-action@v7\n  # secrets.SONAR_TOKEN\n");
-  await expect(w, "sonar-workflow", "fail", `${workflow} does not reference secrets.SONAR_TOKEN`, /scan step in \.github\/workflows\/sonar\.yml/);
+  await assertCheck(w, "sonar-workflow", "fail", `${workflow} does not reference secrets.SONAR_TOKEN`, /scan step in \.github\/workflows\/sonar\.yml/);
   write(w.home, workflow, "steps:\n  - run: npm test\n");
-  await expect(w, "sonar-workflow", "fail", /no workflow under \.github\/workflows uses/, /uses: SonarSource\/sonarqube-scan-action@v7/);
+  await assertCheck(w, "sonar-workflow", "fail", /no workflow under \.github\/workflows uses/, /uses: SonarSource\/sonarqube-scan-action@v7/);
   fs.rmSync(path.join(w.home, ".github"), { recursive: true });
-  await expect(w, "sonar-workflow", "fail", /no workflow/, /sonar\.yml/);
+  await assertCheck(w, "sonar-workflow", "fail", /no workflow/, /sonar\.yml/);
 });
 
 test("sonar: the project, its analysis, the repo secret and the local token", async (t) => {
@@ -285,7 +288,7 @@ test("sonar: the project, its analysis, the repo secret and the local token", as
   const route = async (key, reply, id, status, detail, fix) => {
     const before = w.routes[key];
     w.routes[key] = reply;
-    await expect(w, id, status, detail, fix);
+    await assertCheck(w, id, status, detail, fix);
     w.routes[key] = before;
   };
   const show = "api/components/show";
@@ -311,12 +314,12 @@ test("sonar: the project, its analysis, the repo secret and the local token", as
   await route(validate, new Error("down"), "sonar-token", "unchecked", /could not reach/);
 
   delete w.settings.SONAR_TOKEN;
-  await expect(w, "sonar-token", "off", "not configured (optional)", /only CI needs it/);
+  await assertCheck(w, "sonar-token", "off", "not configured (optional)", /only CI needs it/);
   delete w.settings.NIGHTSHIFT_GITHUB_TOKEN;
-  await expect(w, "sonar-secret", "unchecked", /no NIGHTSHIFT_GITHUB_TOKEN/, page);
+  await assertCheck(w, "sonar-secret", "unchecked", /no NIGHTSHIFT_GITHUB_TOKEN/, page);
   fs.rmSync(path.join(w.home, ".nightshift"), { recursive: true });
   w.origin = null;
-  await expect(w, "sonar-secret", "unchecked", /repository is unknown/, /connect github/);
+  await assertCheck(w, "sonar-secret", "unchecked", /repository is unknown/, /connect github/);
 });
 
 test("github: token, account, connection file and clone", async (t) => {
@@ -324,53 +327,53 @@ test("github: token, account, connection file and clone", async (t) => {
   const user = "api.github.com/user";
   const reauth = "run `node ops/cli.mjs connect github --reauth`";
   w.routes[user] = answer(200, { login: "octo" }, { "x-oauth-scopes": "read:org" });
-  await expect(w, "github-auth", "fail", "octo's token lacks the repo scope (scopes: read:org)", reauth);
+  await assertCheck(w, "github-auth", "fail", "octo's token lacks the repo scope (scopes: read:org)", reauth);
   w.routes[user] = answer(401);
-  await expect(w, "github-auth", "fail", /HTTP 401/, reauth);
+  await assertCheck(w, "github-auth", "fail", /HTTP 401/, reauth);
   w.routes[user] = answer(502);
-  await expect(w, "github-auth", "unchecked", /could not reach GitHub/);
+  await assertCheck(w, "github-auth", "unchecked", /could not reach GitHub/);
   w.routes[user] = new Error("down");
-  await expect(w, "github-auth", "unchecked", /could not reach GitHub/);
+  await assertCheck(w, "github-auth", "unchecked", /could not reach GitHub/);
 
   delete w.settings.NIGHTSHIFT_GITHUB_TOKEN;
-  await expect(w, "github-token", "fail", "NIGHTSHIFT_GITHUB_TOKEN is not set", /Register the GitHub OAuth App.*connect github/);
-  await expect(w, "github-auth", "unchecked", /no token/);
+  await assertCheck(w, "github-token", "fail", "NIGHTSHIFT_GITHUB_TOKEN is not set", /Register the GitHub OAuth App.*connect github/);
+  await assertCheck(w, "github-auth", "unchecked", /no token/);
   w.settings.NIGHTSHIFT_GITHUB_CLIENT_ID = "Iv1.abc";
-  const found = await expect(w, "github-token", "fail", undefined, /^run `node ops\/cli\.mjs connect github`/);
+  const found = await assertCheck(w, "github-token", "fail", undefined, /^run `node ops\/cli\.mjs connect github`/);
   assert.doesNotMatch(found.fix, /Register/);
 
   w.connection.github.testCommand = 7;
   write(w.home, ".nightshift/connection.json", w.connection);
-  await expect(w, "github-connection", "fail", /github\.testCommand/, /delete .*connection\.json.*connect github/);
-  await expect(w, "github-clone", "unchecked", /no valid connection file/);
+  await assertCheck(w, "github-connection", "fail", /github\.testCommand/, /delete .*connection\.json.*connect github/);
+  await assertCheck(w, "github-clone", "unchecked", /no valid connection file/);
   write(w.home, ".nightshift/connection.json", "{oops");
-  await expect(w, "github-connection", "fail", /is not a connection file/, /connect github/);
+  await assertCheck(w, "github-connection", "fail", /is not a connection file/, /connect github/);
   fs.rmSync(path.join(w.home, ".nightshift"), { recursive: true });
-  await expect(w, "github-connection", "fail", /there is no connection file/, "run `node ops/cli.mjs connect github`");
+  await assertCheck(w, "github-connection", "fail", /there is no connection file/, "run `node ops/cli.mjs connect github`");
 
   w.connection.github.testCommand = "npm test";
   write(w.home, ".nightshift/connection.json", w.connection);
   w.origin = "https://github.com/other/fork.git";
-  await expect(w, "github-clone", "fail", /origin is other\/fork, the chosen repository is acme\/app/, /remote set-url origin https:\/\/github\.com\/acme\/app\.git.*--local/);
+  await assertCheck(w, "github-clone", "fail", /origin is other\/fork, the chosen repository is acme\/app/, /remote set-url origin https:\/\/github\.com\/acme\/app\.git.*--local/);
 });
 
 test("telegram: config, getMe and getChat", async (t) => {
   const w = world(t);
   w.routes["/getChat"] = answer(400, { ok: false, description: "chat not found" });
-  await expect(w, "telegram-chat", "fail", "the bot cannot see that chat", /message the bot from that chat once, or fix the chat id/);
+  await assertCheck(w, "telegram-chat", "fail", "the bot cannot see that chat", /message the bot from that chat once, or fix the chat id/);
   w.routes["/getChat"] = answer(401, { ok: false });
-  await expect(w, "telegram-chat", "fail", /rejected the bot token/, /NIGHTSHIFT_TELEGRAM_TOKEN/);
+  await assertCheck(w, "telegram-chat", "fail", /rejected the bot token/, /NIGHTSHIFT_TELEGRAM_TOKEN/);
   w.routes["/getMe"] = answer(401, { ok: false });
-  await expect(w, "telegram-bot", "fail", /rejected the bot token/, /@BotFather/);
+  await assertCheck(w, "telegram-bot", "fail", /rejected the bot token/, /@BotFather/);
   w.routes["/getMe"] = new Error(`fetch https://api.telegram.org/bot${TELEGRAM}/getMe failed`);
-  await expect(w, "telegram-bot", "unchecked", "could not reach Telegram: fetch <url> failed");
+  await assertCheck(w, "telegram-bot", "unchecked", "could not reach Telegram: fetch <url> failed");
 
   w.report.telegram = {};
-  await expect(w, "telegram-config", "fail", "missing telegram.chatId", /telegram\.chatId in ops\/nightshift\.report\.json/);
-  await expect(w, "telegram-chat", "unchecked", /missing/);
+  await assertCheck(w, "telegram-config", "fail", "missing telegram.chatId", /telegram\.chatId in ops\/nightshift\.report\.json/);
+  await assertCheck(w, "telegram-chat", "unchecked", /missing/);
   delete w.settings.NIGHTSHIFT_TELEGRAM_TOKEN;
-  await expect(w, "telegram-config", "fail", /NIGHTSHIFT_TELEGRAM_TOKEN and telegram\.chatId/, /BotFather.*\.env\.local/);
-  await expect(w, "telegram-bot", "unchecked", "there is no bot token");
+  await assertCheck(w, "telegram-config", "fail", /NIGHTSHIFT_TELEGRAM_TOKEN and telegram\.chatId/, /BotFather.*\.env\.local/);
+  await assertCheck(w, "telegram-bot", "unchecked", "there is no bot token");
 });
 
 test("slack: each API error has its own fix, and no token means off", async (t) => {
@@ -383,17 +386,17 @@ test("slack: each API error has its own fix, and no token means off", async (t) 
   };
   for (const [code, fix] of Object.entries(fixes)) {
     w.routes["api/conversations.history"] = answer(200, { ok: false, error: code });
-    await expect(w, "slack-history", "fail", `conversations.history failed (${code})`, fix);
+    await assertCheck(w, "slack-history", "fail", `conversations.history failed (${code})`, fix);
   }
   w.routes["api/auth.test"] = answer(200, { ok: false, error: "invalid_auth" });
-  await expect(w, "slack-auth", "fail", "auth.test failed (invalid_auth)", fixes.invalid_auth);
+  await assertCheck(w, "slack-auth", "fail", "auth.test failed (invalid_auth)", fixes.invalid_auth);
   w.routes["api/auth.test"] = answer(429);
-  await expect(w, "slack-auth", "unchecked", /HTTP 429/);
+  await assertCheck(w, "slack-auth", "unchecked", /HTTP 429/);
   w.report.slack = {};
-  await expect(w, "slack-history", "fail", /no channel/, /slack\.channelId/);
+  await assertCheck(w, "slack-history", "fail", /no channel/, /slack\.channelId/);
   delete w.settings.NIGHTSHIFT_SLACK_TOKEN;
-  await expect(w, "slack-auth", "off", undefined, /NIGHTSHIFT_SLACK_TOKEN/);
-  await expect(w, "slack-history", "off", undefined, /slack\.channelId/);
+  await assertCheck(w, "slack-auth", "off", undefined, /NIGHTSHIFT_SLACK_TOKEN/);
+  await assertCheck(w, "slack-history", "off", undefined, /slack\.channelId/);
 });
 
 test("discord: 401, 403 and 404 each get their own fix", async (t) => {
@@ -401,14 +404,14 @@ test("discord: 401, 403 and 404 each get their own fix", async (t) => {
   const fixes = { 401: /reset the bot token.*NIGHTSHIFT_DISCORD_TOKEN/, 403: /View Channel and Read Message History/, 404: /discord\.channelId/ };
   for (const [status, fix] of Object.entries(fixes)) {
     w.routes["channels/4242/messages"] = answer(Number(status));
-    await expect(w, "discord-channel", "fail", `reading the channel failed (HTTP ${status})`, fix);
+    await assertCheck(w, "discord-channel", "fail", `reading the channel failed (HTTP ${status})`, fix);
     w.routes["users/@me"] = answer(Number(status));
-    await expect(w, "discord-auth", "fail", `the bot sign-in failed (HTTP ${status})`, fix);
+    await assertCheck(w, "discord-auth", "fail", `the bot sign-in failed (HTTP ${status})`, fix);
   }
   w.report.discord = {};
-  await expect(w, "discord-channel", "fail", /no channel/, /discord\.channelId/);
+  await assertCheck(w, "discord-channel", "fail", /no channel/, /discord\.channelId/);
   delete w.settings.NIGHTSHIFT_DISCORD_TOKEN;
-  await expect(w, "discord-auth", "off", undefined, /NIGHTSHIFT_DISCORD_TOKEN/);
+  await assertCheck(w, "discord-auth", "off", undefined, /NIGHTSHIFT_DISCORD_TOKEN/);
 });
 
 test("gmail and calendar: configuration, grant and scope", async (t) => {
@@ -417,25 +420,25 @@ test("gmail and calendar: configuration, grant and scope", async (t) => {
   for (const [id, route, scope] of [["gmail", "users/me/profile", /gmail\.readonly/], ["calendar", "calendars/primary", /calendar\.readonly/]]) {
     const healthy = w.routes[route];
     w.routes[route] = answer(403);
-    await expect(w, id, "fail", scope, step);
+    await assertCheck(w, id, "fail", scope, step);
     w.routes[route] = answer(401);
-    await expect(w, id, "fail", /revoked/, step);
+    await assertCheck(w, id, "fail", /revoked/, step);
     w.routes[route] = answer(500);
-    await expect(w, id, "unchecked", /HTTP 500/);
+    await assertCheck(w, id, "unchecked", /HTTP 500/);
     w.routes[route] = healthy;
   }
   w.routes["oauth2.googleapis.com/token"] = answer(400, { error: "invalid_grant" });
-  await expect(w, "gmail", "fail", /revoked or has expired/, step);
+  await assertCheck(w, "gmail", "fail", /revoked or has expired/, step);
   w.routes["oauth2.googleapis.com/token"] = answer(401, { error: "invalid_client" });
-  await expect(w, "calendar", "fail", /invalid_client/, /apis\/credentials.*NIGHTSHIFT_GOOGLE_CLIENT_SECRET/);
+  await assertCheck(w, "calendar", "fail", /invalid_client/, /apis\/credentials.*NIGHTSHIFT_GOOGLE_CLIENT_SECRET/);
   w.record = null;
-  await expect(w, "gmail", "fail", "no stored Google connection for this user", step);
+  await assertCheck(w, "gmail", "fail", "no stored Google connection for this user", step);
   delete w.report.userId;
-  await expect(w, "gmail", "fail", /no user is named/, /--user <id>/);
+  await assertCheck(w, "gmail", "fail", /no user is named/, /--user <id>/);
   delete w.settings.NIGHTSHIFT_GOOGLE_CLIENT_SECRET;
-  await expect(w, "calendar", "fail", /NIGHTSHIFT_GOOGLE_CLIENT_SECRET is missing/, "set NIGHTSHIFT_GOOGLE_CLIENT_SECRET in .env.local");
+  await assertCheck(w, "calendar", "fail", /NIGHTSHIFT_GOOGLE_CLIENT_SECRET is missing/, "set NIGHTSHIFT_GOOGLE_CLIENT_SECRET in .env.local");
   delete w.settings.NIGHTSHIFT_GOOGLE_CLIENT_ID;
-  await expect(w, "gmail", "off", undefined, /NIGHTSHIFT_GOOGLE_CLIENT_ID and NIGHTSHIFT_GOOGLE_CLIENT_SECRET/);
+  await assertCheck(w, "gmail", "off", undefined, /NIGHTSHIFT_GOOGLE_CLIENT_ID and NIGHTSHIFT_GOOGLE_CLIENT_SECRET/);
 });
 
 test("--offline: every network check is unchecked and nothing is requested", async (t) => {
@@ -525,6 +528,54 @@ test("every text line names its group and check id, for all four statuses", () =
       "summary: done",
     ].join("\n"),
   );
+});
+
+function quickly(run) {
+  const started = performance.now();
+  const value = run();
+  const took = performance.now() - started;
+  assert.ok(took < 200, `took ${Math.round(took)} ms`);
+  return value;
+}
+
+test("the version is read out of the launcher's output in linear time", () => {
+  assert.equal(versionIn("omega 1.4.2\n"), "1.4.2");
+  assert.equal(versionIn("v10.20.30-rc.1+build_5 (x)"), "10.20.30-rc.1+build_5");
+  assert.equal(versionIn("1.2 then 3..4.5.6 then 7.8.9."), "4.5.6");
+  assert.equal(versionIn("a1.2.3.4"), "1.2.3.4");
+  assert.equal(versionIn("no version 1.2.x .3"), undefined);
+  assert.equal(versionIn(""), undefined);
+  const digits = "1".repeat(100_000);
+  assert.equal(quickly(() => versionIn(digits)), undefined);
+  assert.equal(quickly(() => versionIn(`${digits}.${digits}`)), undefined);
+  const dotted = "1.".repeat(50_000);
+  assert.equal(quickly(() => versionIn(dotted)), dotted);
+  assert.equal(quickly(() => versionIn("a".repeat(100_000))), undefined);
+  assert.equal(quickly(() => versionIn("/".repeat(100_000))), undefined);
+});
+
+test("trailing slashes are cut from a host in linear time", () => {
+  assert.equal(withoutTrailingSlashes("https://sonarcloud.io"), "https://sonarcloud.io");
+  assert.equal(withoutTrailingSlashes("https://sonar.test/base///"), "https://sonar.test/base");
+  assert.equal(withoutTrailingSlashes("///"), "");
+  const slashes = "/".repeat(100_000);
+  assert.equal(quickly(() => withoutTrailingSlashes(slashes)), "");
+  assert.equal(quickly(() => withoutTrailingSlashes(`${slashes}x`)), `${slashes}x`);
+  const digits = "1.".repeat(50_000);
+  assert.equal(quickly(() => withoutTrailingSlashes(digits)), digits);
+  const letters = "a".repeat(100_000);
+  assert.equal(quickly(() => withoutTrailingSlashes(letters)), letters);
+});
+
+test("URLs are removed from an error text in linear time", () => {
+  assert.equal(withoutUrls("request to https://api.test/bot1/getMe failed"), "request to <url> failed");
+  assert.equal(withoutUrls("(HTTP://a.test) 9ws://b\nftp://c d://e://f"), "(<url> 9<url>\n<url> <url>");
+  assert.equal(withoutUrls("://a http:// 1://b x:/y"), "://a http:// 1://b x:/y");
+  assert.equal(withoutUrls("://http://a"), "://<url>");
+  for (const text of ["a".repeat(100_000), "1.".repeat(50_000), "/".repeat(100_000)]) {
+    assert.equal(quickly(() => withoutUrls(text)), text);
+  }
+  assert.equal(quickly(() => withoutUrls(`${"a".repeat(100_000)}://x`)), "<url>");
 });
 
 test("every check id is kebab-case and unique within its group", () => {
