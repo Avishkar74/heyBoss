@@ -20,6 +20,15 @@ Narrate what scrolls past:
 5. The closing lines: `KILL-AND-RESUME VERIFIED` and `NO-REDO CHECK: PASSED` (package.json has the same sha256 at the kill and in the final commit, its mtime never changed over ~270 polls; only package-lock.json was rewritten, by the harness).
 6. The decision line says `reject ... static-analysis [unavailable]`. Say plainly: "The gate rejects because no SonarQube analysis exists for this throwaway branch. A missing analysis is a failure, never a pass."
 
+### Shot: the plug test, on camera (this shot is not optional and is not voice-over)
+The scripted run above is the repeatable proof. The video also needs the same thing done by hand, in one unbroken take, so nobody has to take our word for it:
+1. Terminal visible, clock visible. Start a real run: `node ops/cli.mjs run docs-drift` (the same command as the schedule uses for one cycle). Wait until the log shows `step_start build` and Tirion is editing (`git -C <worktree> status --short` is non-empty).
+2. Close the terminal window with the mouse (the real close button, not Ctrl-C). Show the window gone.
+3. Open a new terminal. Show `runs/<runId>/state.json` with `build` still `running` and the earlier steps `done`.
+4. Run `node ops/cli.mjs resume`. On camera: `step_skipped` for detect, triage, worktree and setup, `step_start build attempt 2`, then the decision and the attestation hash.
+5. Say what it does not prove: the builder starts that step again from the beginning (the half-finished edit is not salvaged), and it is the finished steps that are not redone.
+Before recording, run `node ops/demo/kill-resume.mjs` once and keep the output: if the scripted version fails, the take will fail too.
+
 ## 1:50 - 2:20 The attestation chain
 ```powershell
 node -e "import('file:///D:/hackathon/heyBoss/ops/harness/attest.mjs').then(m=>console.log(JSON.stringify(m.verifyChain('runs/attestations.jsonl'))))"

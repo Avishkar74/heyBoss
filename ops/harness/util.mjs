@@ -168,7 +168,9 @@ function runOnce(cmd, args = [], { cwd, env, input, timeoutMs = 120000, maxBytes
       if (groupPid) liveGroups.delete(groupPid);
     });
 
-    if (input !== undefined && child.stdin) {
+    // Closed at once even without input: a child that asks a question reads end-of-file instead of waiting
+    // for someone to answer until its timeout.
+    if (child.stdin) {
       // A child that exits without reading closes the pipe; its exit code already says what happened.
       child.stdin.on("error", () => {});
       child.stdin.end(input);

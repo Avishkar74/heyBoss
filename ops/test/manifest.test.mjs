@@ -213,7 +213,7 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
     const step = { status: "done", attempts: 1, startedAt: at, finishedAt: at, result: { cycle: 1, ok: true, summary: { decision: "reject", reason: "no" } } };
     fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ runId: "s1", chore: "schedule", status: "running", createdAt: at, resumes: 0, steps: { "cycle-1": step } }));
     const cli = (...extra) =>
-      run(process.execPath, [CLI, "schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "s1", "--repo", f.repo, ...extra], {
+      run(process.execPath, [CLI, "schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "s1", "--no-preflight", "--repo", f.repo, ...extra], {
         cwd: f.repo,
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
       });

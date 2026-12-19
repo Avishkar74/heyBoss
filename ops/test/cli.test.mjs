@@ -250,7 +250,7 @@ test("--publish refuses to push to the current branch main", async () => {
   const refsBefore = await remoteRefs(bare);
 
   const r = await cli(
-    ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-main", "--publish", "origin", "--repo", repo],
+    ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-main", "--publish", "origin", "--no-preflight", "--repo", repo],
     { cwd: repo },
   );
   assert.equal(r.code, 0, r.out);
@@ -271,7 +271,7 @@ test("--publish refuses an explicit --publish-branch master from an unprotected 
   const refsBefore2 = await remoteRefs(second.bare);
   const m = await cli(
     ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-master",
-      "--publish", "origin", "--publish-branch", "MASTER", "--repo", second.repo],
+      "--publish", "origin", "--publish-branch", "MASTER", "--no-preflight", "--repo", second.repo],
     { cwd: second.repo },
   );
   assert.equal(m.code, 0, m.out);
@@ -303,7 +303,7 @@ test("publish refusal and connect accept reach no binding before its initialisat
   try {
     const { repo } = await publishFixture("pub-tdz");
     const published = await runCopy(
-      ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-tdz", "--publish", "origin", "--repo", repo],
+      ["schedule", "docs-drift", "--hours", "0.000001", "--every", "1h", "--session", "pub-tdz", "--publish", "origin", "--no-preflight", "--repo", repo],
       repo,
     );
     assert.equal(published.code, 0, published.out);

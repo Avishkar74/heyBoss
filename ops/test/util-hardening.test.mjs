@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { canonical, sha256, taskkillPath } from "../harness/util.mjs";
+import { canonical, run, sha256, taskkillPath } from "../harness/util.mjs";
 
 // Independent UTF-16 code unit comparator: compares charCodeAt one unit at a time; a prefix sorts first.
 function compareCodeUnits(a, b) {
@@ -67,6 +67,14 @@ function assertTaskkill(actual, expected) {
   assert.ok(actual.endsWith(suffix), `${actual} does not end with ${suffix}`);
   assert.ok(path.win32.isAbsolute(actual), `${actual} is not absolute`);
 }
+
+test("a child given no input reads end-of-file at once instead of waiting", async () => {
+  const script = "process.stdin.on('end', () => process.stdout.write('eof')); process.stdin.resume();";
+  const result = await run(process.execPath, ["-e", script], { timeoutMs: 10000 });
+  assert.equal(result.timedOut, false);
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "eof");
+});
 
 test("taskkillPath uses SystemRoot", () => {
   assertTaskkill(taskkillPath({ SystemRoot: "D:\\Win", SYSTEMROOT: "E:\\Other" }), "D:\\Win\\System32\\taskkill.exe");
