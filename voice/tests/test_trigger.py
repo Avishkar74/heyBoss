@@ -143,9 +143,12 @@ class FramesTest(unittest.TestCase):
 
 
 class MakeTriggerTest(unittest.TestCase):
-    def test_clap_is_the_default(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertIsInstance(trigger.make_trigger(None, []), trigger.ClapTrigger)
+    def test_hotkey_is_the_default(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(trigger, "HotkeyTrigger") as hotkey, \
+                mock.patch.object(trigger, "ClapTrigger") as clap:
+            self.assertIs(trigger.make_trigger(None, []), hotkey.return_value)
+        clap.assert_not_called()
 
     def test_env_selects_the_trigger(self):
         with mock.patch.object(trigger, "HotkeyTrigger") as hotkey, \
@@ -156,7 +159,8 @@ class MakeTriggerTest(unittest.TestCase):
         errors = io.StringIO()
         absent = {"openwakeword": None, "openwakeword.model": None}
         with mock.patch.dict(sys.modules, absent), \
-                mock.patch.dict(os.environ, {"VOICE_TRIGGER": "wakeword"}), \
+                mock.patch.dict(os.environ, {"VOICE_TRIGGER": "wakeword",
+                                             "VOICE_EXPERIMENTAL_AUDIO_TRIGGER": "1"}), \
                 contextlib.redirect_stderr(errors):
             with self.assertRaises(trigger.TriggerUnavailable):
                 trigger.WakeWordTrigger([])

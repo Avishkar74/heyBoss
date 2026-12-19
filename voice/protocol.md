@@ -16,7 +16,7 @@ in both directions.
 ## Events (Python to Node)
 
 ```jsonc
-{"ev":"ready","input":"Microphone Array (Realtek)","output":"Speakers (Realtek)","tts":"piper","trigger":"clap","ambient":0.004,"threshold":0.024}
+{"ev":"ready","input":"Microphone Array (Realtek)","output":"Speakers (Realtek)","tts":"piper","trigger":"hotkey","ambient":null,"threshold":null}
 {"ev":"degraded","where":"mic","reason":"...","fallback":"hotkey"}   // where: mic, trigger, stt, tts
 {"ev":"trigger","kind":"clap","score":0.87}
 {"ev":"speaking","id":"run-123"}
@@ -58,4 +58,11 @@ being spoken or captured.
 |---|---|
 | `VOICE_TTS` | `piper`, `edge`, `sapi` |
 | `VOICE_INPUT_DEVICE` | input device, matched by name substring |
-| `VOICE_TRIGGER` | `clap`, `hotkey`, `wakeword` |
+| `VOICE_TRIGGER` | `hotkey` (default); `clap`, `wakeword` (experimental, need the opt-in) |
+| `VOICE_EXPERIMENTAL_AUDIO_TRIGGER` | `1` allows `clap` and `wakeword`, as does `--experimental-audio-trigger` |
+
+## Triggers
+
+The default is the hotkey (Ctrl+Alt+J); if it cannot be registered the sidecar takes
+commands only. The clap and wake-word triggers are parked. Asked for without the opt-in,
+they are refused with a `degraded` event and the hotkey is used.

@@ -191,8 +191,9 @@ class DiagnoseFlagTest(unittest.TestCase):
         source = main.FrameSource(synthetic_audio(0.001))
         code, lines, _err = self.run_main(lambda: ("synthetic mic", source))
         self.assertEqual(code, 0)
-        self.assertTrue(lines[0].startswith("DIAGNOSE: clap twice"))
-        self.assertEqual(lines[1], "Stay quiet for 2 seconds")
+        self.assertEqual(lines[0], "EXPERIMENTAL: the clap trigger is parked and off by default")
+        self.assertTrue(lines[1].startswith("DIAGNOSE: clap twice"))
+        self.assertEqual(lines[2], "Stay quiet for 2 seconds")
         self.assertTrue(lines[-1].startswith("VERDICT: "))
 
     def test_the_flag_reports_the_transient_runs(self):
