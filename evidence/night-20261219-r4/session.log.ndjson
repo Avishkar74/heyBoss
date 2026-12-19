@@ -1,0 +1,233 @@
+{"ts":"2026-12-19T13:41:44.062Z","event":"connect_baseline_recorded"}
+{"ts":"2026-12-19T13:42:07.896Z","event":"model_usage","role":"preflight","tokens":"not recorded","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.146Z","event":"model_usage","role":"preflight","model":"claude-sonnet-5-5","input":33692,"output":133,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.159Z","event":"run_start","chore":"schedule","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.160Z","event":"session_start","hours":6,"everyMs":1200000,"cycles":18,"deadline":"2026-12-19T20:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.164Z","event":"session_note","note":"start delayed by a signed-out Claude plan - the builder preflight refused at 19:12 IST and again at 19:13 because claude auth status read loggedIn false, still signed out at 20:12, the operator signed in at about 20:16 IST, preflight then passed, so this run began about 70 minutes later than first staged","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.165Z","event":"session_note","note":"fourth attempt - attempts night-20261219, -r2 and -r3 are kept as artefacts - r1 stopped after cycle 1 because triage skipped its only candidate, r2 because the build could not find the Tirion profile, r3 was not continuous because the machine slept twice, 11 and 41 minutes","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.166Z","event":"session_note","note":"propose step deliberately excluded - no scoped GitHub token existed, NIGHTSHIFT_PROPOSE_TOKEN was not provided, so every candidate ends with static-analysis unavailable and is rejected - a stated constraint, not an omission","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.167Z","event":"session_note","note":"unattended by rule - the operator sends no message during the six hours, nothing in the run waits for a person, anything needing a human answer takes the safe default and logs the default and the reason","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.167Z","event":"session_note","note":"six hours is wall clock - the governor may throttle model cycles but never shortens the session - model Sonnet 5.5 medium, no Opus - main 8045386 - power - lid open, charger in, sleep and screen never, hibernate available but never on a timer, one Modern Standby plug-in transient at 19:07:43 before start - note - the first preflight after sign-in reported claude-haiku-5-5 and the immediate second reported claude-sonnet-5-5, cause not established, every build records its model in model_usage","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.169Z","event":"window_position","fiveHourPercentUsed":4,"fiveHourResetsAt":"2026-12-19T18:40:00.000Z","weeklyPercentUsed":36,"message":"started at 5-hour window 4% used, resets 18:40 UTC; weekly 36% used","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.605Z","event":"keepawake","held":true,"method":"SetThreadExecutionState","reason":"sleep is held off while the session runs","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.608Z","event":"step_start","step":"cycle-1","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.610Z","event":"cycle_start","cycle":1,"due":"2026-12-19T14:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.611Z","event":"usage_check","checkpoint":"start","snapshot":{"status":"ok","takenAt":"2026-12-19T14:51:14.000Z","weeklyPercentUsed":36,"weeklyResetsAt":"2026-12-25T18:00:00.000Z","fiveHourPercentUsed":4,"fiveHourResetsAt":"2026-12-19T18:40:00.000Z","source":"Claude desktop app usage card, read by the assistant session using get_usage - the harness cannot read it itself"},"tokensSoFar":{"input":33692,"output":133},"modelCyclesSoFar":1,"message":"Start check: 36% of the weekly and 4% of the five-hour limit were used at 2026-12-19T14:51:14.000Z (from the snapshot file).","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:51:35.612Z","event":"throttle_decision","cycle":1,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:52:07.203Z","event":"model_usage","cycle":1,"role":"build","model":"claude-sonnet-5-5","input":116572,"output":1719,"costUsd":0.11,"tirionRun":"sess_5a78f8a3ad56362c","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:52:07.206Z","event":"step_done","step":"cycle-1","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:52:07.208Z","event":"step_start","step":"publish-1","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:52:10.093Z","event":"manifest_pushed","cycle":1,"commit":"04bb32654fc8efee37543c0af4ca64e48cac3d9b","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:52:10.095Z","event":"step_done","step":"publish-1","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T14:56:40.171Z","event":"heartbeat","at":"2026-12-19T14:56:40.171Z","sinceStartMs":305015,"cycle":2,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:01:40.253Z","event":"heartbeat","at":"2026-12-19T15:01:40.253Z","sinceStartMs":605097,"cycle":2,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:06:40.354Z","event":"heartbeat","at":"2026-12-19T15:06:40.354Z","sinceStartMs":905198,"cycle":2,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:11:35.158Z","event":"heartbeat","at":"2026-12-19T15:11:35.158Z","sinceStartMs":1200002,"cycle":2,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:11:35.167Z","event":"step_start","step":"cycle-2","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:11:35.168Z","event":"cycle_start","cycle":2,"due":"2026-12-19T15:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:11:35.173Z","event":"throttle_decision","cycle":2,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:12:02.927Z","event":"model_usage","cycle":2,"role":"build","model":"claude-sonnet-5-5","input":127654,"output":1518,"costUsd":0.09,"tirionRun":"sess_f5c3362f56eddbc3","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:12:02.929Z","event":"step_done","step":"cycle-2","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:12:02.931Z","event":"step_start","step":"publish-2","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:12:06.141Z","event":"manifest_pushed","cycle":2,"commit":"9de599c78696d363c59a359cc7ace41b90bfcf73","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:12:06.145Z","event":"step_done","step":"publish-2","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:16:36.199Z","event":"heartbeat","at":"2026-12-19T15:16:36.199Z","sinceStartMs":1501043,"cycle":3,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:21:36.264Z","event":"heartbeat","at":"2026-12-19T15:21:36.264Z","sinceStartMs":1801108,"cycle":3,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:26:36.342Z","event":"heartbeat","at":"2026-12-19T15:26:36.341Z","sinceStartMs":2101185,"cycle":3,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:31:35.171Z","event":"heartbeat","at":"2026-12-19T15:31:35.171Z","sinceStartMs":2400015,"cycle":3,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:31:35.179Z","event":"step_start","step":"cycle-3","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:31:35.179Z","event":"cycle_start","cycle":3,"due":"2026-12-19T15:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:31:35.181Z","event":"throttle_decision","cycle":3,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:32:05.835Z","event":"model_usage","cycle":3,"role":"build","model":"claude-sonnet-5-5","input":123015,"output":1949,"costUsd":0.1,"tirionRun":"sess_4043cf6f7ddf8680","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:32:05.837Z","event":"step_done","step":"cycle-3","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:32:05.838Z","event":"step_start","step":"publish-3","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:32:09.151Z","event":"manifest_pushed","cycle":3,"commit":"00b270085c3c4fcec3a3bee802304977a4f824ff","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:32:09.153Z","event":"step_done","step":"publish-3","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:36:39.213Z","event":"heartbeat","at":"2026-12-19T15:36:39.212Z","sinceStartMs":2704056,"cycle":4,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:41:39.271Z","event":"heartbeat","at":"2026-12-19T15:41:39.271Z","sinceStartMs":3004115,"cycle":4,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:46:39.359Z","event":"heartbeat","at":"2026-12-19T15:46:39.359Z","sinceStartMs":3304203,"cycle":4,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:51:35.160Z","event":"heartbeat","at":"2026-12-19T15:51:35.160Z","sinceStartMs":3600004,"cycle":4,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:51:35.163Z","event":"step_start","step":"cycle-4","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:51:35.164Z","event":"cycle_start","cycle":4,"due":"2026-12-19T15:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:51:35.206Z","event":"usage_projection","elapsedMs":3600009,"modelCycles":4,"input":400933,"output":5319,"projectedInput":2405592,"projectedOutput":31914,"percent":null,"message":"First hour: 4 model cycles used 400,933 input and 5,319 output tokens; at this rate 6 hours would use about 2,405,592 input and 31,914 output tokens (projection, not a measurement of the plan percentage); percentage projection not computable: no calibration.","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:51:35.207Z","event":"throttle_decision","cycle":4,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:52:05.212Z","event":"model_usage","cycle":4,"role":"build","model":"claude-sonnet-5-5","input":115493,"output":1495,"costUsd":0.08,"tirionRun":"sess_a4c35cb8ae0c0cc1","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:52:05.214Z","event":"step_done","step":"cycle-4","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:52:05.215Z","event":"step_start","step":"publish-4","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:52:08.334Z","event":"manifest_pushed","cycle":4,"commit":"a08e90e6291b7c29e8b84a392453dca7ad77eea3","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:52:08.337Z","event":"step_done","step":"publish-4","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T15:56:38.411Z","event":"heartbeat","at":"2026-12-19T15:56:38.411Z","sinceStartMs":3903255,"cycle":5,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:01:38.487Z","event":"heartbeat","at":"2026-12-19T16:01:38.487Z","sinceStartMs":4203331,"cycle":5,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:06:38.577Z","event":"heartbeat","at":"2026-12-19T16:06:38.577Z","sinceStartMs":4503421,"cycle":5,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:11:35.166Z","event":"heartbeat","at":"2026-12-19T16:11:35.166Z","sinceStartMs":4800010,"cycle":5,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:11:35.172Z","event":"step_start","step":"cycle-5","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:11:35.173Z","event":"cycle_start","cycle":5,"due":"2026-12-19T16:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:11:35.174Z","event":"throttle_decision","cycle":5,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:12:56.738Z","event":"model_usage","cycle":5,"role":"build","model":"claude-haiku-5-5","input":105304,"output":2219,"costUsd":0.07,"tirionRun":"sess_ca32d4ddf6bafae0","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:12:56.741Z","event":"step_done","step":"cycle-5","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:12:56.744Z","event":"step_start","step":"publish-5","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:12:59.838Z","event":"manifest_pushed","cycle":5,"commit":"c607fb6af13cb7a95195a638dbfd46afda57dbb1","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:12:59.840Z","event":"step_done","step":"publish-5","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:16:59.889Z","event":"heartbeat","at":"2026-12-19T16:16:59.889Z","sinceStartMs":5124733,"cycle":6,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:21:59.974Z","event":"heartbeat","at":"2026-12-19T16:21:59.973Z","sinceStartMs":5424817,"cycle":6,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:27:00.055Z","event":"heartbeat","at":"2026-12-19T16:27:00.055Z","sinceStartMs":5724899,"cycle":6,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:31:35.160Z","event":"heartbeat","at":"2026-12-19T16:31:35.160Z","sinceStartMs":6000004,"cycle":6,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:31:35.166Z","event":"step_start","step":"cycle-6","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:31:35.167Z","event":"cycle_start","cycle":6,"due":"2026-12-19T16:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:31:35.168Z","event":"throttle_decision","cycle":6,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:32:06.942Z","event":"model_usage","cycle":6,"role":"build","model":"claude-haiku-5-5","input":105407,"output":1945,"costUsd":0.07,"tirionRun":"sess_a384485100d87606","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:32:06.944Z","event":"step_done","step":"cycle-6","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:32:06.945Z","event":"step_start","step":"publish-6","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:32:09.965Z","event":"manifest_pushed","cycle":6,"commit":"c4ff89e11c8f73883e5839b8692ef8e4aadd0fa1","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:32:09.967Z","event":"step_done","step":"publish-6","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:36:40.025Z","event":"heartbeat","at":"2026-12-19T16:36:40.025Z","sinceStartMs":6304869,"cycle":7,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:41:40.087Z","event":"heartbeat","at":"2026-12-19T16:41:40.087Z","sinceStartMs":6604931,"cycle":7,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:46:40.163Z","event":"heartbeat","at":"2026-12-19T16:46:40.163Z","sinceStartMs":6905007,"cycle":7,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:51:35.161Z","event":"heartbeat","at":"2026-12-19T16:51:35.161Z","sinceStartMs":7200005,"cycle":7,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:51:35.167Z","event":"step_start","step":"cycle-7","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:51:35.168Z","event":"cycle_start","cycle":7,"due":"2026-12-19T16:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:51:35.170Z","event":"throttle_decision","cycle":7,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:52:08.945Z","event":"model_usage","cycle":7,"role":"build","model":"claude-haiku-5-5","input":116007,"output":2364,"costUsd":0.06,"tirionRun":"sess_cbf40bb78d1f7ea7","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:52:08.948Z","event":"step_done","step":"cycle-7","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:52:08.950Z","event":"step_start","step":"publish-7","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:52:12.214Z","event":"manifest_pushed","cycle":7,"commit":"b25f398eba962639f1727264c366f9c4e392463b","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:52:12.216Z","event":"step_done","step":"publish-7","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T16:56:42.280Z","event":"heartbeat","at":"2026-12-19T16:56:42.280Z","sinceStartMs":7507124,"cycle":8,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:01:42.356Z","event":"heartbeat","at":"2026-12-19T17:01:42.355Z","sinceStartMs":7807199,"cycle":8,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:06:42.439Z","event":"heartbeat","at":"2026-12-19T17:06:42.438Z","sinceStartMs":8107282,"cycle":8,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:11:35.157Z","event":"heartbeat","at":"2026-12-19T17:11:35.156Z","sinceStartMs":8400000,"cycle":8,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:11:35.163Z","event":"step_start","step":"cycle-8","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:11:35.164Z","event":"cycle_start","cycle":8,"due":"2026-12-19T17:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:11:35.166Z","event":"throttle_decision","cycle":8,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:12:09.906Z","event":"model_usage","cycle":8,"role":"build","model":"claude-haiku-5-5","input":93102,"output":2266,"costUsd":0.05,"tirionRun":"sess_9df9594bac556189","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:12:09.908Z","event":"step_done","step":"cycle-8","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:12:09.910Z","event":"step_start","step":"publish-8","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:12:13.339Z","event":"manifest_pushed","cycle":8,"commit":"8c14f0c7a21e0a0a85599c9177ea961b5edc560e","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:12:13.342Z","event":"step_done","step":"publish-8","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:16:43.433Z","event":"heartbeat","at":"2026-12-19T17:16:43.433Z","sinceStartMs":8708277,"cycle":9,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:21:43.510Z","event":"heartbeat","at":"2026-12-19T17:21:43.510Z","sinceStartMs":9008354,"cycle":9,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:26:43.589Z","event":"heartbeat","at":"2026-12-19T17:26:43.588Z","sinceStartMs":9308432,"cycle":9,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:31:35.167Z","event":"heartbeat","at":"2026-12-19T17:31:35.167Z","sinceStartMs":9600011,"cycle":9,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:31:35.174Z","event":"step_start","step":"cycle-9","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:31:35.175Z","event":"cycle_start","cycle":9,"due":"2026-12-19T17:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:31:35.176Z","event":"throttle_decision","cycle":9,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:32:12.452Z","event":"model_usage","cycle":9,"role":"build","model":"claude-sonnet-5-5","input":185418,"output":2345,"costUsd":0.11,"tirionRun":"sess_fac61a571f6bf2d3","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:32:12.453Z","event":"step_done","step":"cycle-9","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:32:12.455Z","event":"step_start","step":"publish-9","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:32:15.726Z","event":"manifest_pushed","cycle":9,"commit":"df2e21d63ba269aaf1fc6d3b468295dfb9b1d5ff","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:32:15.728Z","event":"step_done","step":"publish-9","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:36:45.799Z","event":"heartbeat","at":"2026-12-19T17:36:45.799Z","sinceStartMs":9910643,"cycle":10,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:41:45.874Z","event":"heartbeat","at":"2026-12-19T17:41:45.874Z","sinceStartMs":10210718,"cycle":10,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:46:45.946Z","event":"heartbeat","at":"2026-12-19T17:46:45.946Z","sinceStartMs":10510790,"cycle":10,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:51:35.170Z","event":"heartbeat","at":"2026-12-19T17:51:35.170Z","sinceStartMs":10800014,"cycle":10,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:51:35.173Z","event":"step_start","step":"cycle-10","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:51:35.174Z","event":"cycle_start","cycle":10,"due":"2026-12-19T17:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:51:35.176Z","event":"usage_check","checkpoint":"halfway","snapshot":{"status":"stale","takenAt":"2026-12-19T14:51:14.000Z"},"tokensSoFar":{"input":1121664,"output":17953},"modelCyclesSoFar":10,"message":"Halfway check: the usage snapshot is stale, so the plan percentage is not known.","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:51:35.177Z","event":"throttle_decision","cycle":10,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:52:07.568Z","event":"model_usage","cycle":10,"role":"build","model":"claude-haiku-5-5","input":91456,"output":1813,"costUsd":0.06,"tirionRun":"sess_383d3fb5ee520199","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:52:07.570Z","event":"step_done","step":"cycle-10","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:52:07.572Z","event":"step_start","step":"publish-10","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:52:10.573Z","event":"manifest_pushed","cycle":10,"commit":"fa8733d524f74a84f695e3f223cac677b9572d3d","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:52:10.576Z","event":"step_done","step":"publish-10","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T17:56:40.665Z","event":"heartbeat","at":"2026-12-19T17:56:40.665Z","sinceStartMs":11105509,"cycle":11,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:01:40.753Z","event":"heartbeat","at":"2026-12-19T18:01:40.753Z","sinceStartMs":11405597,"cycle":11,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:06:40.837Z","event":"heartbeat","at":"2026-12-19T18:06:40.836Z","sinceStartMs":11705680,"cycle":11,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:11:35.161Z","event":"heartbeat","at":"2026-12-19T18:11:35.161Z","sinceStartMs":12000005,"cycle":11,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:11:35.167Z","event":"step_start","step":"cycle-11","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:11:35.168Z","event":"cycle_start","cycle":11,"due":"2026-12-19T18:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:11:35.169Z","event":"throttle_decision","cycle":11,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:12:00.980Z","event":"model_usage","cycle":11,"role":"build","model":"claude-sonnet-5-5","input":90053,"output":1480,"costUsd":0.07,"tirionRun":"sess_dabf80c9001a5116","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:12:00.982Z","event":"step_done","step":"cycle-11","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:12:00.984Z","event":"step_start","step":"publish-11","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:12:04.116Z","event":"manifest_pushed","cycle":11,"commit":"c34027d0cb4a3ad9407fee6280de28a285ded49b","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:12:04.118Z","event":"step_done","step":"publish-11","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:17:04.223Z","event":"heartbeat","at":"2026-12-19T18:17:04.223Z","sinceStartMs":12329067,"cycle":12,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:22:04.305Z","event":"heartbeat","at":"2026-12-19T18:22:04.305Z","sinceStartMs":12629149,"cycle":12,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:27:04.385Z","event":"heartbeat","at":"2026-12-19T18:27:04.385Z","sinceStartMs":12929229,"cycle":12,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:31:35.162Z","event":"heartbeat","at":"2026-12-19T18:31:35.162Z","sinceStartMs":13200006,"cycle":12,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:31:35.168Z","event":"step_start","step":"cycle-12","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:31:35.170Z","event":"cycle_start","cycle":12,"due":"2026-12-19T18:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:31:35.171Z","event":"throttle_decision","cycle":12,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:32:05.203Z","event":"model_usage","cycle":12,"role":"build","model":"claude-sonnet-5-5","input":89849,"output":1651,"costUsd":0.07,"tirionRun":"sess_63231c2cc7ee5037","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:32:05.205Z","event":"step_done","step":"cycle-12","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:32:05.207Z","event":"step_start","step":"publish-12","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:32:08.005Z","event":"manifest_pushed","cycle":12,"commit":"d37585179f0152d3a5e3ab59d292968bb9f6ede9","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:32:08.007Z","event":"step_done","step":"publish-12","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:36:38.078Z","event":"heartbeat","at":"2026-12-19T18:36:38.078Z","sinceStartMs":13502922,"cycle":13,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:41:38.168Z","event":"heartbeat","at":"2026-12-19T18:41:38.167Z","sinceStartMs":13803011,"cycle":13,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:46:38.227Z","event":"heartbeat","at":"2026-12-19T18:46:38.227Z","sinceStartMs":14103071,"cycle":13,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:51:35.164Z","event":"heartbeat","at":"2026-12-19T18:51:35.164Z","sinceStartMs":14400008,"cycle":13,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:51:35.171Z","event":"step_start","step":"cycle-13","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:51:35.172Z","event":"cycle_start","cycle":13,"due":"2026-12-19T18:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:51:35.173Z","event":"throttle_decision","cycle":13,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:52:03.079Z","event":"model_usage","cycle":13,"role":"build","model":"claude-haiku-5-5","input":93413,"output":1993,"costUsd":0.05,"tirionRun":"sess_a8dd56534a1fc1e9","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:52:03.080Z","event":"step_done","step":"cycle-13","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:52:03.082Z","event":"step_start","step":"publish-13","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:52:05.908Z","event":"manifest_pushed","cycle":13,"commit":"93b2a0f85e098a498a0b4f8367b387b0967094b7","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:52:05.911Z","event":"step_done","step":"publish-13","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T18:56:35.987Z","event":"heartbeat","at":"2026-12-19T18:56:35.987Z","sinceStartMs":14700831,"cycle":14,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:01:36.086Z","event":"heartbeat","at":"2026-12-19T19:01:36.086Z","sinceStartMs":15000930,"cycle":14,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:06:36.187Z","event":"heartbeat","at":"2026-12-19T19:06:36.187Z","sinceStartMs":15301031,"cycle":14,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:11:35.165Z","event":"heartbeat","at":"2026-12-19T19:11:35.165Z","sinceStartMs":15600009,"cycle":14,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:11:35.172Z","event":"step_start","step":"cycle-14","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:11:35.173Z","event":"cycle_start","cycle":14,"due":"2026-12-19T19:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:11:35.175Z","event":"throttle_decision","cycle":14,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:12:03.304Z","event":"model_usage","cycle":14,"role":"build","model":"claude-haiku-5-5","input":96009,"output":1964,"costUsd":0.05,"tirionRun":"sess_4fb02218c7f926b8","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:12:03.307Z","event":"step_done","step":"cycle-14","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:12:03.309Z","event":"step_start","step":"publish-14","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:12:06.258Z","event":"manifest_pushed","cycle":14,"commit":"fc614076d11c4964d0aaf4157800631f775e00a7","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:12:06.260Z","event":"step_done","step":"publish-14","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:16:36.324Z","event":"heartbeat","at":"2026-12-19T19:16:36.324Z","sinceStartMs":15901168,"cycle":15,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:21:36.407Z","event":"heartbeat","at":"2026-12-19T19:21:36.407Z","sinceStartMs":16201251,"cycle":15,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:26:36.487Z","event":"heartbeat","at":"2026-12-19T19:26:36.487Z","sinceStartMs":16501331,"cycle":15,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:31:35.168Z","event":"heartbeat","at":"2026-12-19T19:31:35.168Z","sinceStartMs":16800012,"cycle":15,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:31:35.174Z","event":"step_start","step":"cycle-15","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:31:35.175Z","event":"cycle_start","cycle":15,"due":"2026-12-19T19:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:31:35.176Z","event":"throttle_decision","cycle":15,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:32:06.441Z","event":"model_usage","cycle":15,"role":"build","model":"claude-haiku-5-5","input":94043,"output":1530,"costUsd":0.05,"tirionRun":"sess_4d329a7892f7251e","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:32:06.443Z","event":"step_done","step":"cycle-15","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:32:06.445Z","event":"step_start","step":"publish-15","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:32:09.215Z","event":"manifest_pushed","cycle":15,"commit":"860c211290588a26dcae49cc94f98a7d8271c4b4","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:32:09.217Z","event":"step_done","step":"publish-15","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:36:39.304Z","event":"heartbeat","at":"2026-12-19T19:36:39.304Z","sinceStartMs":17104148,"cycle":16,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:41:39.390Z","event":"heartbeat","at":"2026-12-19T19:41:39.390Z","sinceStartMs":17404234,"cycle":16,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:46:39.486Z","event":"heartbeat","at":"2026-12-19T19:46:39.486Z","sinceStartMs":17704330,"cycle":16,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:51:35.163Z","event":"heartbeat","at":"2026-12-19T19:51:35.163Z","sinceStartMs":18000007,"cycle":16,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:51:35.168Z","event":"step_start","step":"cycle-16","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:51:35.168Z","event":"cycle_start","cycle":16,"due":"2026-12-19T19:51:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:51:35.169Z","event":"throttle_decision","cycle":16,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:52:00.664Z","event":"model_usage","cycle":16,"role":"build","model":"claude-sonnet-5-5","input":89399,"output":1759,"costUsd":0.07,"tirionRun":"sess_404c8a6cd9398d54","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:52:00.666Z","event":"step_done","step":"cycle-16","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:52:00.668Z","event":"step_start","step":"publish-16","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:52:03.385Z","event":"manifest_pushed","cycle":16,"commit":"d8602f46490e50e8bba517f3276dfaf5e1355589","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:52:03.388Z","event":"step_done","step":"publish-16","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T19:57:03.460Z","event":"heartbeat","at":"2026-12-19T19:57:03.459Z","sinceStartMs":18328303,"cycle":17,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:02:03.511Z","event":"heartbeat","at":"2026-12-19T20:02:03.511Z","sinceStartMs":18628355,"cycle":17,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:07:03.577Z","event":"heartbeat","at":"2026-12-19T20:07:03.577Z","sinceStartMs":18928421,"cycle":17,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:11:35.170Z","event":"heartbeat","at":"2026-12-19T20:11:35.170Z","sinceStartMs":19200014,"cycle":17,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:11:35.173Z","event":"step_start","step":"cycle-17","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:11:35.174Z","event":"cycle_start","cycle":17,"due":"2026-12-19T20:11:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:11:35.175Z","event":"throttle_decision","cycle":17,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:12:10.234Z","event":"model_usage","cycle":17,"role":"build","model":"claude-haiku-5-5","input":95839,"output":2016,"costUsd":0.06,"tirionRun":"sess_ebdb60042df18c0b","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:12:10.235Z","event":"step_done","step":"cycle-17","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:12:10.237Z","event":"step_start","step":"publish-17","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:12:13.087Z","event":"manifest_pushed","cycle":17,"commit":"b2e7ef92c5c3d5d92c64a5bd092c2323a2bc94bd","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:12:13.090Z","event":"step_done","step":"publish-17","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:16:43.157Z","event":"heartbeat","at":"2026-12-19T20:16:43.157Z","sinceStartMs":19508001,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:21:43.240Z","event":"heartbeat","at":"2026-12-19T20:21:43.240Z","sinceStartMs":19808084,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:26:43.305Z","event":"heartbeat","at":"2026-12-19T20:26:43.305Z","sinceStartMs":20108149,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:31:35.166Z","event":"heartbeat","at":"2026-12-19T20:31:35.166Z","sinceStartMs":20400010,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:31:35.170Z","event":"step_start","step":"cycle-18","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:31:35.171Z","event":"cycle_start","cycle":18,"due":"2026-12-19T20:31:35.156Z","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:31:35.172Z","event":"throttle_decision","cycle":18,"run":true,"reason":"within budget","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:32:11.934Z","event":"model_usage","cycle":18,"role":"build","model":"claude-haiku-5-5","input":122836,"output":2016,"costUsd":0.06,"tirionRun":"sess_d510dc63e04610d1","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:32:11.936Z","event":"step_done","step":"cycle-18","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:32:11.937Z","event":"step_start","step":"publish-18","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:32:14.912Z","event":"manifest_pushed","cycle":18,"commit":"d1a37c6a7b85fd151572c146c832001423787e92","remote":"origin","branch":"nightshift/manifest-night-20261219-r4","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:32:14.914Z","event":"step_done","step":"publish-18","attempts":1,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:36:44.967Z","event":"heartbeat","at":"2026-12-19T20:36:44.967Z","sinceStartMs":20709811,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:41:45.052Z","event":"heartbeat","at":"2026-12-19T20:41:45.051Z","sinceStartMs":21009895,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:46:45.134Z","event":"heartbeat","at":"2026-12-19T20:46:45.134Z","sinceStartMs":21309978,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:51:35.169Z","event":"heartbeat","at":"2026-12-19T20:51:35.169Z","sinceStartMs":21600013,"cycle":18,"runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:51:35.178Z","event":"session_end","cycles":18,"failed":0,"endedAt":"2026-12-19T20:51:35.172Z","clockGaps":0,"longestGapMs":0,"heartbeats":72,"message":"ran continuously: no clock gap above the threshold, 72 heartbeats","runId":"night-20261219-r4"}
+{"ts":"2026-12-19T20:51:35.181Z","event":"run_end","status":"done","cycles":18,"failed":0,"runId":"night-20261219-r4"}
