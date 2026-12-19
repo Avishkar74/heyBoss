@@ -129,6 +129,7 @@ test("help, a question and a non-text message are replies with no parse_mode", a
     ["non_text", 1003, [503], "replied"],
   ]);
   assert.doesNotMatch(t.journal(), /what was rejected/);
+  assert.ok(t.entries().every((e) => !("model" in e)));
 });
 
 test("a greeting or an open question gets the briefing", async () => {
@@ -157,7 +158,7 @@ test("text that matches nothing gets the help list", async () => {
   assert.equal(t.sends[0].text, `I did not follow that. ${HELP_TEXT}`);
   assert.match(HELP_TEXT, /what happened\?/);
   assert.match(HELP_TEXT, /why was it rejected\?/);
-  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["unknown", [501], "replied"]]);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status, e.model]), [["unknown", [501], "replied", "absent"]]);
 });
 
 test("/report sends the whole report in pieces", async () => {

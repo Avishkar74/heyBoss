@@ -2,6 +2,9 @@
 // about the last report. Only a private chat with the configured chat id is answered. The token is
 // put in the URL at call time and is redacted from every message that leaves this module. The journal
 // holds ids, topics and statuses, never message text or names.
+// A question no topic matches may go to a model (model-answer.mjs), with the briefing as its only context.
+// Environment: the Telegram token (required); NIGHTSHIFT_GEMINI_API_KEY (optional, without it the help
+// list is sent) and NIGHTSHIFT_GEMINI_MODEL (optional).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +14,7 @@ import { writeFileAtomic } from "../report/envfile.mjs";
 import { renderPlainText, stripControls } from "../report/morning.mjs";
 import { ENV, isSet, redact } from "../report/notify.mjs";
 import { answerQuestion, topicOf } from "./answers.mjs";
+import { askModel, checkGrounding } from "./model-answer.mjs";
 
 export const POLL_SECONDS = 25;
 // getUpdates returns at most this many, so a full batch means more may be waiting.
@@ -129,13 +133,26 @@ export function createAssistant({
     const report = await buildReport();
     if (command === "/report") return { topic: "report", text: renderPlainText(report) };
     const topic = topicOf(text);
-    if (topic === null) return { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
+    if (topic === null) return modelAnswer(text, report);
     return { topic, text: answerQuestion(text, report) };
   }
 
+  // The model's reply when it is grounded in the briefing, otherwise the help list.
+  async function modelAnswer(question, report) {
+    const reportText = renderPlainText(report);
+    const answer = await askModel({ question, reportText, env, fetch });
+    const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
+    if (answer.status === "absent") return { ...help, model: "absent" };
+    if (answer.status === "failed") return { ...help, model: "failed", modelReason: answer.reason };
+    const grounding = checkGrounding(answer.text, reportText);
+    if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason };
+    return { topic: "model", text: answer.text, model: "answered" };
+  }
+
   async function reply(updateId, message, signal) {
-    const { topic, text } = await answerTo(message);
-    const entry = { updateId, messageId: message.message_id, topic, outboundIds: [] };
+    const { text, ...outcome } = await answerTo(message);
+    // outcome is the topic and, for a question the model was offered, what became of it.
+    const entry = { updateId, messageId: message.message_id, ...outcome, outboundIds: [] };
     try {
       for (const chunk of splitMessage(stripControls(text))) {
         const sent = await call("sendMessage", {
