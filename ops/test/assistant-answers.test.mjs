@@ -58,7 +58,7 @@ test("paths, hashes and run ids become short words", () => {
 });
 
 test("a long answer is plain ASCII, short, and says how many were left out", () => {
-  const many = Array.from({ length: 60 }, (_, i) => item(`s-c${i}`, "lint", null, `**step** caf\u00e9 ${"word ".repeat(10)}`));
+  const many = Array.from({ length: 60 }, (_, i) => item(`s-c${i}`, "lint", null, `**step** caf\u00e9 ${i} ${"word ".repeat(10)}`));
   const answer = answerQuestion("went wrong", report({ sections: { wentWrong: many } }));
   assert.ok(answer.length <= MAX_ANSWER);
   assert.match(answer, /^Sixty things went wrong\..* And [a-z-]+ more\.$/);

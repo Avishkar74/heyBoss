@@ -140,7 +140,7 @@ test("the payload handed to the Telegram notifier holds no secret", async () => 
 
   const sent = calls.map((call) => JSON.parse(call.init.body).text).join("\n");
   assert.match(sent, /\[redacted/);
-  assert.match(sent, /session-1/);
+  assert.match(sent, /^Nothing was kept: /);
   assertNoLeak(sent, "the Telegram payload");
   assertNoLeak(calls.map((call) => call.init.body).join("\n"), "the request bodies");
   assertNoLeak(text, "the markdown");

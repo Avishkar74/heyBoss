@@ -6,7 +6,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { reportCommand } from "../cli.mjs";
-import { buildMorningReport } from "../report/morning.mjs";
 import { ENV, deliver, reportIdOf } from "../report/notify.mjs";
 import { telegram } from "../report/adapters/telegram.mjs";
 import { dryRun } from "../report/adapters/dry-run.mjs";
@@ -30,11 +29,8 @@ function tempDir() {
   return dir;
 }
 
-function hostileReport() {
-  const report = buildMorningReport({ runsDir: path.join(tempDir(), "runs"), attestationsFile: undefined, now: NOW });
-  report.sections.ran.push({ runId: "run-0", chore: "fake", title: null, text: HOSTILE, evidence: null });
-  return report;
-}
+// The briefing keeps only ASCII from record text, so the adapters are given the text directly.
+const hostileReport = () => ({ testMessage: HOSTILE });
 
 function fakeFetch() {
   const calls = [];
@@ -52,7 +48,7 @@ test("markup is sent character for character, without parse_mode, minus control 
   const body = JSON.parse(calls[0].init.body);
   assert.ok(!Object.hasOwn(body, "parse_mode"));
   assert.equal(body.disable_web_page_preview, true);
-  assert.ok(body.text.split("\n").includes(`- run-0: ${SHOWN}`), body.text);
+  assert.equal(body.text, SHOWN);
   assert.doesNotMatch(body.text, /(?!\n)[\p{Cc}\p{Bidi_Control}]/u);
 });
 
@@ -63,7 +59,7 @@ test("the dry-run payload shows the same text that would be sent", async () => {
   const base = path.join(outDir, `${reportIdOf(report)}.telegram`);
   const [request] = JSON.parse(fs.readFileSync(`${base}.json`, "utf8")).payload;
   assert.ok(!Object.hasOwn(request.body, "parse_mode"));
-  assert.ok(request.body.text.split("\n").includes(`- run-0: ${SHOWN}`), request.body.text);
+  assert.equal(request.body.text, SHOWN);
   assert.equal(fs.readFileSync(`${base}.txt`, "utf8").trimEnd(), request.body.text);
 });
 

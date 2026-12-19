@@ -28,12 +28,10 @@ function tempDir() {
   return dir;
 }
 
+// The briefing is short by design, so long text goes through the one-line test message path.
 function makeReport({ items = 0 } = {}) {
-  const report = buildMorningReport({ runsDir: path.join(tempDir(), "runs"), attestationsFile: undefined, now: NOW });
-  for (let i = 0; i < items; i += 1) {
-    report.sections.ran.push({ runId: `run-${i}`, chore: "fake", title: null, text: "y".repeat(60), evidence: null });
-  }
-  return report;
+  if (items > 0) return { testMessage: Array.from({ length: items }, () => "y".repeat(60)).join("\n") };
+  return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), attestationsFile: undefined, now: NOW });
 }
 
 // answer(url, index) gives { status, body } for each call.

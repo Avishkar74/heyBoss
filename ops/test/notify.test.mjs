@@ -30,11 +30,9 @@ function tempDir(prefix = "ns-notify-") {
 }
 
 function makeReport({ items = 0, width = 60 } = {}) {
-  const report = buildMorningReport({ runsDir: path.join(tempDir(), "runs"), attestationsFile: undefined, now: NOW });
-  for (let i = 0; i < items; i += 1) {
-    report.sections.ran.push({ runId: `run-${i}`, chore: "fake", title: null, text: "y".repeat(width), evidence: null });
-  }
-  return report;
+  // The briefing is short by design, so long text goes through the one-line test message path.
+  if (items > 0) return { testMessage: Array.from({ length: items }, () => "y".repeat(width)).join("\n") };
+  return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), attestationsFile: undefined, now: NOW });
 }
 
 function fakeFetch({ status = 200, throwWith = null } = {}) {
