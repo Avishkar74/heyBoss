@@ -1,5 +1,9 @@
 # BLOCKER (operator only, 2026-12-19): Tirion is signed out
 
+- Suite stability (2026-12-19): five of six lone full ops-suite runs on nightshift/setup-wizard were 576 pass / 0 fail / 1 skip; the sixth (13 failures) coincided with other activity on the machine. Reproduced on purpose: TWO suites at once make the cli.mjs-spawning tests stall ~130 s each and fail (9-13 tests), and main at 92c3737 does exactly the same, so it is a pre-existing concurrency artifact of the suite, not this branch. Never run two suites at once; a lone run is the verdict. Root cause of the stall not investigated.
+- Voice (real laptop, Intel mic array, one room): ambient 0.000194 rms; clap max rms 0.0139 / max peak 0.0556; snaps mostly 0.009-0.012 rms with one hard event at rms 0.094 / peak 0.968. The fixed 0.02 floor sat above a real clap (ratio 0.70), so the first live clap test never fired. Raw runs: voice/live_diagnostic_claps.json, live_diagnostic_snaps.json. Typing finding (synthetic): at a 0.004 threshold the old detector fired 6 times per 12 s of typing; prompt 98 added an isolation rule in voice/trigger.py (QUIET_SECONDS 0.7, MAX_RUN_TRANSIENTS 3), which adds about 0.7 s to the time the event arrives. Retune to a measured floor is NOT done yet.
+
+
 `tirion` fails with `Claude Code isn't signed in` (provider line `claude-sonnet-5-5 · session sess_0dbeeaa574ea3eb4`, 0 tool calls). The sign-in is interactive and is the operator's to do; the agent must not run it.
 
 1. In his own terminal, directory `D:\hackathon\heyBoss`:
