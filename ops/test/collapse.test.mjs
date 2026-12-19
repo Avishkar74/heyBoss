@@ -120,8 +120,8 @@ test("the whole briefing for 18 identical rejections with one retry", () => {
   assert.deepEqual(report.sections.wentWrong, []);
   assert.equal(report.counts.failed, 0);
   assert.match(report.headline, /^0 need a human, 18 rejected, 0 went wrong/);
-  assert.equal(answerQuestion("what needs a human", report), "Nothing is listed as needing a human.");
-  assert.equal(answerQuestion("what went wrong", report), "Nothing is recorded as gone wrong.");
+  assert.equal(answerQuestion("what needs a human", report), "Nothing needs you.");
+  assert.equal(answerQuestion("what went wrong", report), "Nothing went wrong.");
 });
 
 test("a session that did not finish still needs you", () => {
@@ -195,10 +195,33 @@ test("why gives the reason and the evidence once; rejected is one group line", (
   assert.match(answer, /Attestations 0 to 17\./);
   assert.ok(answer.includes(`First commit ${commitOf(1).slice(0, 12)}, last commit ${commitOf(18).slice(0, 12)}.`));
   assert.match(answer, /Chain verified\.$/);
-  assert.equal(
-    answerQuestion("what was rejected?", report),
-    "Eighteen runs were rejected. Fake-chore: static-analysis unavailable, eighteen times.",
-  );
+  assert.equal(answerQuestion("what was rejected?", report), `18 rejected: ${TITLE}, cycles 1-18, because ${PHRASE}.`);
+});
+
+test("an 18-run identical-rejection night is answered with digits and real file names", () => {
+  const title = "Fix 3 drifted references in docs/api.md";
+  const report = night(same(18, { title }));
+  const chainText = "Chain verified: 18 entries, 18 attested runs checked, 18 matching, 0 unreadable.";
+  const rejected = answerQuestion("what was rejected?", report);
+  assert.equal(rejected, `18 rejected: ${title}, cycles 1-18, because ${PHRASE}.`);
+  assert.doesNotMatch(rejected, /unavailable|static-analysis/);
+  const why = answerQuestion("why was it rejected?", report);
+  assert.ok(why.startsWith(`${title} was rejected 18 times, cycles 1-18, because ${PHRASE}.`));
+  const chain = answerQuestion("is the chain verified?", report);
+  assert.equal(chain, chainText);
+  assert.equal(chain, renderPlainText(report).split("\n")[2]);
+  for (const answer of [rejected, why, chain]) {
+    assert.ok(answer.length <= MAX_ANSWER);
+    assert.doesNotMatch(answer, /a file|\b(?:one|two|three|fifteen|sixteen|seventeen|eighteen|thirty)\b/i);
+  }
+});
+
+test("a run that does not match the chain is said in the chain and why answers", () => {
+  const report = night(same(2));
+  report.integrity.attested[1].matches = false;
+  for (const question of ["is the chain verified?", "why"]) {
+    assert.match(answerQuestion(question, report), /1 matching, 0 unreadable\. 1 run does not match the chain \(cycle 2\)/);
+  }
 });
 
 test("a secret-shaped string is redacted before the briefing and the answers", () => {

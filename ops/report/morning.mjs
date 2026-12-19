@@ -820,7 +820,7 @@ function recoveredLine(entries) {
 }
 
 // The chain, stated once: what was checked, and plainly when it is broken or a run does not match.
-function chainStatus(report) {
+export function chainStatus(report) {
   const chain = report?.integrity?.chain ?? {};
   const attested = Array.isArray(report?.integrity?.attested) ? report.integrity.attested : [];
   const unreadable = Array.isArray(report?.integrity?.unreadable) ? report.integrity.unreadable.length : 0;
