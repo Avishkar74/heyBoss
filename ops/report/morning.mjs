@@ -607,6 +607,48 @@ export function buildMorningReport({ runsDir, attestationsFile, since, until, no
   }
 }
 
+// ---- the assistant's report ----------------------------------------------------------------
+
+const timeOf = (value) => Date.parse(value ?? "");
+const clock = (value) => new Date(timeOf(value)).toISOString().slice(0, 16).replace("T", " ");
+
+// One ASCII line saying that the report is not about the last window, and what it is about.
+const fallbackNote = (kind, id, when) =>
+  `Nothing ran in the last overnight window. This is the most recent ${kind}, ${String(id).replace(/[^\x21-\x7e]/g, "")}, ${when} UTC.`;
+
+// The run whose attestation is the latest one, or null.
+function latestAttested(runsDir, attestationsFile) {
+  const chainIndex = indexChain(attestationsFile);
+  let latest = null;
+  for (const { name, state } of loadRecords(runsDir, [])) {
+    if (state.chore === SESSION_CHORE) continue;
+    const runId = typeof state.runId === "string" && state.runId !== "" ? state.runId : name;
+    const at = chainIndex.get(runId)?.ts;
+    if (!Number.isFinite(timeOf(at)) || !Number.isFinite(timeOf(state.createdAt))) continue;
+    if (latest === null || timeOf(at) > timeOf(latest.at)) latest = { runId, at, createdAt: state.createdAt };
+  }
+  return latest;
+}
+
+// The report the assistant answers from: the window since `since`, or, when that holds no run, the most
+// recent completed session that has one, else the most recent attested run, with `note` saying so.
+export function buildRecentReport({ runsDir, attestationsFile, since, now } = {}) {
+  const build = (window) => buildMorningReport({ runsDir, attestationsFile, now, ...window });
+  const normal = build({ since });
+  if (normal.counts.runs !== 0) return normal;
+  const completed = build({})
+    .sessions.filter((s) => Number.isFinite(timeOf(s.started)) && Number.isFinite(timeOf(s.ended)))
+    .sort((a, b) => timeOf(b.ended) - timeOf(a.ended));
+  for (const { sessionId, started, ended } of completed) {
+    const report = build({ since: started, until: ended });
+    if (report.counts.runs > 0) return { ...report, note: fallbackNote("session", sessionId, `${clock(started)} to ${clock(ended)}`) };
+  }
+  const run = latestAttested(runsDir, attestationsFile);
+  if (run === null) return normal;
+  const report = build({ since: run.createdAt, until: run.createdAt });
+  return { ...report, note: fallbackNote("run", run.runId, `at ${clock(run.at)}`) };
+}
+
 // ---- rendering -----------------------------------------------------------------------------
 
 function evidenceLine(evidence) {
@@ -880,5 +922,6 @@ export function stripControls(text) {
 export function renderPlainText(report) {
   // A delivery test goes through the same notifiers as a report, but is only its one line.
   if (typeof report?.testMessage === "string") return `${report.testMessage}\n`;
-  return briefing(report);
+  const note = typeof report?.note === "string" ? `${report.note}\n` : "";
+  return `${note}${briefing(report)}`;
 }

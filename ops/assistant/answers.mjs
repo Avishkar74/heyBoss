@@ -291,12 +291,12 @@ function evidenceSentences(entries) {
 }
 
 // The most repeated rejection, explained once. Chain state always closes the answer.
-function why(report, runIds) {
+function why(report, runIds, max) {
   const groups = groupRepeats(section(report, "rejected"), (entry) => normalizeText(JSON.stringify(sameRejection(entry))));
   const tail = chainOk(report) && allMatch(report) ? "Chain verified." : chainLine(report);
   if (!groups.length) {
     const { header, items, after } = wentWrong(report, runIds);
-    return fit(["Nothing was rejected.", header], items, [...after, tail]);
+    return fit(["Nothing was rejected.", header], items, [...after, tail], max);
   }
   const [top] = [...groups].sort((a, b) => b.count - a.count);
   const times = top.count === 1 ? "once" : `${top.count} times`;
@@ -307,9 +307,9 @@ function why(report, runIds) {
     ...evidenceSentences(top.items),
   ].join(" ");
   const more = groups.length > 1 ? ` And ${groups.length - 1} more.` : "";
-  const room = MAX_ANSWER - tail.length - more.length - 1;
+  const room = max - tail.length - more.length - 1;
   const kept = body.length <= room ? body : `${trimEnd(body.slice(0, room - 3))}...`;
-  return cut(`${toAscii(kept)} ${tail}${more}`);
+  return cut(`${toAscii(kept)} ${tail}${more}`, max);
 }
 
 const BUILDERS = { rejected, needsHuman, wentWrong, changed };
@@ -335,15 +335,15 @@ export function topicOf(question) {
   return TOPICS.find(([, pattern]) => pattern.test(asked))?.[0] ?? null;
 }
 
-function cut(text) {
-  if (text.length <= MAX_ANSWER) return text;
-  const head = text.slice(0, MAX_ANSWER - 3);
+function cut(text, max) {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 3);
   const space = head.lastIndexOf(" ");
   return `${trimEnd(space > 0 ? head.slice(0, space) : head)}...`;
 }
 
 // As many whole items as fit, then how many were left out; the lines after them are always kept.
-function fit(lead, items, after) {
+function fit(lead, items, after, max) {
   const join = (shown) => {
     const left = items.length - shown;
     return [...lead, ...items.slice(0, shown), left > 0 ? `And ${left} more.` : "", ...after]
@@ -351,17 +351,23 @@ function fit(lead, items, after) {
       .join(" ");
   };
   let shown = 0;
-  while (shown < items.length && join(shown + 1).length <= MAX_ANSWER) shown += 1;
-  return cut(join(shown));
+  while (shown < items.length && join(shown + 1).length <= max) shown += 1;
+  return cut(join(shown), max);
 }
 
 export function answerQuestion(question, report) {
   const topic = topicOf(question);
   if (topic === null) return UNKNOWN;
   if (topic === "summary") return renderPlainText(report);
-  if (topic === "chain") return cut(chainLine(report));
-  if (topic === "why") return why(report, runIdsOf(report));
+  // A fallback report's note opens every answer; the rest is what gets shortened to make room for it.
+  const note = typeof report?.note === "string" ? `${report.note}\n` : "";
+  return `${note}${topicAnswer(topic, report, MAX_ANSWER - note.length)}`;
+}
+
+function topicAnswer(topic, report, max) {
+  if (topic === "chain") return cut(chainLine(report), max);
+  if (topic === "why") return why(report, runIdsOf(report), max);
   const { header, items, after } = BUILDERS[topic](report, runIdsOf(report));
   const lead = [count(report, "runs") === 0 ? "There were no runs recorded." : "", header];
-  return fit(lead, items, chainOk(report) ? after : [...after, chainLine(report)]);
+  return fit(lead, items, chainOk(report) ? after : [...after, chainLine(report)], max);
 }
