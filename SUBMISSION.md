@@ -4,7 +4,7 @@ Repository: https://github.com/Avishkar74/heyBoss (public, MIT). Closes 23 Dec 2
 
 ## One paragraph
 
-Nightshift runs maintenance chores overnight. A chore finds something to fix, Tirion writes the change in a throwaway worktree, Omega agents triage, review and report with memory across runs, and a gate that no agent can influence decides whether the change is kept. Every decision leaves a hash-chained attestation, and a short briefing arrives on Telegram with a bot you can question. It ran six real hours unattended (18 cycles, no clock gap, chain verified). **It has never accepted a real change**: the propose step that lets SonarQube Cloud judge a candidate is not built, so every decision was an honest reject. We would rather submit that than a staged accept.
+Nightshift runs maintenance chores overnight. A chore finds something to fix, Tirion writes the change in a throwaway worktree, Omega agents triage, review and report with memory across runs, and a gate that no agent can influence decides whether the change is kept. Every decision leaves a hash-chained attestation, and a short briefing arrives on Telegram with a bot you can question. It ran six real hours unattended (18 cycles, no clock gap, chain verified). **It has never accepted a real change**: the propose step that lets SonarQube Cloud judge a candidate is built and merged behind the `--propose` flag but has never been run against GitHub, so every decision was an honest reject. We would rather submit that than a staged accept.
 
 ## How we used each tool
 
@@ -36,8 +36,8 @@ The part you must trust is small and deterministic: the gate stages, the attesta
 
 ## Honest limits (short form; full list in README)
 
-No accepted change ever; one candidate retried for the whole night (retry rule flaw, recorded); build model not always the configured one; credential isolation not achieved; scope is the only guard when analysis is unavailable; the dependency and flaky chores never produced a gradable change; voice is parked and was never confirmed in a real room; the Telegram assistant's first phone reply was the fallback, and a correct phone answer is recorded only if its journal line shows a real topic.
+No accepted change ever; one candidate retried for the whole night (retry rule flaw, recorded); build model not always the configured one; credential isolation not achieved; scope is the only guard when analysis is unavailable; the dependency and flaky chores never produced a gradable change; voice is parked and was never confirmed in a real room; the Telegram assistant's phone replies are journalled as ids and topics only, so their words are not recorded (a message reached the briefing, ids 24 to 25; the model answered one, ids 28 to 29).
 
 ## Roadmap
 
-The propose step (pull request per candidate, real Sonar verdict, close it, attest the PR number); retry diversification; assert model-used equals model-configured; chore checks independent of static analysis.
+Running the propose step for real (built and merged behind `--propose`, never run against GitHub: pull request per candidate, real Sonar verdict, close it, attest the PR number); retry diversification; assert model-used equals model-configured; chore checks independent of static analysis.
