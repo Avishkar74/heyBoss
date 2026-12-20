@@ -4,7 +4,8 @@
 // holds ids, topics and statuses, never message text or names.
 // A question no topic matches may go to a model (model-answer.mjs), with the briefing as its only context.
 // Environment: the Telegram token (required); NIGHTSHIFT_GEMINI_API_KEY or GEMINI_API_KEY (optional,
-// without one the help list is sent) and NIGHTSHIFT_GEMINI_MODEL or GEMINI_MODEL (optional).
+// without one the help list is sent) and NIGHTSHIFT_GEMINI_MODEL or GEMINI_MODEL (optional; without
+// either, the model is picked from the API's list).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -84,6 +85,7 @@ export function createAssistant({
   now = () => new Date().toISOString(),
   sleep = (ms, signal) => delay(ms, undefined, { signal }),
   log = console.log,
+  modelTimeoutMs,
 }) {
   if (!isSet(env?.[ENV.TELEGRAM_TOKEN])) throw new Error(`${ENV.TELEGRAM_TOKEN} is not set`);
   if (!isSet(chatId)) throw new Error("the Telegram chat id is not set");
@@ -137,16 +139,23 @@ export function createAssistant({
     return { topic, text: answerQuestion(text, report) };
   }
 
+  let modelLogged = false;
+
   // The model's reply when it is grounded in the briefing, otherwise the help list.
   async function modelAnswer(question, report) {
     const reportText = renderPlainText(report);
-    const answer = await askModel({ question, reportText, env, fetch });
+    const answer = await askModel({ question, reportText, env, fetch, timeoutMs: modelTimeoutMs });
     const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
     if (answer.status === "absent") return { ...help, model: "absent" };
-    if (answer.status === "failed") return { ...help, model: "failed", modelReason: answer.reason };
+    const named = answer.model === undefined ? {} : { modelName: clean(answer.model) };
+    if (named.modelName !== undefined && !modelLogged) {
+      log(`assistant: model ${named.modelName}`);
+      modelLogged = true;
+    }
+    if (answer.status === "failed") return { ...help, model: "failed", modelReason: answer.reason, ...named };
     const grounding = checkGrounding(answer.text, reportText);
-    if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason };
-    return { topic: "model", text: answer.text, model: "answered" };
+    if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason, ...named };
+    return { topic: "model", text: answer.text, model: "answered", ...named };
   }
 
   async function reply(updateId, message, signal) {

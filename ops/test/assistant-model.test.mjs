@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_MODEL, MAX_REPLY, SYSTEM, askModel, checkGrounding, modelKeyPresent } from "../assistant/model-answer.mjs";
+import { MAX_REPLY, SYSTEM, TIMEOUT_MS, askModel, checkGrounding, modelKeyPresent, pickModel } from "../assistant/model-answer.mjs";
 import { assistantCommand } from "../cli.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { HELP_TEXT, NOT_FOLLOWED, createAssistant } from "../assistant/telegram-listener.mjs";
@@ -31,7 +31,33 @@ after(() => {
 const respond = (status, body) => ({ status, json: async () => body });
 const says = (text, finishReason = "STOP") => () => respond(200, { candidates: [{ content: { parts: [{ text }] }, finishReason }] });
 
-// One message through the listener; `model` answers the Gemini request.
+const entry = (name, methods = ["generateContent", "countTokens"]) => ({ name: `models/${name}`, supportedGenerationMethods: methods });
+const LIST = {
+  models: [
+    entry("gemini-2.5-flash-preview-tts"),
+    entry("gemini-3-pro-preview"),
+    entry("gemini-embedding-flash", ["embedContent"]),
+    entry("gemini-flash-unlisted-method", ["bidiGenerateContent"]),
+    entry("gemini-2.5-flash-image"),
+    entry("gemini-flash-latest"),
+    entry("gemini-flash-lite-latest"),
+  ],
+};
+const isList = (url) => new URL(url).pathname === "/v1beta/models";
+const listed = () => respond(200, LIST);
+
+// A Gemini fake: `list` answers the model list, `model` the generateContent call.
+function gemini(model, list = listed) {
+  const calls = [];
+  const lists = [];
+  const fetch = async (url, init) => {
+    (isList(url) ? lists : calls).push({ url: String(url), init });
+    return isList(url) ? list(url, init) : model(url, init);
+  };
+  return { fetch, calls, lists };
+}
+
+// One message through the listener; `model` answers the generateContent request.
 async function exchange(question, model, env = ENVIRONMENT) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-model-"));
   temps.push(dir);
@@ -41,6 +67,7 @@ async function exchange(question, model, env = ENVIRONMENT) {
   const fetch = async (url, init) => {
     urls.push(String(url));
     if (new URL(url).hostname === "generativelanguage.googleapis.com") {
+      if (isList(url)) return listed();
       calls.push({ url, init });
       return model(url, init);
     }
@@ -59,6 +86,7 @@ async function exchange(question, model, env = ENVIRONMENT) {
     fetch,
     journalFile,
     offsetFile: path.join(dir, "offset.json"),
+    log: () => {},
   });
   await assistant.pollOnce();
   const journal = fs.readFileSync(journalFile, "utf8");
@@ -108,7 +136,7 @@ for (const { name, question, honest, invented, reason } of CASES) {
 }
 
 const direct = async (reply) => {
-  const answer = await askModel({ question: "how did the night go", reportText: REPORT, env: ENVIRONMENT, fetch: says(reply) });
+  const answer = await askModel({ question: "how did the night go", reportText: REPORT, env: ENVIRONMENT, fetch: gemini(says(reply)).fetch });
   assert.equal(answer.status, "ok");
   return checkGrounding(answer.text, REPORT);
 };
@@ -137,7 +165,7 @@ test("invented commits, paths and non-ASCII text are refused", () => {
 test("the request carries the key in a header, and only the report and the question", async () => {
   const t = await exchange("what is the weather", says("The report does not cover it."));
   const [{ url, init }] = t.calls;
-  assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_MODEL}:generateContent`);
+  assert.equal(url, `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent`);
   assert.equal(init.method, "POST");
   assert.equal(init.headers["x-goog-api-key"], KEY);
   assert.deepEqual(JSON.parse(init.body), {
@@ -169,7 +197,7 @@ test("a failed call gives the help list, and the key appears in no URL or journa
   ];
   for (const [model, reason] of failures) {
     const t = await exchange("asdf", model);
-    const thrown = await askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch: async () => model() });
+    const thrown = await askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch: gemini(model).fetch });
     assert.ok(!JSON.stringify(thrown).includes(KEY));
     assert.deepEqual(t.sends, [FALLBACK]);
     assert.deepEqual([t.entry.model, t.entry.modelReason, t.entry.status], ["failed", reason, "replied"]);
@@ -178,18 +206,122 @@ test("a failed call gives the help list, and the key appears in no URL or journa
   }
 });
 
-test("a call that does not answer in time fails as a timeout", async () => {
-  const hang = (_url, { signal }) =>
-    new Promise((_resolve, reject) => {
-      // The abort timer alone does not keep the process alive.
-      const alive = setTimeout(() => reject(new Error("never aborted")), 5_000);
-      signal.addEventListener("abort", () => {
-        clearTimeout(alive);
-        reject(signal.reason);
-      });
+// Never settles and ignores the abort signal.
+const never = () => new Promise(() => {});
+const ask = (fetch, extra = {}) => askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch, ...extra });
+const later = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
+
+test("the timeout is thirty seconds", () => {
+  assert.equal(TIMEOUT_MS, 30_000);
+});
+
+test("a call that never settles and ignores the signal fails as a timeout", { timeout: 2_000 }, async () => {
+  const onList = gemini(says("No."), never);
+  assert.deepEqual(await ask(onList.fetch, { timeoutMs: 20 }), { status: "failed", reason: "timeout" });
+  assert.equal(onList.calls.length, 0);
+  assert.equal(onList.lists[0].init.signal.aborted, true);
+  const onReply = gemini(never);
+  assert.deepEqual(await ask(onReply.fetch, { timeoutMs: 20 }), { status: "failed", reason: "timeout", model: "gemini-flash-latest" });
+  assert.equal(onReply.calls[0].init.signal.aborted, true);
+  const onBody = gemini(() => ({ status: 200, json: never }));
+  assert.equal((await ask(onBody.fetch, { timeoutMs: 20 })).reason, "timeout");
+  const onPick = await ask(gemini(says("No.")).fetch, { timeoutMs: 20, pickModel: never });
+  assert.deepEqual(onPick, { status: "failed", reason: "timeout" });
+});
+
+test("a list that arrives after the timeout starts no request and is not cached", { timeout: 2_000 }, async () => {
+  let slow = true;
+  const fake = gemini(says("No."), () => (slow ? later(60, listed()) : listed()));
+  assert.equal((await ask(fake.fetch, { timeoutMs: 20 })).reason, "timeout");
+  await later(100);
+  assert.equal(fake.calls.length, 0);
+  slow = false;
+  assert.equal((await ask(fake.fetch)).status, "ok");
+  assert.equal(fake.lists.length, 2);
+});
+
+test("the first flash-class text model in the list is picked", async () => {
+  const fake = gemini(says("No."));
+  const picked = await pickModel({ key: KEY, fetch: fake.fetch, env: {} });
+  assert.deepEqual(picked, { status: "ok", model: "gemini-flash-latest" });
+  const [{ url, init }] = fake.lists;
+  assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200");
+  assert.equal(init.method, "GET");
+  assert.equal(init.headers["x-goog-api-key"], KEY);
+  for (const word of ["tts", "image", "transcribe", "live", "robotics", "computer", "omni", "nano", "lyria", "customtools", "embedding"]) {
+    const models = [entry(`gemini-flash-${word}`), entry("gemini-next-flash")];
+    const other = gemini(says("No."), () => respond(200, { models }));
+    assert.equal((await pickModel({ key: KEY, fetch: other.fetch, env: {} })).model, "gemini-next-flash", word);
+  }
+});
+
+test("the list is followed for at most three pages", async () => {
+  const paged = (found) => {
+    let page = 0;
+    return gemini(says("No."), () => {
+      page += 1;
+      return respond(200, { models: page === found ? [entry("gemini-flash-latest")] : [], nextPageToken: `p${page}` });
     });
-  const answer = await askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch: hang, timeoutMs: 20 });
-  assert.deepEqual(answer, { status: "failed", reason: "timeout" });
+  };
+  const third = paged(3);
+  assert.equal((await pickModel({ key: KEY, fetch: third.fetch, env: {} })).status, "ok");
+  assert.match(third.lists[2].url, /\?pageSize=200&pageToken=p2$/);
+  const fourth = paged(4);
+  assert.equal((await pickModel({ key: KEY, fetch: fourth.fetch, env: {} })).reason, "no flash model listed");
+  assert.equal(fourth.lists.length, 3);
+});
+
+test("an override is used as is and no list is asked for", async () => {
+  for (const env of [{ NIGHTSHIFT_GEMINI_MODEL: "mine", GEMINI_MODEL: "second" }, { GEMINI_MODEL: "mine" }]) {
+    const fake = gemini(says("No."));
+    assert.deepEqual(await pickModel({ key: KEY, fetch: fake.fetch, env }), { status: "ok", model: "mine" });
+    assert.equal(fake.lists.length, 0);
+  }
+});
+
+test("a list that gives no model fails with a fixed reason and no generateContent call", async () => {
+  const cases = [
+    [() => respond(500, { error: KEY }), "model list unavailable"],
+    [() => { throw new Error(`connect failed with ${KEY}`); }, "model list unavailable"],
+    [() => ({ status: 200, json: async () => { throw new SyntaxError(KEY); } }), "model list unavailable"],
+    [() => respond(200, { models: [entry("gemini-pro"), entry("gemini-flash-tts")] }), "no flash model listed"],
+  ];
+  for (const [list, reason] of cases) {
+    const fake = gemini(says("No."), list);
+    assert.deepEqual(await ask(fake.fetch), { status: "failed", reason });
+    assert.equal(fake.calls.length, 0);
+    assert.ok(!fake.lists[0].url.includes(KEY));
+  }
+});
+
+test("two questions make one list call, and the name is logged once and journalled", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-model-"));
+  temps.push(dir);
+  const fake = gemini(says("The report does not cover it."));
+  const lines = [];
+  const fetch = async (url, init) => {
+    if (new URL(url).hostname === "generativelanguage.googleapis.com") return fake.fetch(url, init);
+    if (!String(url).includes("/getUpdates")) return respond(200, { ok: true, result: { message_id: 501 } });
+    const message = { message_id: 7, chat: { id: Number(CHAT), type: "private" }, from: { id: Number(CHAT) }, text: "asdf" };
+    return respond(200, { ok: true, result: [{ update_id: 1, message }, { update_id: 2, message }] });
+  };
+  const journalFile = path.join(dir, "journal.jsonl");
+  const assistant = createAssistant({
+    env: ENVIRONMENT,
+    chatId: CHAT,
+    buildReport: () => ({ testMessage: REPORT }),
+    fetch,
+    journalFile,
+    offsetFile: path.join(dir, "offset.json"),
+    log: (line) => lines.push(line),
+  });
+  await assistant.pollOnce();
+  assert.equal(fake.lists.length, 1);
+  assert.equal(fake.calls.length, 2);
+  assert.deepEqual(lines, ["assistant: model gemini-flash-latest"]);
+  const journal = fs.readFileSync(journalFile, "utf8");
+  assert.deepEqual(journal.trim().split("\n").map((line) => JSON.parse(line).modelName), ["gemini-flash-latest", "gemini-flash-latest"]);
+  assert.ok(!`${journal}${lines.join("")}${fake.lists[0].url}`.includes(KEY));
 });
 
 const BASE = { [ENV.TELEGRAM_TOKEN]: TOKEN };
