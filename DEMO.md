@@ -1,50 +1,51 @@
-# Three-minute demo: shot list and exact commands
+# Three-minute demo: shot by shot
 
-One continuous take, no cuts that hide time. Everything on screen is produced by the real code: nothing is mocked, replayed or pre-recorded. Terminal font large; start at the repo root in PowerShell. Needs `tirion` signed in and network access.
+One continuous take, no cuts that hide time. Everything on screen is produced by the real code: nothing is mocked, replayed or pre-recorded. Terminal font large, clock visible, repo root in PowerShell, `tirion` signed in on the Claude plan (`claude auth status` shows `claude.ai` in this same tab). Phone on screen or screen-mirrored for the Telegram shot.
 
-Before recording (not on camera): `git status` clean, `Remove-Item -Recurse -Force .nightshift/demo -ErrorAction SilentlyContinue`, and `npm --prefix ops test` green.
+Before recording (not on camera): `git status` clean, `node ops/cli.mjs doctor` all `[ok]` for Tirion, Omega, Sonar and Telegram, `npm --prefix ops test` green (CI is the clean verdict), and `node ops/demo/kill-resume.mjs` run once with its output kept: if the scripted version fails, the take will fail too.
+
+## What is provable today (say only these)
+
+Three lines, exactly as proven tonight:
+- **Inbound pipe: proven, real ids.** Phone messages reached the listener and were answered. Journal `runs/assistant/journal.jsonl`: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25, 26 to 27; the briefing itself went out as message id 19. Of those five, the listener routed one to help, one to the summary (the briefing) and three to the unknown fallback; the journal stores ids and topics, never what he typed.
+- **His literal phrase reaching the briefing: proven by test on the shipped code, not yet by a message from his phone.** "Tell me in simple words" routes to the summary in the tests and in a direct call on main. We cannot say which of his phone messages carried that sentence.
+- **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. Not proven: the model path answering on the phone.
+
+**The phone path end to end is NOT claimed.** It becomes true the first time he sends a message to the restarted listener and the journal shows a real topic for it. Do not say it works until that line exists.
+
+Also true: the six-hour run happened (18 cycles, no clock gap, 18 attestations, chain verified, logs in `evidence/night-20261219-r4/`); every change it proposed was rejected, for one stated reason; it has **never accepted a real change**; kill and resume works, shown by file facts; main passes Sonar's gate (Sonar public API).
+
+Do **not** claim: that the loop accepts changes, six hours with variety (it was one candidate 18 times), network isolation, credential isolation, or that voice works.
 
 ## 0:00 - 0:20 What it is (voice over the README title)
-Say: "Nightshift runs maintenance chores overnight. Tirion writes the change. Omega agents triage, review and report, with memory across runs. An independent gate, not the agent, decides, and every decision is written to a hash-chained attestation."
-Show: the first screen of `README.md`, the trust-model diagram section.
+Say: "Nightshift runs maintenance chores overnight. Tirion writes the change. Omega agents triage, review and report, with memory across runs. A gate no agent can influence decides, and every decision is written to a hash-chained attestation. It has never accepted a change yet, and I will show you why."
+Show: the first screen of `README.md` (the trust model).
 
-## 0:20 - 1:50 Kill and resume, for real
+## 0:20 - 1:20 Tirion building, agents working, and the plug pulled
 ```powershell
-node ops/demo/kill-resume.mjs
+node ops/cli.mjs run docs-drift
 ```
-Narrate what scrolls past:
-1. A throwaway git repo is created and `ops/cli.mjs run dependency-watch` starts. Omega's triage agent picks `semver 7.5.4 -> 7.8.x`; Tirion starts editing in a worktree (agents working, Tirion building).
-2. The script waits until `git status --porcelain` in the worktree is non-empty (Tirion has started editing), then prints the file hashes and kills the whole process tree (`taskkill /T /F`). Point at the `KILLING` line and the hash table.
-3. It reads the state left on disk: `detect triage worktree setup` done, `build running`.
-4. It runs `resume`. The table of the run's own log shows `step_skipped` for the four finished steps and `step_start build attempt 2`.
-5. The closing lines: `KILL-AND-RESUME VERIFIED` and `NO-REDO CHECK: PASSED` (package.json has the same sha256 at the kill and in the final commit, its mtime never changed over ~270 polls; only package-lock.json was rewritten, by the harness).
-6. The decision line is `reject (gate red: tests [failed] ...)`: the throwaway repo's own tests fail after the bump, and that is what the gate reports. Read the line on screen rather than the script; on the real repo the same chain ends `static-analysis [unavailable]`, and say plainly that a missing analysis is a failure, never a pass.
+1. Narrate the log: detect finds drifted references in `docs/api.md`; triage (an Omega agent, judgement from Sonnet 5.5, rules as fallback) picks the candidate; a throwaway worktree; setup; then `step_start build` and Tirion editing. Show `git -C <worktree> status --short` going non-empty, and quote the Tirion completion line when it appears.
+2. When the log shows `step_start build`, **close the terminal window with the mouse** (the real close button, not Ctrl-C). Show the window gone.
+3. Open a new terminal. Show `runs/<runId>/state.json`: `build` still `running`, earlier steps `done`. Run `node ops/cli.mjs resume`.
+4. On camera: `process stopped (was in step build)`, `picked up again from step 5 of 13`, `step_skipped` for detect, triage, worktree and setup, then `step_start build attempt 2`.
+5. Say what it does not prove: the build starts again from the beginning, the half-finished edit is not salvaged; it is the finished steps that are not redone.
+Fallback if the live take fails: `node ops/demo/kill-resume.mjs` does the same with a hash check (`KILL-AND-RESUME VERIFIED`, `NO-REDO CHECK: PASSED`). Say it is the scripted version.
 
-### Shot: the plug test, on camera (this shot is not optional and is not voice-over)
-The scripted run above is the repeatable proof. The video also needs the same thing done by hand, in one unbroken take, so nobody has to take our word for it:
-1. Terminal visible, clock visible. Start a real run: `node ops/cli.mjs run docs-drift` (the same command as the schedule uses for one cycle). Wait until the log shows `step_start build` and Tirion is editing (`git -C <worktree> status --short` is non-empty).
-2. Close the terminal window with the mouse (the real close button, not Ctrl-C). Show the window gone.
-3. Open a new terminal. Show `runs/<runId>/state.json` with `build` still `running` and the earlier steps `done`.
-4. Run `node ops/cli.mjs resume`. On camera: `step_skipped` for detect, triage, worktree and setup, `step_start build attempt 2`, then the decision and the attestation hash.
-5. Say what it does not prove: the builder starts that step again from the beginning (the half-finished edit is not salvaged), and it is the finished steps that are not redone.
-Before recording, run `node ops/demo/kill-resume.mjs` once and keep the output: if the scripted version fails, the take will fail too.
+## 1:20 - 2:00 The gate, and the sentence that explains "not computed"
+Show the decision line from the run: `reject (gate red: static-analysis [unavailable])`, and the stages: scope passed, setup passed, tests passed.
+Say exactly (approved wording): "Sonar's free plan can only analyse main and pull requests, not a branch. This run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict." Then add, in your own words before the shot ends: the step that opens that pull request is not built yet, so "with the token" describes what comes next, not what ran.
+Then show main's gate, read from Sonar's public API (OK, 0 bugs, 0 vulnerabilities, 0 code smells, coverage about 91%) and a merged pull request whose Sonar and CI checks passed at the exact head commit.
 
-## 1:50 - 2:20 The attestation chain
+## 2:00 - 2:25 The attestation chain
 ```powershell
-node -e "import('file:///D:/hackathon/heyBoss/ops/harness/attest.mjs').then(m=>console.log(JSON.stringify(m.verifyChain('runs/attestations.jsonl'))))"
-Get-Content runs/attestations.jsonl -Tail 2
+node ops/cli.mjs report
 ```
-Say: each entry holds the commit, the gate result, the decision, and the hash of the previous entry; `ok:true` with the length is the verified chain.
+Point at `Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable`. Say: each entry holds the commit, the gate result, the decision and the hash of the previous entry. Open `runs/attestations.jsonl` last two lines. (If time is short use `Get-Content runs/attestations.jsonl -Tail 2`.)
 
-## 2:20 - 2:50 Unattended schedule and outside timestamps
-```powershell
-node ops/cli.mjs schedule docs-drift --hours 0.04 --every 70s --publish origin --session demo-sched
-```
-Say: each cycle is its own checkpointed step and its log is committed and pushed to GitHub. Then, in a second terminal:
-```powershell
-gh api "repos/Avishkar74/heyBoss/activity?per_page=5&ref=refs/heads/nightshift/harness" --jq '.[]|[.timestamp,.after[0:7]]|@tsv'
-```
-Say: "These are GitHub's own push times, not our clock."  (Do not cut the schedule short; a 2.5 minute schedule fits only if you speed this segment with a visible on-screen clock. If you cannot show it live, show `runs/compressed-1/log.ndjson` and say it was recorded earlier.)
+## 2:25 - 2:55 The night, and asking about it from a phone
+Show the briefing from the real night (`node ops/cli.mjs report --since 2026-12-19T14:51:00Z`): "Nothing was kept: 18 attempts at one candidate ... all rejected." Say it plainly: eighteen identical rejections of one candidate is a flaw in the retry rule, written down in HANDOFF.md, not a feature.
+Then the phone: with `node ops/cli.mjs assistant` running, send the bot "tell me in simple words" and show the reply (the briefing) and the journal line. Fallback questions if no change was kept, which is the usual case: `why was it rejected?`, `did the chain verify?`, `what needs a human?`, `what went wrong?`.
 
-## 2:50 - 3:00 Honest close
-Show the README "What is not built" section. Say: "The six-hour run is designed and rehearsed in compressed form; the main-branch SonarQube gate needs analysis enabled by the owner."
+## 2:55 - 3:00 Honest close
+Say: "Six real unattended hours, a chain that verifies, a gate that said no eighteen times. Not yet: an accepted change. The next build is the pull request step that lets Sonar judge a candidate."

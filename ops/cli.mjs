@@ -1046,7 +1046,8 @@ function overnightSince(now) {
 // handles what is pending and exits. The second argument exists for tests.
 export async function assistantCommand({ target, flags, repo, runsDir }, deps = {}) {
   if (target !== undefined) throw new UsageError(`unexpected argument: ${target}`);
-  const { fetch = globalThis.fetch, now = () => new Date().toISOString(), log = console.log } = deps;
+  const { fetch = globalThis.fetch, now = () => new Date().toISOString(), log = console.log, run: exec = run } = deps;
+  const startedAt = now();
   const runs = path.resolve(flags.runs ?? runsDir);
   const env = deps.env ?? loadEnvFile(path.join(repo, ".env.local"));
   const config = deps.config ?? loadReportConfig(path.join(here, "nightshift.report.json"));
@@ -1074,6 +1075,12 @@ export async function assistantCommand({ target, flags, repo, runsDir }, deps = 
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", interrupt);
   log(`assistant: listening for chat id ending ${String(chatId).slice(-4)}`);
+  const { modelKeyPresent } = await import("./assistant/model-answer.mjs");
+  log(`assistant: model path ${modelKeyPresent(env) ? "on" : "off (no key)"}`);
+  // Which code is answering. run never rejects: no git, no commit or no answer in time all read as unknown.
+  const head = await exec("git", ["rev-parse", "HEAD"], { cwd: repo, timeoutMs: 5_000 });
+  const sha = head.code === 0 ? head.stdout.trim() : "";
+  log(`assistant: code ${/^[0-9a-f]{40,}$/.test(sha) ? sha.slice(0, 12) : "unknown"} started ${startedAt}`);
   try {
     if (flags.once === true) {
       let summary;

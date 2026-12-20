@@ -58,16 +58,17 @@ function emptyReport() {
   return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), now: NOW });
 }
 
-function setup(updates, { dir = tempDir(), report = () => emptyReport(), ...options } = {}) {
+function setup(updates, { dir = tempDir(), report = () => emptyReport(), env = ENVIRONMENT, gemini, modelTimeoutMs, ...options } = {}) {
   const telegram = fakeTelegram(updates, options);
   const journalFile = path.join(dir, "journal.jsonl");
   const offsetFile = path.join(dir, "offset.json");
   const logs = [];
   const assistant = createAssistant({
-    env: ENVIRONMENT,
+    env,
     chatId: CHAT,
     buildReport: report,
-    fetch: telegram.fetch,
+    fetch: (url, init) => (new URL(url).hostname === "generativelanguage.googleapis.com" ? gemini(url, init) : telegram.fetch(url, init)),
+    modelTimeoutMs,
     journalFile,
     offsetFile,
     now: NOW,
@@ -129,6 +130,7 @@ test("help, a question and a non-text message are replies with no parse_mode", a
     ["non_text", 1003, [503], "replied"],
   ]);
   assert.doesNotMatch(t.journal(), /what was rejected/);
+  assert.ok(t.entries().every((e) => !("model" in e)));
 });
 
 test("a greeting or an open question gets the briefing", async () => {
@@ -157,7 +159,30 @@ test("text that matches nothing gets the help list", async () => {
   assert.equal(t.sends[0].text, `I did not follow that. ${HELP_TEXT}`);
   assert.match(HELP_TEXT, /what happened\?/);
   assert.match(HELP_TEXT, /why was it rejected\?/);
-  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["unknown", [501], "replied"]]);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status, e.model]), [["unknown", [501], "replied", "absent"]]);
+});
+
+test("a model call that never settles gets the help list, and a late reply changes nothing", { timeout: 2_000 }, async () => {
+  const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-") };
+  const list = respond(200, { models: [{ name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
+  const reply = respond(200, { candidates: [{ content: { parts: [{ text: "No." }] }, finishReason: "STOP" }] });
+  let answerLate;
+  const gemini = async (url) => (String(url).includes(":generateContent") ? new Promise((resolve) => (answerLate = resolve)) : list);
+  const t = setup([update(1, { text: "asdf" })], { env, gemini, modelTimeoutMs: 50 });
+  await t.assistant.pollOnce();
+  const journalled = t.journal();
+  answerLate(reply);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.sends.map((s) => s.text), [`I did not follow that. ${HELP_TEXT}`]);
+  assert.equal(t.journal(), journalled);
+  assert.deepEqual(
+    t.entries().map((e) => [e.model, e.modelReason, e.modelName, e.status]),
+    [["failed", "timeout", "gemini-3.5-flash-lite", "replied"]],
+  );
+  const listHangs = setup([update(1, { text: "asdf" })], { env, gemini: () => new Promise(() => {}), modelTimeoutMs: 50 });
+  await listHangs.assistant.pollOnce();
+  assert.equal(listHangs.sends.length, 1);
+  assert.deepEqual(listHangs.entries().map((e) => [e.model, e.modelReason, "modelName" in e]), [["failed", "timeout", false]]);
 });
 
 test("/report sends the whole report in pieces", async () => {
@@ -206,14 +231,14 @@ test("a failed send is journalled and does not move the offset", async () => {
   assert.ok(!t.journal().includes(TOKEN));
 });
 
-function command({ env = ENVIRONMENT, chatId = CHAT, updates = [update(1)], onSend } = {}) {
+function command({ env = ENVIRONMENT, chatId = CHAT, updates = [update(1)], onSend, git } = {}) {
   const repo = tempDir();
   const telegram = fakeTelegram(updates, { onSend });
   const lines = [];
   const run = () =>
     assistantCommand(
       { flags: { once: true }, repo, runsDir: path.join(repo, "runs") },
-      { env, config: { telegram: { chatId } }, fetch: telegram.fetch, now: NOW, log: (line) => lines.push(line) },
+      { env, config: { telegram: { chatId } }, fetch: telegram.fetch, now: NOW, log: (line) => lines.push(line), run: git },
     );
   return { ...telegram, run, lines, repo };
 }
@@ -238,9 +263,37 @@ test("assistant --once handles what is pending and exits", async () => {
   assert.ok(fs.existsSync(path.join(t.repo, "runs", "assistant", "journal.jsonl")));
 });
 
+test("assistant says once which code it runs, after the model line", async () => {
+  const sha = "0123456789abcdef".repeat(3).slice(0, 40);
+  const calls = [];
+  const git = async (...args) => {
+    calls.push(args);
+    return { code: 0, stdout: `${sha}\n`, stderr: "" };
+  };
+  const t = command({ git });
+  assert.equal(await t.run(), 0);
+  assert.deepEqual(t.lines.slice(1, 3), ["assistant: model path off (no key)", `assistant: code 0123456789ab started ${NOW()}`]);
+  assert.equal(t.lines.filter((line) => line.startsWith("assistant: code ")).length, 1);
+  assert.deepEqual(calls, [["git", ["rev-parse", "HEAD"], { cwd: t.repo, timeoutMs: 5_000 }]]);
+});
+
+test("assistant reports unknown code when git is missing, has no commit or times out", async () => {
+  const failures = [
+    { code: -1, stdout: "", stderr: "spawn git ENOENT" },
+    { code: 128, stdout: "HEAD\n", stderr: "fatal: ambiguous argument 'HEAD'" },
+    { code: -2, stdout: "", stderr: "", timedOut: true },
+  ];
+  for (const failure of failures) {
+    const t = command({ git: async () => failure });
+    assert.equal(await t.run(), 0);
+    assert.deepEqual(t.lines.filter((line) => line.startsWith("assistant: code ")), [`assistant: code unknown started ${NOW()}`]);
+    assert.equal(t.lines[2], `assistant: code unknown started ${NOW()}`);
+  }
+});
+
 test("assistant --once reports a Telegram error in one line and exits 1", async () => {
   const t = command({ onSend: () => respond(401, { ok: false, description: `no ${TOKEN}` }) });
   assert.equal(await t.run(), 1);
-  assert.match(t.lines[1], /^assistant: stopped: telegram sendMessage failed with status 401/);
+  assert.match(t.lines[3], /^assistant: stopped: telegram sendMessage failed with status 401/);
   assert.ok(!t.lines.join("").includes(TOKEN));
 });
