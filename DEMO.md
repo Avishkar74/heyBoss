@@ -8,7 +8,7 @@ Before recording (not on camera): `git status` clean, `node ops/cli.mjs doctor` 
 
 Three lines, exactly as proven tonight:
 - **Inbound pipe: proven, real ids.** Phone messages reached the listener and were answered. Journal `runs/assistant/journal.jsonl`: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25, 26 to 27; the briefing itself went out as message id 19. Of those five, the listener routed one to help, one to the summary (the briefing) and three to the unknown fallback; the journal stores ids and topics, never what he typed.
-- **His literal phrase reaching the briefing: proven by test on the shipped code, not yet by a message from his phone.** "Tell me in simple words" routes to the summary in the tests and in a direct call on main. We cannot say which of his phone messages carried that sentence.
+- **A message from his phone reached the briefing: ids 24 to 25, topic summary.** What cannot be proven is that the sentence he typed was literally "tell me in simple words", because no text is recorded.
 - **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. Not proven: the model path answering on the phone.
 
 **The phone path end to end is NOT claimed.** It becomes true the first time he sends a message to the restarted listener and the journal shows a real topic for it. Do not say it works until that line exists.
