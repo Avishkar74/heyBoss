@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendAttestation } from "../harness/attest.mjs";
 import { createGovernor } from "../harness/budget.mjs";
-import { NOTES, OUTCOMES, publishManifest } from "../harness/manifest.mjs";
+import { FAILURE_KINDS, NOTES, OUTCOMES, publishManifest } from "../harness/manifest.mjs";
 import { runSchedule } from "../harness/schedule.mjs";
 import { run } from "../harness/util.mjs";
 import { gitOk, makeRepo } from "./helpers.mjs";
@@ -82,6 +82,14 @@ const events = (runsDir, name) =>
     .map((line) => JSON.parse(line))
     .filter((entry) => entry.event === name);
 
+// publishManifest only logs a failure, so check the log before reading a branch that may not be there.
+function assertNoPushFailure(runsDir, { expectedCycles = [] } = {}) {
+  const failed = events(runsDir, "manifest_push_failed")
+    .filter((entry) => !expectedCycles.includes(entry.cycle))
+    .map((entry) => `cycle ${entry.cycle}: kind "${entry.kind}", reason "${entry.reason}"`);
+  assert.equal(failed.length, 0, `manifest_push_failed: ${failed.join("; ")}`);
+}
+
 function assertStrict(line) {
   assert.deepEqual(Object.keys(line), KEYS);
   const small = (value) => Number.isInteger(value) && value >= 0 && value < 1e9;
@@ -117,6 +125,7 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
 
     await schedule(f, { cycles: 2 });
 
+    assertNoPushFailure(f.runsDir);
     assert.deepEqual(await checkout(), before);
     const written = await lines(f.bare);
     assert.deepEqual(written.map((line) => line.cycle), [1, 2]);
@@ -149,20 +158,26 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
 
     assert.equal(result.cycles.length, 3);
     assert.equal(result.endedAt, new Date(START + 3 * MINUTE).toISOString());
+    assertNoPushFailure(f.runsDir, { expectedCycles: [1, 2] });
     const failed = events(f.runsDir, "manifest_push_failed");
     assert.deepEqual(failed.map((e) => e.cycle), [1, 2]);
-    for (const entry of failed) assert.match(entry.reason, /^git push exited \d+$/);
+    for (const entry of failed) {
+      assert.match(entry.reason, /^git push exited \d+$/);
+      assert.equal(entry.kind, "git push failed");
+    }
     assert.deepEqual((await lines(f.bare)).map((line) => line.cycle), [1, 2, 3]);
   });
 
   test("a cycle is never written twice", async () => {
     const f = await fixture();
     await schedule(f, { cycles: 2 });
+    assertNoPushFailure(f.runsDir);
     const tip = await gitOk(f.repo, ["rev-parse", BRANCH]);
 
     await schedule(f, { cycles: 2 });
     await publishManifest({ repo: f.repo, runsDir: f.runsDir, sessionId: "s1", cycle: 1, remote: "origin" });
 
+    assertNoPushFailure(f.runsDir);
     assert.equal(await gitOk(f.repo, ["rev-parse", BRANCH]), tip);
     assert.deepEqual((await lines(f.bare)).map((line) => line.cycle), [1, 2]);
   });
@@ -172,6 +187,7 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
     const full = { takenAt: new Date(START).toISOString(), weeklyPercentUsed: 99, fiveHourPercentUsed: 99 };
     const governor = createGovernor({ budget: {}, snapshotFile: "unused", readFile: () => JSON.stringify(full) });
     await schedule(f, { governor });
+    assertNoPushFailure(f.runsDir);
     const [throttled] = await lines(f.bare);
     assertStrict(throttled);
     assert.equal(throttled.outcome, "throttled");
@@ -187,6 +203,7 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
         return { decision: "nothing-to-do" };
       },
     });
+    assertNoPushFailure(other.runsDir);
     const written = await lines(other.bare);
     for (const line of written) assertStrict(line);
     assert.deepEqual(written.map((line) => [line.outcome, line.note]), [
@@ -203,6 +220,24 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
       assert.match(result.error, /refusing to write a manifest/, branch);
     }
     assert.deepEqual([await refs(f.repo), await refs(f.bare)], before);
+  });
+
+  test("a failure is logged with a kind from a fixed vocabulary and nothing from git", async () => {
+    const f = await fixture();
+    const publish = (extra) => publishManifest({ repo: f.repo, runsDir: f.runsDir, sessionId: "s1", cycle: 1, remote: "origin", ...extra });
+    await publish({ branch: "main" });
+    await publish({ remote: "../elsewhere" });
+    // A branch called "nightshift" keeps git from creating any ref under that name.
+    await gitOk(f.repo, ["update-ref", "refs/heads/nightshift", "HEAD"]);
+    await publish();
+
+    const failed = events(f.runsDir, "manifest_push_failed");
+    assert.deepEqual(failed.map((e) => [e.kind, e.reason]), [
+      ["bad branch name", "refusing to write a manifest outside a nightshift/ branch"],
+      ["bad remote name", "the remote is not a plain name"],
+      ["ref update failed", "git update-ref exited 128"],
+    ]);
+    for (const entry of failed) assert.ok(FAILURE_KINDS.includes(entry.kind), entry.kind);
   });
 
   test("--publish-manifest publishes from the command line and excludes --publish", async () => {
@@ -224,6 +259,7 @@ describe("the cycle manifest", { concurrency: 4 }, () => {
 
     const r = await cli("--publish-manifest", "origin");
     assert.equal(r.code, 0, `${r.stdout}\n${r.stderr}`);
+    assertNoPushFailure(f.runsDir);
     assert.match(r.stdout, /manifest 1: [0-9a-f]{12} -> origin\/nightshift\/manifest-s1/);
     assert.deepEqual((await lines(f.bare)).map((line) => line.outcome), ["reject"]);
   });
