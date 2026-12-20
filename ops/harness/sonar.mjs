@@ -1,5 +1,9 @@
 import { run as defaultRun } from "./util.mjs";
 
+// The leading text of the two results that may change if asked again later.
+export const NO_ANALYSIS_PREFIX = "no SonarQube Cloud analysis exists for ";
+export const ANOTHER_COMMIT_PREFIX = "the analysis on ";
+
 const unavailable = (detail) => ({ status: "unavailable", detail });
 
 const describeCondition = ({ metricKey, status, actualValue, errorThreshold }) =>
@@ -79,7 +83,7 @@ export function createSonarCloud({
       .sort((a, b) => Number(b.key) - Number(a.key));
     if (!pullRequest) {
       return unavailable(
-        `no SonarQube Cloud analysis exists for ${wt.branch}: a pull request has to be opened and analysed by CI ` +
+        `${NO_ANALYSIS_PREFIX}${wt.branch}: a pull request has to be opened and analysed by CI ` +
           "before it can be judged (the free plan does not expose branch gates); " +
           "a missing analysis is a failure, not a pass",
       );
@@ -89,7 +93,7 @@ export function createSonarCloud({
     const analysed = pullRequest.commit?.sha;
     if (analysed !== commit) {
       const theirs = String(analysed ?? "unknown").slice(0, 12);
-      return unavailable(`the analysis on ${wt.branch} is for commit ${theirs}, not ${commit.slice(0, 12)}`);
+      return unavailable(`${ANOTHER_COMMIT_PREFIX}${wt.branch} is for commit ${theirs}, not ${commit.slice(0, 12)}`);
     }
 
     const gateResponse = await fetchImpl(

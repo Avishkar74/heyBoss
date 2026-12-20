@@ -16,6 +16,7 @@ import { createTirionBuilder } from "./harness/builder.mjs";
 import { preflightLine, probeBuilder } from "./harness/builder-probe.mjs";
 import { budgetSettings, createGovernor, modelPolicy } from "./harness/budget.mjs";
 import { createSonarCloud } from "./harness/sonar.mjs";
+import { createProposingSonar } from "./harness/propose.mjs";
 import { strippedEnv } from "./harness/env.mjs";
 import { run } from "./harness/util.mjs";
 import { verifyChain } from "./harness/attest.mjs";
@@ -70,10 +71,10 @@ const CHANGED_EVENT = "connect_file_changed";
 const LIMITS = "This check detects accidental or naive edits, not a hostile writer";
 
 const USAGE = `usage:
-  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
-  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only]
+  node ops/cli.mjs run <chore> [--repo <dir>] [--run-id <id>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--propose]
+  node ops/cli.mjs resume [<runId>] [--repo <dir>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--propose]
   node ops/cli.mjs schedule <chore> --hours <n> --every <90s|30m|2h|ms> [--repo <dir>] [--session <id>]
-           [--publish <remote> [--publish-branch <name>] | --publish-manifest <remote>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--no-budget] [--no-preflight] [--note "<text>"]...
+           [--publish <remote> [--publish-branch <name>] | --publish-manifest <remote>] [--test-command "<cmd>"] [--install-command "<cmd>"] [--rules-only] [--propose] [--no-budget] [--no-preflight] [--note "<text>"]...
   node ops/cli.mjs connect github [--client-id <id>] [--repo <owner/name>] [--local <path>] [--test-command "<cmd>"]
            [--install-command "<cmd>"] [--protect <path>]... [--reauth] [--yes]
   node ops/cli.mjs connect accept [--yes]
@@ -85,11 +86,11 @@ const USAGE = `usage:
 chores: ${Object.keys(chores).join(", ")}`;
 
 const COMMANDS = {
-  run: { handler: runCommand, flags: ["repo", "run-id", "test-command", "install-command", "rules-only"], usesLocalPath: true },
-  resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only"], usesLocalPath: true },
+  run: { handler: runCommand, flags: ["repo", "run-id", "test-command", "install-command", "rules-only", "propose"], usesLocalPath: true },
+  resume: { handler: resumeCommand, flags: ["repo", "test-command", "install-command", "rules-only", "propose"], usesLocalPath: true },
   schedule: {
     handler: scheduleCommand,
-    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "publish-manifest", "test-command", "install-command", "rules-only", "no-budget", "no-preflight", "note"],
+    flags: ["repo", "hours", "every", "session", "publish", "publish-branch", "publish-manifest", "test-command", "install-command", "rules-only", "propose", "no-budget", "no-preflight", "note"],
     usesLocalPath: true,
   },
   report: { handler: reportCommand, flags: ["repo", "runs", "since", "until", "to", "out", "json", "test"] },
@@ -126,7 +127,7 @@ const SAFE_ID = /^[A-Za-z0-9][\w.-]*$/;
 const PROTECTED_BRANCH = /^(main|master)$/i;
 
 // Flags that take no value: present means true.
-const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget", "no-preflight", "once"]);
+const BOOLEAN_FLAGS = new Set(["rules-only", "test", "reauth", "yes", "strict", "offline", "probe", "from-env", "reconfigure", "no-budget", "no-preflight", "once", "propose"]);
 // Flags that may be given more than once: their value is a list.
 const REPEATABLE_FLAGS = new Set(["protect", "only", "note"]);
 
@@ -168,7 +169,8 @@ export function omegaOptions({ flags = {}, env = process.env, makeAdvisor = crea
 }
 
 // Decides the mode once and prints it, so every run of a command (every cycle of a schedule) uses the same.
-function announceMode(flags, session) {
+// With --propose it also reads the token once; proposeToken stays undefined without the flag.
+function announceMode(flags, session, home, env) {
   let config;
   try {
     config = session.config();
@@ -177,7 +179,12 @@ function announceMode(flags, session) {
   }
   const { options, description } = omegaOptions({ flags, model: config && modelPolicy(config).advisorModel });
   console.log(description);
-  return options;
+  let proposeToken;
+  if (flags.propose === true) {
+    proposeToken = (env ?? loadEnvFile(path.join(home, ".env.local"))).NIGHTSHIFT_PROPOSE_TOKEN?.trim() ?? "";
+    if (proposeToken === "") console.log("propose: NIGHTSHIFT_PROPOSE_TOKEN is not set, candidates will not be proposed");
+  }
+  return { omegaMode: options, proposeToken };
 }
 
 // Refuses to start anything whose configured models break the policy, or whose builder settings are invalid.
@@ -381,7 +388,7 @@ export async function runCommand({ target, flags, repo, home, runsDir, session }
   const chore = knownChore(target);
   const runId = safeId(flags["run-id"] ?? `${timestamp()}-${chore}`);
   session ??= openSession({ home, configFile: deps.configFile });
-  const omegaMode = announceMode(flags, session);
+  const { omegaMode, proposeToken } = announceMode(flags, session, home ?? repo, deps.env);
   // A run id that already has a record continues that run.
   assertRecordIsFor(path.join(runsDir, runId), runId, chore);
   checkBaseline(path.join(runsDir, runId), session);
@@ -389,7 +396,7 @@ export async function runCommand({ target, flags, repo, home, runsDir, session }
   enforceModelPolicy(session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
-  return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+  return runChecked({ chore, runId, repo, runsDir, omegaMode, proposeToken, defaults, session }, deps);
 }
 
 async function runChecked(options, deps) {
@@ -419,13 +426,13 @@ export async function resumeCommand({ target, flags, repo, home, runsDir, sessio
   }
   const chore = knownChore(state.chore);
   session ??= openSession({ home, configFile: deps.configFile });
-  const omegaMode = announceMode(flags, session);
+  const { omegaMode, proposeToken } = announceMode(flags, session, home ?? repo, deps.env);
   checkBaseline(path.join(runsDir, runId), session);
   checkAnchor(home, session);
   enforceModelPolicy(session);
   const defaults = await connectionDefaults({ repo, home, flags, exec: deps.exec, connection: session.connection() });
   announceDefaults(defaults);
-  return runChecked({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+  return runChecked({ chore, runId, repo, runsDir, omegaMode, proposeToken, defaults, session }, deps);
 }
 
 export async function scheduleCommand({ target, flags, repo, home, runsDir, session }, deps = {}) {
@@ -453,7 +460,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
   console.log(`session ${sessionId}`);
   console.log(`session log: ${path.join(dir, "log.ndjson")}`);
   session ??= openSession({ home, configFile: deps.configFile });
-  const omegaMode = announceMode(flags, session);
+  const { omegaMode, proposeToken } = announceMode(flags, session, home ?? repo, deps.env);
   checkBaseline(dir, session);
   checkAnchor(home, session);
   enforceModelPolicy(session);
@@ -523,7 +530,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         // A cycle cut short by a restart has a record of its own.
         checkBaseline(path.join(runsDir, runId), session);
         try {
-          const record = await runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps);
+          const record = await runOne({ chore, runId, repo, runsDir, omegaMode, proposeToken, defaults, session }, deps);
           const { decision, reason, resumed, modelUsage, limitHits } = record;
           // A build's limit ends the cycle; an advisor's only made the rules decide.
           return {
@@ -1252,16 +1259,17 @@ async function git(cwd, args) {
 }
 
 // One run from start to printed result. The caller decides what a failure means, so this never exits.
-async function runOne({ chore, runId, repo, runsDir, omegaMode, defaults, session }, deps = {}) {
+async function runOne({ chore, runId, repo, runsDir, omegaMode, proposeToken, defaults, session }, deps = {}) {
   const runDir = path.join(runsDir, runId);
   const attestFile = path.join(runsDir, "attestations.jsonl");
   assertRecordIsFor(runDir, runId, chore);
   recordBaseline(runDir, session);
 
   const config = applyDefaults(session.config(), defaults);
-  // Read-only and anonymous: no token is read here. Analyses come from CI, and an absent analysis
-  // fails the gate.
-  const sonar = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
+  // The reader is anonymous. Analyses come from CI, and an absent analysis fails the gate. Only with
+  // --propose is a pull request opened for CI to analyse.
+  const reader = createSonarCloud({ projectKey: process.env.SONAR_PROJECT_KEY ?? config.sonar?.projectKey });
+  const sonar = proposeToken === undefined ? reader : createProposingSonar({ sonar: reader, repo, token: proposeToken });
   const builder = createTirionBuilder(builderOptions(config));
   const omega = await (deps.startOmega ?? startOmega)({ rootDir: path.join(runsDir, "omega"), limits: config.reviewer, triageLimits: config.triage, ...omegaMode });
   try {
