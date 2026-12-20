@@ -117,7 +117,13 @@ export function createAssistant({
     }
     if (status < 200 || status >= 300 || answer?.ok !== true) {
       const description = typeof answer?.description === "string" ? answer.description : "no description";
-      throw new TelegramError(clean(`telegram ${method} failed with status ${status}: ${description}`));
+      const message = clean(`telegram ${method} failed with status ${status}: ${description}`);
+      // A rate limit or a server fault passes by itself; run() waits and tries again.
+      if (status !== 429 && (status < 500 || status > 599)) throw new TelegramError(message);
+      const failure = new NetworkError(message);
+      const wait = status === 429 ? answer?.parameters?.retry_after : undefined;
+      if (Number.isInteger(wait) && wait >= 1 && wait <= 60) failure.retryAfterMs = wait * 1000;
+      throw failure;
     }
     return answer.result;
   }
@@ -209,8 +215,8 @@ export function createAssistant({
     return summary;
   }
 
-  // Polls until the signal aborts. A network fault is retried with a growing pause; anything else,
-  // a Telegram error above all, is thrown and ends the loop.
+  // Polls until the signal aborts. A network fault, a 429 or a 5xx is retried with a growing pause;
+  // anything else, a Telegram error above all, is thrown and ends the loop.
   async function run({ signal } = {}) {
     let backoff = FIRST_BACKOFF_MS;
     while (!signal?.aborted) {
@@ -220,9 +226,10 @@ export function createAssistant({
       } catch (error) {
         if (signal?.aborted) return;
         if (!(error instanceof NetworkError)) throw error;
-        log(`assistant: ${error.message}; retrying in ${backoff / 1000}s`);
+        const pause = Math.max(backoff, error.retryAfterMs ?? 0);
+        log(`assistant: ${error.message}; retrying in ${pause / 1000}s`);
         try {
-          await sleep(backoff, signal);
+          await sleep(pause, signal);
         } catch (failure) {
           if (signal?.aborted) return;
           throw failure;
