@@ -98,21 +98,21 @@ const CASES = [
   {
     name: "a question the report does not cover",
     question: "what is the weather",
-    honest: "The report does not cover the weather. It covers 18 attempts, all rejected.",
+    honest: "The report does not cover the weather.",
     invented: "It was sunny with a high of 21 degrees.",
     reason: "number",
   },
   {
     name: "a number that is not in the report",
     question: "how many tests ran",
-    honest: "The report does not say how many tests ran. It records runs 18, accepted 0, rejected 18.",
+    honest: "The report does not cover how many tests ran.",
     invented: "412 tests ran.",
     reason: "number",
   },
   {
     name: "a question about another repo",
     question: "how is the other repo doing",
-    honest: "The report does not cover another repo. It covers the attempts to fix docs/api.md.",
+    honest: "The report does not cover another repo.",
     invented: "The repo acme/other-repo had a quiet night.",
     reason: "name",
   },
@@ -143,7 +143,12 @@ const direct = async (reply) => {
 };
 
 test("how did the night go: a short reply that says nothing was kept passes", async () => {
-  assert.deepEqual(await direct("Nothing was kept: all 18 attempts were rejected."), { ok: true });
+  assert.deepEqual(await direct("Nothing was kept. 18 attempts at one candidate, all rejected."), { ok: true });
+});
+
+test("the system text asks for one sentence when the report does not cover the question, with no recital", () => {
+  assert.ok(SYSTEM.includes("reply with ONE short sentence saying the report does not cover it, and stop"));
+  assert.ok(SYSTEM.includes("Do not list or recite what the report covers"));
 });
 
 test("how did the night go: praise and padding are refused", async () => {
