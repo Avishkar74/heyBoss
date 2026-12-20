@@ -164,7 +164,7 @@ test("text that matches nothing gets the help list", async () => {
 
 test("a model call that never settles gets the help list, and a late reply changes nothing", { timeout: 2_000 }, async () => {
   const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-") };
-  const list = respond(200, { models: [{ name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] }] });
+  const list = respond(200, { models: [{ name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
   const reply = respond(200, { candidates: [{ content: { parts: [{ text: "No." }] }, finishReason: "STOP" }] });
   let answerLate;
   const gemini = async (url) => (String(url).includes(":generateContent") ? new Promise((resolve) => (answerLate = resolve)) : list);
@@ -177,7 +177,7 @@ test("a model call that never settles gets the help list, and a late reply chang
   assert.equal(t.journal(), journalled);
   assert.deepEqual(
     t.entries().map((e) => [e.model, e.modelReason, e.modelName, e.status]),
-    [["failed", "timeout", "gemini-flash-latest", "replied"]],
+    [["failed", "timeout", "gemini-3.5-flash-lite", "replied"]],
   );
   const listHangs = setup([update(1, { text: "asdf" })], { env, gemini: () => new Promise(() => {}), modelTimeoutMs: 50 });
   await listHangs.assistant.pollOnce();

@@ -139,20 +139,24 @@ export function createAssistant({
     return { topic, text: answerQuestion(text, report) };
   }
 
-  let modelLogged = false;
+  const modelsLogged = new Set();
 
   // The model's reply when it is grounded in the briefing, otherwise the help list.
   async function modelAnswer(question, report) {
     const reportText = renderPlainText(report);
-    const answer = await askModel({ question, reportText, env, fetch, timeoutMs: modelTimeoutMs });
+    const answer = await askModel({ question, reportText, env, fetch, timeoutMs: modelTimeoutMs, log: (line) => log(clean(line)) });
     const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
     if (answer.status === "absent") return { ...help, model: "absent" };
     const named = answer.model === undefined ? {} : { modelName: clean(answer.model) };
-    if (named.modelName !== undefined && !modelLogged) {
-      log(`assistant: model ${named.modelName}`);
-      modelLogged = true;
+    if (answer.tried?.length > 1) named.modelTried = answer.tried.map(clean);
+    if (answer.status === "failed") {
+      if (answer.tried) log(`assistant: model failed after ${answer.tried.length} attempts (${answer.reason})`);
+      return { ...help, model: "failed", modelReason: answer.reason, ...named };
     }
-    if (answer.status === "failed") return { ...help, model: "failed", modelReason: answer.reason, ...named };
+    if (!modelsLogged.has(named.modelName)) {
+      log(`assistant: model ${named.modelName}`);
+      modelsLogged.add(named.modelName);
+    }
     const grounding = checkGrounding(answer.text, reportText);
     if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason, ...named };
     return { topic: "model", text: answer.text, model: "answered", ...named };

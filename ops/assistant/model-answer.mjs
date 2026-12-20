@@ -2,11 +2,15 @@
 // nothing here reads or writes files, runs commands or touches state, and the injected fetch is its only
 // network access. The model sees the report text and the question, nothing else. Its reply is checked
 // mechanically against the report before anyone reads it. The key goes in a header and is never logged.
-// No model name is built in: it is the operator's, or the first suitable one in the API's own list.
+// No model name is built in: it is the operator's, or suitable ones from the API's own list, tried in turn
+// because a listed name can still fail.
 import { redactText } from "../harness/redact.mjs";
 
 export const MAX_REPLY = 400;
 export const TIMEOUT_MS = 30_000;
+// Each attempt gets TIMEOUT_MS, and the list and all attempts together get MAX_ATTEMPTS times that, so the
+// worst case for one unmatched question is 3 x 30 s.
+const MAX_ATTEMPTS = 3;
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 const LIST_PAGES = 3;
 // A listed name holding one of these is not a plain text model.
@@ -64,40 +68,55 @@ function textModel(entry) {
   if (!entry?.supportedGenerationMethods?.includes?.("generateContent")) return null;
   const name = String(entry.name ?? "").replace(/^models\//, "");
   const lower = name.toLowerCase();
-  return lower.includes("flash") && !NOT_TEXT_MODEL.some((word) => lower.includes(word)) ? name : null;
+  // An alias ("-latest") is skipped: it names whatever the provider points it at.
+  const suitable = lower.includes("flash") && !lower.endsWith("-latest") && !NOT_TEXT_MODEL.some((word) => lower.includes(word));
+  return suitable ? name : null;
 }
 
-async function listedModel(key, fetch, signal) {
+// One page of the list, or null when it is refused.
+async function listPage(key, fetch, signal, pageToken) {
+  signal.throwIfAborted();
+  const next = pageToken === "" ? "" : `&pageToken=${encodeURIComponent(pageToken)}`;
+  const response = await fetch(`${API}?pageSize=200${next}`, { method: "GET", headers: { "x-goog-api-key": key }, signal });
+  return isOk(response) ? response.json() : null;
+}
+
+async function listedModels(key, fetch, signal) {
   const unavailable = { status: "failed", reason: "model list unavailable" };
+  const found = new Set();
   let pageToken = "";
   for (let page = 0; page < LIST_PAGES; page += 1) {
-    signal.throwIfAborted();
-    const next = pageToken === "" ? "" : `&pageToken=${encodeURIComponent(pageToken)}`;
-    const response = await fetch(`${API}?pageSize=200${next}`, { method: "GET", headers: { "x-goog-api-key": key }, signal });
-    if (!isOk(response)) return unavailable;
-    const body = await response.json();
+    let body;
+    try {
+      body = await listPage(key, fetch, signal, pageToken);
+    } catch (error) {
+      // A later page that fails does not lose the names already read.
+      if (found.size === 0) throw error;
+      break;
+    }
+    if (body === null && found.size === 0) return unavailable;
     for (const entry of Array.isArray(body?.models) ? body.models : []) {
       const model = textModel(entry);
-      if (model !== null) return { status: "ok", model };
+      if (model !== null) found.add(model);
     }
     pageToken = typeof body?.nextPageToken === "string" ? body.nextPageToken : "";
     if (pageToken === "") break;
   }
-  return { status: "failed", reason: "no flash model listed" };
+  return found.size > 0 ? { status: "ok", models: [...found] } : { status: "failed", reason: "no flash model listed" };
 }
 
-// The name chosen from the list, per fetch function: a process has one, so it lists once.
-// A failure is not kept, so the next question tries again.
-const chosen = new WeakMap();
+// The candidates from the list, per fetch function: a process has one, so it lists once. A name that
+// worked moves to the front. A failure is not kept, so the next question lists again.
+const known = new WeakMap();
 
-/** { status: "ok", model } or { status: "failed", reason }. Never throws. */
+/** { status: "ok", models } in the order to try them, or { status: "failed", reason }. Never throws. */
 export async function pickModel({ key, fetch = globalThis.fetch, env = process.env, timeoutMs = TIMEOUT_MS, signal }) {
   const override = String(env.NIGHTSHIFT_GEMINI_MODEL ?? "").trim() || String(env.GEMINI_MODEL ?? "").trim();
-  if (override !== "") return { status: "ok", model: override };
-  if (chosen.has(fetch)) return { status: "ok", model: chosen.get(fetch) };
+  if (override !== "") return { status: "ok", models: [override] };
+  if (known.has(fetch)) return { status: "ok", models: [...known.get(fetch)] };
   try {
-    const picked = await within(timeoutMs, (own) => listedModel(key, fetch, own), signal);
-    if (picked.status === "ok") chosen.set(fetch, picked.model);
+    const picked = await within(timeoutMs, (own) => listedModels(key, fetch, own), signal);
+    if (picked.status === "ok") known.set(fetch, [...picked.models]);
     return picked;
   } catch (error) {
     // The error is not passed on: its message may hold the key or the response.
@@ -105,10 +124,23 @@ export async function pickModel({ key, fetch = globalThis.fetch, env = process.e
   }
 }
 
+function promote(fetch, name) {
+  const models = known.get(fetch);
+  if (models?.includes(name)) known.set(fetch, [name, ...models.filter((other) => other !== name)]);
+}
+
+// The fixed reason for a thrown error. The error itself is not passed on: its message may hold the key or
+// the response.
+function reasonFor(error) {
+  if (error instanceof TimedOut) return "timeout";
+  return error instanceof SyntaxError ? "unusable body" : "request failed";
+}
+
 /**
- * { status: "absent" }, { status: "failed", reason } or { status: "ok", text }, the last two with the
- * `model` name once one was chosen. The whole call, and each request in it, ends within timeoutMs.
- * Never throws.
+ * { status: "absent" }, { status: "ok", text, model } or { status: "failed", reason }. `model` is the name
+ * that answered, or the last one tried. `tried` lists the names tried: on a failure once any was, on success
+ * only when there was more than one. At most MAX_ATTEMPTS names, each within timeoutMs. `log` gets a line
+ * for each fall through. Never throws.
  */
 export async function askModel({
   question,
@@ -117,21 +149,23 @@ export async function askModel({
   fetch = globalThis.fetch,
   timeoutMs = TIMEOUT_MS,
   pickModel: pick = pickModel,
+  log = () => {},
 }) {
   const key = modelKey(env);
   if (key === "") return { status: "absent" };
-  let model;
-  const named = () => (model === undefined ? {} : { model });
-  const failed = (reason) => ({ status: "failed", reason: redactText(reason, { env }), ...named() });
+  const tried = [];
+  const shown = (name) => redactText(name, { env });
+  const failed = (reason) => {
+    const fixed = redactText(reason, { env });
+    if (tried.length === 0) return { status: "failed", reason: fixed };
+    known.delete(fetch);
+    return { status: "failed", reason: fixed, model: tried.at(-1), tried: [...tried] };
+  };
 
-  async function generate(whole) {
-    const picked = await pick({ key, fetch, env, timeoutMs, signal: whole });
-    if (picked.status !== "ok") return failed(picked.reason);
-    model = picked.model;
-    // A name that arrives after the timeout must not start a request.
-    whole.throwIfAborted();
+  // { text } or { reason }.
+  async function attempt(name, whole) {
     const request = async (signal) => {
-      const response = await fetch(`${API}/${encodeURIComponent(picked.model)}:generateContent`, {
+      const response = await fetch(`${API}/${encodeURIComponent(name)}:generateContent`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
@@ -143,22 +177,43 @@ export async function askModel({
       });
       return isOk(response) ? { body: await response.json() } : null;
     };
-    const answer = await within(timeoutMs, request, whole);
-    if (answer === null) return failed("http error");
-    const candidate = answer.body?.candidates?.[0];
-    const text = candidate?.content?.parts?.[0]?.text;
-    // A reply cut off part way could end inside a number or a name.
-    const cutOff = candidate?.finishReason !== undefined && candidate.finishReason !== "STOP";
-    if (typeof text !== "string" || text.trim() === "" || cutOff) return failed("unusable body");
-    return { status: "ok", text: text.trim(), ...named() };
+    try {
+      const answer = await within(timeoutMs, request, whole);
+      if (answer === null) return { reason: "http error" };
+      const candidate = answer.body?.candidates?.[0];
+      const text = candidate?.content?.parts?.[0]?.text;
+      // A reply cut off part way could end inside a number or a name.
+      const cutOff = candidate?.finishReason !== undefined && candidate.finishReason !== "STOP";
+      if (typeof text !== "string" || text.trim() === "" || cutOff) return { reason: "unusable body" };
+      return { text: text.trim() };
+    } catch (error) {
+      return { reason: reasonFor(error) };
+    }
+  }
+
+  async function generate(whole) {
+    const picked = await within(timeoutMs, (signal) => pick({ key, fetch, env, timeoutMs, signal }), whole);
+    if (picked.status !== "ok") return failed(picked.reason);
+    let reason = "no flash model listed";
+    for (const name of picked.models.slice(0, MAX_ATTEMPTS)) {
+      // Nothing that arrives after the timeout may start a request.
+      whole.throwIfAborted();
+      if (tried.length > 0) log(`assistant: model fell through ${shown(tried.at(-1))} -> ${shown(name)} (${reason})`);
+      tried.push(name);
+      const result = await attempt(name, whole);
+      if (result.text !== undefined) {
+        promote(fetch, name);
+        return { status: "ok", text: result.text, model: name, ...(tried.length > 1 ? { tried: [...tried] } : {}) };
+      }
+      reason = result.reason;
+    }
+    return failed(reason);
   }
 
   try {
-    return await within(timeoutMs, generate);
+    return await within(MAX_ATTEMPTS * timeoutMs, generate);
   } catch (error) {
-    // The error is not passed on: its message may hold the key or the response.
-    if (error instanceof TimedOut) return failed("timeout");
-    return failed(error instanceof SyntaxError ? "unusable body" : "request failed");
+    return failed(reasonFor(error));
   }
 }
 
