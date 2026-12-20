@@ -27,7 +27,9 @@ const visible = (html) =>
     .replaceAll(/<pre class="raw">[^<]*<\/pre>/g, "");
 
 test("the latest night's verdict carries the not-computed count and its denominator", () => {
-  const { result, index } = pages();
+  // A frozen copy of the first nine log entries: the live log grows with every night.
+  const attestationsFile = path.join(fixtures, "real-night-attestations.jsonl");
+  const { result, index } = pages({ runsDir: tmpDir(), attestationsFile });
   const sentence = "Nothing was kept from 1 attempted change; 1 of 5 gate conditions could not be computed.";
   assert.equal(result.verdict, sentence);
   assert.ok(index.includes(`<h1 data-verdict>${sentence}</h1>`));
