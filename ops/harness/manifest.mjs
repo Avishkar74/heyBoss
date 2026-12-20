@@ -25,15 +25,42 @@ export const NOTES = [
   "no run log: failed",
 ];
 
+// What failed, for the log: like the reason, never taken from git's output.
+export const FAILURE_KINDS = [
+  "bad branch name",
+  "bad remote name",
+  "git read failed",
+  "git commit failed",
+  "ref update failed",
+  "git push failed",
+  "run log unreadable",
+  "attestation log unreadable",
+  "unexpected error",
+];
+const GIT_STEP_KINDS = {
+  "for-each-ref": "git read failed",
+  show: "git read failed",
+  "hash-object": "git commit failed",
+  mktree: "git commit failed",
+  "commit-tree": "git commit failed",
+  "update-ref": "ref update failed",
+  push: "git push failed",
+};
+
 // A failure whose text comes from a fixed vocabulary: git's own output can carry URLs and tokens.
-class ManifestError extends Error {}
+class ManifestError extends Error {
+  constructor(message, kind) {
+    super(message);
+    this.kind = kind;
+  }
+}
 
 export const manifestBranch = (sessionId) => `nightshift/manifest-${sessionId}`;
 
 export function assertManifestBranch(branch) {
   const name = String(branch).replace(/^(refs\/)?heads\//, "");
   if (PROTECTED_NAME.test(name) || !BRANCH.test(name)) {
-    throw new ManifestError("refusing to write a manifest outside a nightshift/ branch");
+    throw new ManifestError("refusing to write a manifest outside a nightshift/ branch", "bad branch name");
   }
 }
 
@@ -43,14 +70,14 @@ async function call(repo, args, { input, step = args[0] } = {}) {
   const result = await gitQuiet(repo, args, env, input);
   if (result.code !== 0) {
     const how = result.timedOut ? "timed out" : `exited ${Number(result.code)}`;
-    throw new ManifestError(`git ${step} ${how}`);
+    throw new ManifestError(`git ${step} ${how}`, GIT_STEP_KINDS[args[0]] ?? "unexpected error");
   }
   return result.stdout;
 }
 
 async function objectId(repo, args, options) {
   const id = (await call(repo, args, options)).trim();
-  if (!OBJECT_ID.test(id)) throw new ManifestError("git returned no object id");
+  if (!OBJECT_ID.test(id)) throw new ManifestError("git returned no object id", "git commit failed");
   return id;
 }
 
@@ -72,7 +99,7 @@ function readRunLog(file) {
     return { logSha256: createHash("sha256").update(bytes).digest("hex"), logBytes: bytes.length };
   } catch (error) {
     if (error?.code === "ENOENT") return { logSha256: null, logBytes: null };
-    throw new ManifestError("the run log is unreadable");
+    throw new ManifestError("the run log is unreadable", "run log unreadable");
   }
 }
 
@@ -81,7 +108,7 @@ function attestationOf(runsDir, runId) {
   try {
     entry = readChain(path.join(runsDir, "attestations.jsonl")).find((item) => item?.runId === runId);
   } catch {
-    throw new ManifestError("the attestation log is unreadable");
+    throw new ManifestError("the attestation log is unreadable", "attestation log unreadable");
   }
   const seq = Number.isSafeInteger(entry?.seq) && entry.seq >= 0 ? entry.seq : null;
   const hash = typeof entry?.hash === "string" && HEX64.test(entry.hash) ? entry.hash : null;
@@ -168,15 +195,16 @@ export async function publishManifest({ repo, runsDir, sessionId, cycle, remote,
   let commit;
   try {
     assertManifestBranch(branch);
-    if (!SAFE_NAME.test(remote)) throw new ManifestError("the remote is not a plain name");
+    if (!SAFE_NAME.test(remote)) throw new ManifestError("the remote is not a plain name", "bad remote name");
     commit = await record({ repo, runsDir, sessionId, cycle, remote, branch });
     const ref = `refs/heads/${branch}`;
     await call(repo, ["push", "--no-follow-tags", remote, `${ref}:${ref}`]);
     log("manifest_pushed", { cycle, commit, remote, branch });
     return { remote, branch, commit };
   } catch (error) {
-    const reason = error instanceof ManifestError ? error.message : "unexpected error";
-    log("manifest_push_failed", { cycle, reason });
+    const known = error instanceof ManifestError;
+    const reason = known ? error.message : "unexpected error";
+    log("manifest_push_failed", { cycle, reason, kind: known ? error.kind : "unexpected error" });
     return { error: `manifest push failed: ${reason}`, reason, remote, branch, ...(commit ? { commit } : {}) };
   }
 }
