@@ -242,6 +242,6 @@ test("assistant --once handles what is pending and exits", async () => {
 test("assistant --once reports a Telegram error in one line and exits 1", async () => {
   const t = command({ onSend: () => respond(401, { ok: false, description: `no ${TOKEN}` }) });
   assert.equal(await t.run(), 1);
-  assert.match(t.lines[1], /^assistant: stopped: telegram sendMessage failed with status 401/);
+  assert.match(t.lines[2], /^assistant: stopped: telegram sendMessage failed with status 401/);
   assert.ok(!t.lines.join("").includes(TOKEN));
 });

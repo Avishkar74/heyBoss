@@ -19,15 +19,27 @@ export const SYSTEM = [
   "Plain text, at most 3 short sentences.",
 ].join("\n");
 
+// One pair of surrounding quotes is stripped, as a quoted .env value would be.
+function unquoted(value) {
+  const text = String(value ?? "").trim();
+  const quoted = text.length >= 2 && (text[0] === '"' || text[0] === "'") && text.at(-1) === text[0];
+  return quoted ? text.slice(1, -1).trim() : text;
+}
+
+const modelKey = (env) => unquoted(env?.NIGHTSHIFT_GEMINI_API_KEY) || unquoted(env?.GEMINI_API_KEY);
+
+/** Whether askModel has a key to send. Says nothing else about it. */
+export const modelKeyPresent = (env) => modelKey(env) !== "";
+
 /** { status: "absent" }, { status: "failed", reason } or { status: "ok", text }. Never throws. */
 export async function askModel({ question, reportText, env = process.env, fetch = globalThis.fetch, timeoutMs = TIMEOUT_MS }) {
   const failed = (reason) => ({ status: "failed", reason: redactText(reason, { env }) });
-  const key = String(env?.NIGHTSHIFT_GEMINI_API_KEY ?? "").trim();
+  const key = modelKey(env);
   if (key === "") return { status: "absent" };
   const signal = AbortSignal.timeout(timeoutMs);
   let body;
   try {
-    const model = String(env.NIGHTSHIFT_GEMINI_MODEL ?? "").trim() || DEFAULT_MODEL;
+    const model = String(env.NIGHTSHIFT_GEMINI_MODEL ?? "").trim() || String(env.GEMINI_MODEL ?? "").trim() || DEFAULT_MODEL;
     const response = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": key },

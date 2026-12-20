@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_MODEL, MAX_REPLY, SYSTEM, askModel, checkGrounding } from "../assistant/model-answer.mjs";
+import { DEFAULT_MODEL, MAX_REPLY, SYSTEM, askModel, checkGrounding, modelKeyPresent } from "../assistant/model-answer.mjs";
+import { assistantCommand } from "../cli.mjs";
+import { redactText } from "../harness/redact.mjs";
 import { HELP_TEXT, NOT_FOLLOWED, createAssistant } from "../assistant/telegram-listener.mjs";
-import { ENV } from "../report/notify.mjs";
+import { ENV, SECRET_NAMES } from "../report/notify.mjs";
 
 const TOKEN = ["123456", "x".repeat(30)].join(":");
 const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
@@ -167,6 +169,8 @@ test("a failed call gives the help list, and the key appears in no URL or journa
   ];
   for (const [model, reason] of failures) {
     const t = await exchange("asdf", model);
+    const thrown = await askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch: async () => model() });
+    assert.ok(!JSON.stringify(thrown).includes(KEY));
     assert.deepEqual(t.sends, [FALLBACK]);
     assert.deepEqual([t.entry.model, t.entry.modelReason, t.entry.status], ["failed", reason, "replied"]);
     assert.ok(!t.urls.join("").includes(KEY));
@@ -186,6 +190,72 @@ test("a call that does not answer in time fails as a timeout", async () => {
     });
   const answer = await askModel({ question: "q", reportText: REPORT, env: ENVIRONMENT, fetch: hang, timeoutMs: 20 });
   assert.deepEqual(answer, { status: "failed", reason: "timeout" });
+});
+
+const BASE = { [ENV.TELEGRAM_TOKEN]: TOKEN };
+
+test("GEMINI_API_KEY alone enables the call, with the key only in its header", async () => {
+  const t = await exchange("asdf", says("No."), { ...BASE, GEMINI_API_KEY: KEY, GEMINI_MODEL: "plain-model" });
+  assert.equal(t.entry.model, "answered");
+  const [{ url, init }] = t.calls;
+  assert.match(url, /\/models\/plain-model:generateContent$/);
+  assert.equal(init.headers["x-goog-api-key"], KEY);
+  assert.ok(!init.body.includes(KEY));
+  assert.ok(!t.urls.join("").includes(KEY));
+  assert.ok(!t.journal.includes(KEY));
+});
+
+test("the NIGHTSHIFT names win, a blank one falls back and a quoted value is unquoted", async () => {
+  const other = ["fake", "other", "z".repeat(24)].join("-");
+  const sent = async (extra) => (await exchange("asdf", says("No."), { ...BASE, ...extra })).calls[0];
+  const both = await sent({
+    NIGHTSHIFT_GEMINI_API_KEY: KEY,
+    GEMINI_API_KEY: other,
+    NIGHTSHIFT_GEMINI_MODEL: "first",
+    GEMINI_MODEL: "second",
+  });
+  assert.equal(both.init.headers["x-goog-api-key"], KEY);
+  assert.match(both.url, /\/models\/first:/);
+  const blank = await sent({ NIGHTSHIFT_GEMINI_API_KEY: "  ", GEMINI_API_KEY: KEY });
+  assert.equal(blank.init.headers["x-goog-api-key"], KEY);
+  for (const value of [`"${KEY}"`, `'${KEY}'`, ` "${KEY}" `]) {
+    assert.equal((await sent({ GEMINI_API_KEY: value })).init.headers["x-goog-api-key"], KEY);
+  }
+});
+
+test("modelKeyPresent is false for a missing, empty or blank value", () => {
+  for (const value of [undefined, "", "   ", '""']) {
+    assert.equal(modelKeyPresent({ GEMINI_API_KEY: value, NIGHTSHIFT_GEMINI_API_KEY: value }), false);
+  }
+  assert.equal(modelKeyPresent({ GEMINI_API_KEY: KEY }), true);
+  assert.equal(modelKeyPresent({ NIGHTSHIFT_GEMINI_API_KEY: KEY }), true);
+});
+
+test("both key names are registered secrets and redacted, quoted or not", () => {
+  for (const name of ["GEMINI_API_KEY", "NIGHTSHIFT_GEMINI_API_KEY"]) {
+    assert.ok(SECRET_NAMES.includes(name));
+    for (const value of [KEY, `"${KEY}"`]) assert.ok(!redactText(`key ${KEY} end`, { env: { [name]: value } }).includes(KEY));
+  }
+});
+
+test("the assistant says once whether the model path is on, and never the key", async () => {
+  for (const [extra, expected] of [[{ GEMINI_API_KEY: KEY }, "on"], [{}, "off (no key)"]]) {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "ns-model-"));
+    temps.push(repo);
+    const lines = [];
+    const code = await assistantCommand(
+      { flags: { once: true }, repo, runsDir: path.join(repo, "runs") },
+      {
+        env: { ...BASE, ...extra },
+        config: { telegram: { chatId: CHAT } },
+        fetch: async () => respond(200, { ok: true, result: [] }),
+        log: (line) => lines.push(line),
+      },
+    );
+    assert.equal(code, 0);
+    assert.deepEqual(lines.filter((line) => line.includes("model path")), [`assistant: model path ${expected}`]);
+    assert.ok(!lines.join("").includes(KEY));
+  }
 });
 
 test("a matched topic never calls the model", async () => {

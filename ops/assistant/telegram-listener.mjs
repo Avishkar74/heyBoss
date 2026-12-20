@@ -3,8 +3,8 @@
 // put in the URL at call time and is redacted from every message that leaves this module. The journal
 // holds ids, topics and statuses, never message text or names.
 // A question no topic matches may go to a model (model-answer.mjs), with the briefing as its only context.
-// Environment: the Telegram token (required); NIGHTSHIFT_GEMINI_API_KEY (optional, without it the help
-// list is sent) and NIGHTSHIFT_GEMINI_MODEL (optional).
+// Environment: the Telegram token (required); NIGHTSHIFT_GEMINI_API_KEY or GEMINI_API_KEY (optional,
+// without one the help list is sent) and NIGHTSHIFT_GEMINI_MODEL or GEMINI_MODEL (optional).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
