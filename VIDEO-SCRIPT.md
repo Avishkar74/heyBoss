@@ -42,7 +42,7 @@ Then add: "The step that opens that pull request is not built yet. With the toke
 ## 1:50 to 2:10. The record cannot be rewritten
 
 Run: `node ops/cli.mjs report --since 2026-12-19T14:51:00Z`
-Point at: `Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable.`
+Point at: `Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable.` Say "on this machine": the committed copy of the log has 9 entries.
 Say: "Each decision holds the hash of the one before it, so rewriting history breaks the chain. This is the six-hour night: eighteen attempts, all rejected."
 
 ## 2:10 to 2:50. The phone
