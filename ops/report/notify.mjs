@@ -21,6 +21,7 @@ export const ENV = Object.freeze({
   GOOGLE_CLIENT_SECRET: "NIGHTSHIFT_GOOGLE_CLIENT_SECRET",
   GEMINI_API_KEY: "GEMINI_API_KEY",
   NIGHTSHIFT_GEMINI_API_KEY: "NIGHTSHIFT_GEMINI_API_KEY",
+  PROPOSE_TOKEN: "NIGHTSHIFT_PROPOSE_TOKEN",
 });
 
 // The env var names among ENV, i.e. the values that are secrets.
