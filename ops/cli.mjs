@@ -1074,6 +1074,8 @@ export async function assistantCommand({ target, flags, repo, runsDir }, deps = 
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", interrupt);
   log(`assistant: listening for chat id ending ${String(chatId).slice(-4)}`);
+  const { modelKeyPresent } = await import("./assistant/model-answer.mjs");
+  log(`assistant: model path ${modelKeyPresent(env) ? "on" : "off (no key)"}`);
   try {
     if (flags.once === true) {
       let summary;

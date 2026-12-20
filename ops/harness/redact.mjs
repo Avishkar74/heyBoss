@@ -64,7 +64,10 @@ function buildRules(options) {
   const { env = process.env, extra = [] } = options ?? {};
   const rules = [];
   for (const { name, value } of secretValues(env)) {
-    for (const find of formsOf(value)) rules.push({ find, label: `[redacted:${name}]` });
+    // A value that kept its .env quotes is used without them, so the bare form is redacted too.
+    const bare = /^(["'])(.*)\1$/s.exec(value.trim())?.[2].trim() ?? "";
+    const values = bare.length < MIN_SECRET_LENGTH ? [value] : [value, bare];
+    for (const find of values.flatMap(formsOf)) rules.push({ find, label: `[redacted:${name}]` });
   }
   for (const value of Array.isArray(extra) ? extra : []) {
     if (typeof value !== "string" || value === "") continue;
