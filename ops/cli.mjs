@@ -23,7 +23,7 @@ import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
 import { DoctorUsageError, diagnose, renderText } from "./doctor/index.mjs";
-import { buildMorningReport, renderMarkdown, stripControls } from "./report/morning.mjs";
+import { buildMorningReport, buildRecentReport, renderMarkdown, stripControls } from "./report/morning.mjs";
 import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
@@ -1027,8 +1027,8 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
 }
 
 // The report of one runs directory, as the report command and the assistant use it.
-function buildRunReport({ runs, since, until, now, env }) {
-  const built = buildMorningReport({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
+function buildRunReport({ runs, since, until, now, env, build = buildMorningReport }) {
+  const built = build({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
   // Redacted here, before any use: records written before redaction existed may hold a secret.
   return redactReport(built, { env });
 }
@@ -1075,7 +1075,7 @@ export async function assistantCommand({ target, flags, repo, runsDir }, deps = 
     log,
     journalFile: path.join(runs, "assistant", "journal.jsonl"),
     offsetFile: path.join(runs, "assistant", "offset.json"),
-    buildReport: () => buildRunReport({ runs, since: overnightSince(now()), now, env }),
+    buildReport: () => buildRunReport({ runs, since: overnightSince(now()), now, env, build: buildRecentReport }),
   });
   const stop = new AbortController();
   const interrupt = () => stop.abort();
