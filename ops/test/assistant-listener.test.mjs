@@ -58,16 +58,17 @@ function emptyReport() {
   return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), now: NOW });
 }
 
-function setup(updates, { dir = tempDir(), report = () => emptyReport(), ...options } = {}) {
+function setup(updates, { dir = tempDir(), report = () => emptyReport(), env = ENVIRONMENT, gemini, modelTimeoutMs, ...options } = {}) {
   const telegram = fakeTelegram(updates, options);
   const journalFile = path.join(dir, "journal.jsonl");
   const offsetFile = path.join(dir, "offset.json");
   const logs = [];
   const assistant = createAssistant({
-    env: ENVIRONMENT,
+    env,
     chatId: CHAT,
     buildReport: report,
-    fetch: telegram.fetch,
+    fetch: (url, init) => (new URL(url).hostname === "generativelanguage.googleapis.com" ? gemini(url, init) : telegram.fetch(url, init)),
+    modelTimeoutMs,
     journalFile,
     offsetFile,
     now: NOW,
@@ -129,6 +130,7 @@ test("help, a question and a non-text message are replies with no parse_mode", a
     ["non_text", 1003, [503], "replied"],
   ]);
   assert.doesNotMatch(t.journal(), /what was rejected/);
+  assert.ok(t.entries().every((e) => !("model" in e)));
 });
 
 test("a greeting or an open question gets the briefing", async () => {
@@ -157,7 +159,30 @@ test("text that matches nothing gets the help list", async () => {
   assert.equal(t.sends[0].text, `I did not follow that. ${HELP_TEXT}`);
   assert.match(HELP_TEXT, /what happened\?/);
   assert.match(HELP_TEXT, /why was it rejected\?/);
-  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["unknown", [501], "replied"]]);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status, e.model]), [["unknown", [501], "replied", "absent"]]);
+});
+
+test("a model call that never settles gets the help list, and a late reply changes nothing", { timeout: 2_000 }, async () => {
+  const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-") };
+  const list = respond(200, { models: [{ name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
+  const reply = respond(200, { candidates: [{ content: { parts: [{ text: "No." }] }, finishReason: "STOP" }] });
+  let answerLate;
+  const gemini = async (url) => (String(url).includes(":generateContent") ? new Promise((resolve) => (answerLate = resolve)) : list);
+  const t = setup([update(1, { text: "asdf" })], { env, gemini, modelTimeoutMs: 50 });
+  await t.assistant.pollOnce();
+  const journalled = t.journal();
+  answerLate(reply);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(t.sends.map((s) => s.text), [`I did not follow that. ${HELP_TEXT}`]);
+  assert.equal(t.journal(), journalled);
+  assert.deepEqual(
+    t.entries().map((e) => [e.model, e.modelReason, e.modelName, e.status]),
+    [["failed", "timeout", "gemini-3.5-flash-lite", "replied"]],
+  );
+  const listHangs = setup([update(1, { text: "asdf" })], { env, gemini: () => new Promise(() => {}), modelTimeoutMs: 50 });
+  await listHangs.assistant.pollOnce();
+  assert.equal(listHangs.sends.length, 1);
+  assert.deepEqual(listHangs.entries().map((e) => [e.model, e.modelReason, "modelName" in e]), [["failed", "timeout", false]]);
 });
 
 test("/report sends the whole report in pieces", async () => {
@@ -241,6 +266,6 @@ test("assistant --once handles what is pending and exits", async () => {
 test("assistant --once reports a Telegram error in one line and exits 1", async () => {
   const t = command({ onSend: () => respond(401, { ok: false, description: `no ${TOKEN}` }) });
   assert.equal(await t.run(), 1);
-  assert.match(t.lines[1], /^assistant: stopped: telegram sendMessage failed with status 401/);
+  assert.match(t.lines[2], /^assistant: stopped: telegram sendMessage failed with status 401/);
   assert.ok(!t.lines.join("").includes(TOKEN));
 });

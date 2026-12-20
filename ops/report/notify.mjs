@@ -19,6 +19,8 @@ export const ENV = Object.freeze({
   SLACK_CHANNEL_ID: "config:slack.channelId",
   GOOGLE_CLIENT_ID: "NIGHTSHIFT_GOOGLE_CLIENT_ID",
   GOOGLE_CLIENT_SECRET: "NIGHTSHIFT_GOOGLE_CLIENT_SECRET",
+  GEMINI_API_KEY: "GEMINI_API_KEY",
+  NIGHTSHIFT_GEMINI_API_KEY: "NIGHTSHIFT_GEMINI_API_KEY",
 });
 
 // The env var names among ENV, i.e. the values that are secrets.
