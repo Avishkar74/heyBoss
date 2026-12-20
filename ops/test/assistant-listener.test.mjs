@@ -231,14 +231,14 @@ test("a failed send is journalled and does not move the offset", async () => {
   assert.ok(!t.journal().includes(TOKEN));
 });
 
-function command({ env = ENVIRONMENT, chatId = CHAT, updates = [update(1)], onSend } = {}) {
+function command({ env = ENVIRONMENT, chatId = CHAT, updates = [update(1)], onSend, git } = {}) {
   const repo = tempDir();
   const telegram = fakeTelegram(updates, { onSend });
   const lines = [];
   const run = () =>
     assistantCommand(
       { flags: { once: true }, repo, runsDir: path.join(repo, "runs") },
-      { env, config: { telegram: { chatId } }, fetch: telegram.fetch, now: NOW, log: (line) => lines.push(line) },
+      { env, config: { telegram: { chatId } }, fetch: telegram.fetch, now: NOW, log: (line) => lines.push(line), run: git },
     );
   return { ...telegram, run, lines, repo };
 }
@@ -263,9 +263,37 @@ test("assistant --once handles what is pending and exits", async () => {
   assert.ok(fs.existsSync(path.join(t.repo, "runs", "assistant", "journal.jsonl")));
 });
 
+test("assistant says once which code it runs, after the model line", async () => {
+  const sha = "0123456789abcdef".repeat(3).slice(0, 40);
+  const calls = [];
+  const git = async (...args) => {
+    calls.push(args);
+    return { code: 0, stdout: `${sha}\n`, stderr: "" };
+  };
+  const t = command({ git });
+  assert.equal(await t.run(), 0);
+  assert.deepEqual(t.lines.slice(1, 3), ["assistant: model path off (no key)", `assistant: code 0123456789ab started ${NOW()}`]);
+  assert.equal(t.lines.filter((line) => line.startsWith("assistant: code ")).length, 1);
+  assert.deepEqual(calls, [["git", ["rev-parse", "HEAD"], { cwd: t.repo, timeoutMs: 5_000 }]]);
+});
+
+test("assistant reports unknown code when git is missing, has no commit or times out", async () => {
+  const failures = [
+    { code: -1, stdout: "", stderr: "spawn git ENOENT" },
+    { code: 128, stdout: "HEAD\n", stderr: "fatal: ambiguous argument 'HEAD'" },
+    { code: -2, stdout: "", stderr: "", timedOut: true },
+  ];
+  for (const failure of failures) {
+    const t = command({ git: async () => failure });
+    assert.equal(await t.run(), 0);
+    assert.deepEqual(t.lines.filter((line) => line.startsWith("assistant: code ")), [`assistant: code unknown started ${NOW()}`]);
+    assert.equal(t.lines[2], `assistant: code unknown started ${NOW()}`);
+  }
+});
+
 test("assistant --once reports a Telegram error in one line and exits 1", async () => {
   const t = command({ onSend: () => respond(401, { ok: false, description: `no ${TOKEN}` }) });
   assert.equal(await t.run(), 1);
-  assert.match(t.lines[2], /^assistant: stopped: telegram sendMessage failed with status 401/);
+  assert.match(t.lines[3], /^assistant: stopped: telegram sendMessage failed with status 401/);
   assert.ok(!t.lines.join("").includes(TOKEN));
 });
