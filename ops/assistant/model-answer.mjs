@@ -113,6 +113,17 @@ async function listedModels(key, fetch, signal) {
 // worked moves to the front. A failure is not kept, so the next question lists again.
 const known = new WeakMap();
 
+// The names that answered HTTP 404, per fetch function: retired, so they are not called again while the
+// process lives. Every other failure may pass and is not remembered.
+const retired = new WeakMap();
+
+const isRetired = (fetch, name) => retired.get(fetch)?.has(name) === true;
+
+function retire(fetch, name) {
+  if (!retired.has(fetch)) retired.set(fetch, new Set());
+  retired.get(fetch).add(name);
+}
+
 /** { status: "ok", models } in the order to try them, or { status: "failed", reason }. Never throws. */
 export async function pickModel({ key, fetch = globalThis.fetch, env = process.env, timeoutMs = TIMEOUT_MS, signal }) {
   const override = String(env.NIGHTSHIFT_GEMINI_MODEL ?? "").trim() || String(env.GEMINI_MODEL ?? "").trim();
@@ -143,8 +154,8 @@ function reasonFor(error) {
 /**
  * { status: "absent" }, { status: "ok", text, model } or { status: "failed", reason }. `model` is the name
  * that answered, or the last one tried. `tried` lists the names tried: on a failure once any was, on success
- * only when there was more than one. At most MAX_ATTEMPTS names, each within timeoutMs. `log` gets a line
- * for each fall through. Never throws.
+ * only when there was more than one. At most MAX_ATTEMPTS names, each within timeoutMs. A name that has
+ * answered 404 is skipped and is not an attempt. `log` gets a line for each fall through. Never throws.
  */
 export async function askModel({
   question,
@@ -166,7 +177,7 @@ export async function askModel({
     return { status: "failed", reason: fixed, model: tried.at(-1), tried: [...tried] };
   };
 
-  // { text } or { reason }.
+  // { text } or { reason }, with `gone` on an HTTP 404.
   async function attempt(name, whole) {
     const request = async (signal) => {
       const response = await fetch(`${API}/${encodeURIComponent(name)}:generateContent`, {
@@ -175,15 +186,15 @@ export async function askModel({
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM }] },
           contents: [{ role: "user", parts: [{ text: `REPORT:\n${reportText}\n\nQUESTION:\n${question}` }] }],
-          generationConfig: { temperature: 0, maxOutputTokens: 300 },
+          generationConfig: { temperature: 0, maxOutputTokens: 1024 },
         }),
         signal,
       });
-      return isOk(response) ? { body: await response.json() } : null;
+      return isOk(response) ? { body: await response.json() } : { httpStatus: response.status };
     };
     try {
       const answer = await within(timeoutMs, request, whole);
-      if (answer === null) return { reason: "http error" };
+      if (answer.httpStatus !== undefined) return { reason: "http error", gone: answer.httpStatus === 404 };
       const candidate = answer.body?.candidates?.[0];
       const text = candidate?.content?.parts?.[0]?.text;
       // A reply cut off part way could end inside a number or a name.
@@ -199,10 +210,13 @@ export async function askModel({
     const picked = await within(timeoutMs, (signal) => pick({ key, fetch, env, timeoutMs, signal }), whole);
     if (picked.status !== "ok") return failed(picked.reason);
     let reason = "no flash model listed";
-    for (const name of picked.models.slice(0, MAX_ATTEMPTS)) {
+    // Why the last name failed, as the log says it.
+    let why = reason;
+    const alive = picked.models.filter((name) => !isRetired(fetch, name));
+    for (const name of alive.slice(0, MAX_ATTEMPTS)) {
       // Nothing that arrives after the timeout may start a request.
       whole.throwIfAborted();
-      if (tried.length > 0) log(`assistant: model fell through ${shown(tried.at(-1))} -> ${shown(name)} (${reason})`);
+      if (tried.length > 0) log(`assistant: model fell through ${shown(tried.at(-1))} -> ${shown(name)} (${why})`);
       tried.push(name);
       const result = await attempt(name, whole);
       if (result.text !== undefined) {
@@ -210,6 +224,13 @@ export async function askModel({
         return { status: "ok", text: result.text, model: name, ...(tried.length > 1 ? { tried: [...tried] } : {}) };
       }
       reason = result.reason;
+      why = result.gone ? "model retired" : reason;
+      if (result.gone) retire(fetch, name);
+    }
+    if (picked.models.length > 0 && picked.models.every((name) => isRetired(fetch, name))) {
+      // The list is dropped too, so the next question can find a newer name.
+      known.delete(fetch);
+      return failed("no model available");
     }
     return failed(reason);
   }

@@ -177,7 +177,7 @@ test("the request carries the key in a header, and only the report and the quest
   assert.deepEqual(JSON.parse(init.body), {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{ role: "user", parts: [{ text: `REPORT:\n${REPORT}\n\n\nQUESTION:\nwhat is the weather` }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 300 },
+    generationConfig: { temperature: 0, maxOutputTokens: 1024 },
   });
   assert.ok(!init.body.includes(KEY));
   const other = await exchange("asdf", says("No."), { ...ENVIRONMENT, NIGHTSHIFT_GEMINI_MODEL: "other-model" });
@@ -421,7 +421,7 @@ test("a 404 falls through, and the name that worked is tried first next time", a
   assert.deepEqual(await ask(fake.fetch, { log }), { status: "ok", text: "No.", model: WORKING });
   assert.deepEqual(names(fake), [RETIRED, WORKING, WORKING]);
   assert.equal(fake.lists.length, 1);
-  assert.deepEqual(lines, [`assistant: model fell through ${RETIRED} -> ${WORKING} (http error)`]);
+  assert.deepEqual(lines, [`assistant: model fell through ${RETIRED} -> ${WORKING} (model retired)`]);
 });
 
 test("every kind of failed attempt moves on to the next name", async () => {
@@ -459,26 +459,59 @@ test("at most three names are tried, and the last reason is reported", async () 
 test("an override gets one attempt and no list call", async () => {
   const fake = gemini(gone, realList);
   const answer = await ask(fake.fetch, { env: { ...ENVIRONMENT, GEMINI_MODEL: "mine" } });
-  assert.deepEqual(answer, { status: "failed", reason: "http error", model: "mine", tried: ["mine"] });
+  assert.deepEqual(answer, { status: "failed", reason: "no model available", model: "mine", tried: ["mine"] });
   assert.deepEqual([fake.calls.length, fake.lists.length], [1, 0]);
+});
+
+test("a name that answered 404 is skipped on the next question, one that answered 503 is tried again", async () => {
+  const busy = () => respond(503, {});
+  const empty = () => respond(200, { candidates: [] });
+  const list = () => respond(200, { models: [RETIRED, WORKING, SPARE, "gemini-4-flash"].map((name) => entry(name)) });
+  const fake = gemini(byName({ [RETIRED]: gone, [WORKING]: busy, [SPARE]: empty }), list);
+  const lines = [];
+  const log = (line) => lines.push(line);
+  assert.equal((await ask(fake.fetch, { log })).status, "failed");
+  assert.deepEqual(names(fake), [RETIRED, WORKING, SPARE]);
+  // Three attempts go to three live names; the retired one does not use one up.
+  const next = await ask(fake.fetch, { log });
+  assert.deepEqual([next.status, next.tried], ["ok", [WORKING, SPARE, "gemini-4-flash"]]);
+  assert.deepEqual(names(fake).slice(3), [WORKING, SPARE, "gemini-4-flash"]);
+  assert.equal(lines.filter((line) => line.includes("model retired")).length, 1);
+});
+
+test("a timeout and an unusable body are not remembered", { timeout: 2_000 }, async () => {
+  for (const failure of [never, () => respond(200, { candidates: [] })]) {
+    const fake = gemini(failure);
+    await ask(fake.fetch, { timeoutMs: 50 });
+    await ask(fake.fetch, { timeoutMs: 50 });
+    assert.equal(fake.calls.length, 2);
+  }
+});
+
+test("when every candidate is retired the result says so and no generateContent call is made", async () => {
+  const fake = gemini(gone, realList);
+  const tried = [RETIRED, WORKING, SPARE];
+  assert.deepEqual(await ask(fake.fetch), { status: "failed", reason: "no model available", model: SPARE, tried });
+  assert.deepEqual(await ask(fake.fetch), { status: "failed", reason: "no model available" });
+  assert.deepEqual(names(fake), tried);
 });
 
 test("the listener logs each event once and journals the names, without the key or reply text", async () => {
   const cases = [
     {
       answers: { [RETIRED]: gone },
-      lines: [`assistant: model fell through ${RETIRED} -> ${WORKING} (http error)`, `assistant: model ${WORKING}`],
+      lines: [`assistant: model fell through ${RETIRED} -> ${WORKING} (model retired)`, `assistant: model ${WORKING}`],
       entry: ["answered", undefined, WORKING, [RETIRED, WORKING]],
       send: "No.",
     },
     {
       answers: { [RETIRED]: gone, [WORKING]: gone, [SPARE]: gone },
       lines: [
-        `assistant: model fell through ${RETIRED} -> ${WORKING} (http error)`,
-        `assistant: model fell through ${WORKING} -> ${SPARE} (http error)`,
-        "assistant: model failed after 3 attempts (http error)",
+        `assistant: model fell through ${RETIRED} -> ${WORKING} (model retired)`,
+        `assistant: model fell through ${WORKING} -> ${SPARE} (model retired)`,
+        "assistant: model failed after 3 attempts (no model available)",
       ],
-      entry: ["failed", "http error", SPARE, [RETIRED, WORKING, SPARE]],
+      entry: ["failed", "no model available", SPARE, [RETIRED, WORKING, SPARE]],
       send: FALLBACK,
     },
   ];
