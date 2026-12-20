@@ -6,11 +6,14 @@ Before recording (not on camera): `git status` clean, `node ops/cli.mjs doctor` 
 
 ## What is provable today (say only these)
 
-- The six-hour run happened: 18 cycles, no clock gap, 18 attestations, chain verified. Logs are in `evidence/night-20261219-r4/`.
-- Every real change it proposed was rejected, honestly, for one stated reason. It has **never accepted a real change**.
-- Kill and resume works, shown by file facts, not by the script's say-so.
-- Main branch passes Sonar's gate (Sonar's public API, not our claim).
-- The briefing reached a phone through the bot (message id 19) and a phone message reached the listener (inbound 17, outbound 18). **That first reply was the fallback, not a correct answer. A correct phone answer was not proven until the "tell me in simple words" message tonight**; do not say the assistant "works" in the video unless its journal line (`runs/assistant/journal.jsonl`, topic not `unknown`) exists by recording time.
+Three lines, exactly as proven tonight:
+- **Inbound pipe: proven, real ids.** Phone messages reached the listener and were answered. Journal `runs/assistant/journal.jsonl`: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25, 26 to 27; the briefing itself went out as message id 19. Of those five, the listener routed one to help, one to the summary (the briefing) and three to the unknown fallback; the journal stores ids and topics, never what he typed.
+- **His literal phrase reaching the briefing: proven by test on the shipped code, not yet by a message from his phone.** "Tell me in simple words" routes to the summary in the tests and in a direct call on main. We cannot say which of his phone messages carried that sentence.
+- **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. Not proven: the model path answering on the phone.
+
+**The phone path end to end is NOT claimed.** It becomes true the first time he sends a message to the restarted listener and the journal shows a real topic for it. Do not say it works until that line exists.
+
+Also true: the six-hour run happened (18 cycles, no clock gap, 18 attestations, chain verified, logs in `evidence/night-20261219-r4/`); every change it proposed was rejected, for one stated reason; it has **never accepted a real change**; kill and resume works, shown by file facts; main passes Sonar's gate (Sonar public API).
 
 Do **not** claim: that the loop accepts changes, six hours with variety (it was one candidate 18 times), network isolation, credential isolation, or that voice works.
 
@@ -31,7 +34,7 @@ Fallback if the live take fails: `node ops/demo/kill-resume.mjs` does the same w
 
 ## 1:20 - 2:00 The gate, and the sentence that explains "not computed"
 Show the decision line from the run: `reject (gate red: static-analysis [unavailable])`, and the stages: scope passed, setup passed, tests passed.
-Say exactly: "SonarQube's Free plan only gives a quality gate to pull requests and the main branch, and this harness does not open the pull request yet, so Sonar has nothing to judge. A missing analysis counts as a refusal, never a pass. That is why it has never accepted a change. I would rather show you a reject than fake an accept."
+Say exactly (approved wording): "Sonar's free plan can only analyse main and pull requests, not a branch. This run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict." Then add, in your own words before the shot ends: the step that opens that pull request is not built yet, so "with the token" describes what comes next, not what ran.
 Then show main's gate, read from Sonar's public API (OK, 0 bugs, 0 vulnerabilities, 0 code smells, coverage about 91%) and a merged pull request whose Sonar and CI checks passed at the exact head commit.
 
 ## 2:00 - 2:25 The attestation chain
