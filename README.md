@@ -77,7 +77,7 @@ Known weak spot, not fixed: if Telegram rejects a reply every time (for example 
 - **Kill and resume, for real** (`node ops/demo/kill-resume.mjs`): a real CLI run killed with `taskkill /T /F` while Tirion has uncommitted edits; the resume skipped the four finished steps and reran build as attempt 2. `package.json` kept the same sha256 and mtime across ~270 polls. Evidence: `runs/demo/`. A step killed mid-run reruns from its start.
 - Compressed scheduled runs with a kill and restart (`runs/compressed-1`, `runs/compressed-2`).
 - A docs-drift candidate that also added an unrequested section: scope passed it, the chore check never ran because analysis was unavailable (limitation 7).
-- The attestation chain verifies: 33 entries on the operator's machine; the copy of the log committed in this repository holds 9 entries, and the 18 attestations from the six-hour night are not committed.
+- The attestation chain verifies: 33 entries, and anyone can check it from a fresh clone of this repository. Until 2026-12-20 the committed log held 9 entries while the operator's working copy held 33; the 24 later entries, including the six-hour night's 18, were committed after a scan for paths, names, emails and tokens found nothing.
 
 ## Numbers, with sources
 
@@ -85,7 +85,7 @@ Known weak spot, not fixed: if Telegram rejects a reply every time (for example 
 |---|---|---|
 | Main-branch gate | OK, 0 bugs, 0 vulnerabilities, 0 code smells | Sonar public API, main, analysed 2026-12-20 01:03 UTC at `dc8ac033a` |
 | Coverage | 91.6% (12,910 lines to cover, 797 uncovered) | same analysis |
-| Overnight run | 18 cycles, 0 accepted, 18 rejected | `evidence/night-20261219-r4/` (cycle logs), the operator's local `runs/attestations.jsonl` (33 entries; the committed copy has 9) |
+| Overnight run | 18 cycles, 0 accepted, 18 rejected | `evidence/night-20261219-r4/` (cycle logs), `runs/attestations.jsonl` (33 entries, committed) |
 | Rules vs model | 9/20 vs 20/20 | `runs/model-eval/2026-12-18T13-13-06-109Z.json`, with the caveats above |
 
 The figures move with every merge; the live Sonar dashboard is the one to check. Coverage covers the app and the harness (`ops/`); the Python voice code in `voice/` is **outside** Sonar's analysis and has its own unit tests. It was not added to make a number look bigger. One test is skipped by a platform condition (Windows vs POSIX file modes), and a different test is skipped on each platform, so no skip hides a failure.

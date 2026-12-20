@@ -41,7 +41,7 @@ Then show main's gate, read from Sonar's public API (OK, 0 bugs, 0 vulnerabiliti
 ```powershell
 node ops/cli.mjs report
 ```
-Point at `Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable` (the operator's local log; the committed copy holds 9 entries, so say "on this machine"). Say: each entry holds the commit, the gate result, the decision and the hash of the previous entry. Open `runs/attestations.jsonl` last two lines. (If time is short use `Get-Content runs/attestations.jsonl -Tail 2`.)
+Point at `Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable` (the committed log has the same 33 entries; anyone can verify it from a clone). Say: each entry holds the commit, the gate result, the decision and the hash of the previous entry. Open `runs/attestations.jsonl` last two lines. (If time is short use `Get-Content runs/attestations.jsonl -Tail 2`.)
 
 ## 2:25 - 2:55 The night, and asking about it from a phone
 Show the briefing from the real night (`node ops/cli.mjs report --since 2026-12-19T14:51:00Z`): "Nothing was kept: 18 attempts at one candidate ... all rejected." Say it plainly: eighteen identical rejections of one candidate is a flaw in the retry rule, written down in HANDOFF.md, not a feature.
