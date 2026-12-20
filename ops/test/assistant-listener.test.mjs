@@ -1,12 +1,13 @@
-// The Telegram listener. No test reaches the network: every fetch is a fake, and the token and ids are
-// fake strings built here.
+// The Telegram listener. No test reaches the network: every fetch is a fake or goes to a server on
+// 127.0.0.1, and the token and ids are fake strings built here.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { assistantCommand } from "../cli.mjs";
-import { HELP_TEXT, NOT_TEXT, createAssistant } from "../assistant/telegram-listener.mjs";
+import { HELP_TEXT, NOT_TEXT, TelegramError, createAssistant } from "../assistant/telegram-listener.mjs";
 import { MAX_MESSAGE, splitMessage } from "../report/adapters/telegram.mjs";
 import { buildMorningReport, renderPlainText } from "../report/morning.mjs";
 import { ENV } from "../report/notify.mjs";
@@ -58,7 +59,7 @@ function emptyReport() {
   return buildMorningReport({ runsDir: path.join(tempDir(), "runs"), now: NOW });
 }
 
-function setup(updates, { dir = tempDir(), report = () => emptyReport(), env = ENVIRONMENT, gemini, modelTimeoutMs, ...options } = {}) {
+function setup(updates, { dir = tempDir(), report = () => emptyReport(), env = ENVIRONMENT, gemini, modelTimeoutMs, sleep = async () => {}, ...options } = {}) {
   const telegram = fakeTelegram(updates, options);
   const journalFile = path.join(dir, "journal.jsonl");
   const offsetFile = path.join(dir, "offset.json");
@@ -72,7 +73,7 @@ function setup(updates, { dir = tempDir(), report = () => emptyReport(), env = E
     journalFile,
     offsetFile,
     now: NOW,
-    sleep: async () => {},
+    sleep,
     log: (line) => logs.push(line),
   });
   const journal = () => (fs.existsSync(journalFile) ? fs.readFileSync(journalFile, "utf8") : "");
@@ -219,6 +220,144 @@ test("a network error is retried, and its log line holds no token", async () => 
   assert.equal(t.logs.length, 2);
   assert.match(t.logs[1], /retrying in 2s/);
   assert.ok(!t.logs.join("").includes(TOKEN));
+});
+
+// Runs the loop until the poll after the scripted answers, and returns the pauses it asked for.
+async function pausesFor(answers, options = {}) {
+  const stop = new AbortController();
+  const pauses = [];
+  const onPoll = (n) => {
+    if (n > answers.length) stop.abort();
+    return answers[n - 1];
+  };
+  const t = setup([], { ...options, onPoll, sleep: async (ms) => pauses.push(ms) });
+  await t.assistant.run({ signal: stop.signal });
+  return { ...t, pauses };
+}
+
+test("a 502 and a 503 are retried with a growing pause, and polling goes on", async () => {
+  const dir = tempDir();
+  const offsetFile = path.join(dir, "offset.json");
+  fs.writeFileSync(offsetFile, '{"offset":41}\n');
+  const down = (status, description) => respond(status, { ok: false, description });
+  const t = await pausesFor([down(502, "Bad Gateway"), down(503, "Service Unavailable")], { dir });
+  assert.deepEqual(t.logs, [
+    "assistant: telegram getUpdates failed with status 502: Bad Gateway; retrying in 1s",
+    "assistant: telegram getUpdates failed with status 503: Service Unavailable; retrying in 2s",
+  ]);
+  assert.deepEqual(t.pauses, [1000, 2000]);
+  assert.equal(t.polls.length, 3);
+  assert.equal(fs.readFileSync(offsetFile, "utf8"), '{"offset":41}\n');
+  assert.equal(t.journal(), "");
+});
+
+test("a 429 waits at least as long as a usable retry_after", async () => {
+  const limited = (retry_after) => respond(429, { ok: false, description: "Too Many Requests", parameters: { retry_after } });
+  const t = await pausesFor([limited(7)]);
+  assert.deepEqual(t.pauses, [7000]);
+  assert.match(t.logs[0], /status 429: Too Many Requests; retrying in 7s$/);
+  for (const unusable of [undefined, 0, 61, 1.5, "7"]) {
+    assert.deepEqual((await pausesFor([limited(unusable)])).pauses, [1000], String(unusable));
+  }
+  assert.deepEqual((await pausesFor([limited(1), limited(1)])).pauses, [1000, 2000]);
+});
+
+test("any other refusal still stops the loop as a Telegram error", async () => {
+  for (const [status, description] of [[200, "not ok"], [400, "Bad Request"], [401, "Unauthorized"], [403, "Forbidden"], [404, "Not Found"], [409, "Conflict"]]) {
+    const t = setup([], { onPoll: () => respond(status, { ok: false, description }) });
+    await assert.rejects(t.assistant.run(), {
+      constructor: TelegramError,
+      message: `telegram getUpdates failed with status ${status}: ${description}`,
+    });
+    assert.equal(t.polls.length, 1);
+    assert.deepEqual(t.logs, []);
+  }
+});
+
+test("the log line for a 502 holds no token", async () => {
+  const token = ["654321", "z".repeat(30)].join(":");
+  const description = `Bad Gateway for /bot${token}/getUpdates`;
+  const t = await pausesFor([respond(502, { ok: false, description })], { env: { [ENV.TELEGRAM_TOKEN]: token } });
+  assert.match(t.logs[0], /status 502: Bad Gateway/);
+  assert.ok(!t.logs.join("").includes(token));
+});
+
+test("a send that gets a 5xx is journalled as failed, leaves the offset and is tried again", async () => {
+  const stop = new AbortController();
+  const onSend = (n) => (n === 1 ? respond(502, undefined) : undefined);
+  const onPoll = (n) => {
+    if (n === 3) stop.abort();
+  };
+  const t = setup([update(1)], { onSend, onPoll, sleep: async () => assert.equal(t.offset(), null) });
+  await t.assistant.run({ signal: stop.signal });
+  assert.deepEqual(t.logs, ["assistant: telegram sendMessage failed with status 502: no description; retrying in 1s"]);
+  assert.deepEqual(t.entries().map((e) => [e.updateId, e.status, e.outboundIds]), [
+    [1, "failed", []],
+    [1, "replied", [502]],
+  ]);
+  assert.equal(t.offset(), 2);
+});
+
+test("the listener survives real 502 pages over HTTP, then answers", { timeout: 10_000 }, async () => {
+  const stop = new AbortController();
+  const sends = [];
+  let polls = 0;
+  const json = (response, result) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true, result }));
+  };
+  const server = http.createServer((request, response) => {
+    const { pathname } = new URL(request.url, "http://127.0.0.1");
+    if (pathname.endsWith("/sendMessage")) {
+      let body = "";
+      request.setEncoding("utf8");
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        sends.push({ pathname, body: JSON.parse(body) });
+        json(response, { message_id: 900 });
+      });
+      return;
+    }
+    polls += 1;
+    if (polls <= 2) {
+      response.writeHead(502, { "content-type": "text/html" });
+      response.end("<html>Bad Gateway</html>");
+    } else if (polls === 3) json(response, []);
+    else if (polls === 4) json(response, [update(1)]);
+    else stop.abort(); // left unanswered: the abort ends the request and the loop
+  });
+  const realFetch = globalThis.fetch;
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    globalThis.fetch = (url, init) => realFetch(String(url).replace(/^https:\/\/api\.telegram\.org/, origin), init);
+    const dir = tempDir();
+    const journalFile = path.join(dir, "journal.jsonl");
+    const offsetFile = path.join(dir, "offset.json");
+    const logs = [];
+    const pauses = [];
+    const assistant = createAssistant({
+      env: ENVIRONMENT,
+      chatId: CHAT,
+      buildReport: emptyReport,
+      journalFile,
+      offsetFile,
+      now: NOW,
+      sleep: async (ms) => pauses.push(ms),
+      log: (line) => logs.push(line),
+    });
+    await assistant.run({ signal: stop.signal });
+    assert.deepEqual(pauses, [1000, 2000]);
+    assert.equal(logs.length, 2);
+    assert.ok(logs.every((line) => /getUpdates failed with status 502: no description; retrying in [12]s$/.test(line)));
+    assert.deepEqual(sends.map((s) => [s.pathname, s.body.text]), [[`/bot${TOKEN}/sendMessage`, HELP_TEXT]]);
+    assert.equal(JSON.parse(fs.readFileSync(journalFile, "utf8")).status, "replied");
+    assert.equal(JSON.parse(fs.readFileSync(offsetFile, "utf8")).offset, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("a failed send is journalled and does not move the offset", async () => {
