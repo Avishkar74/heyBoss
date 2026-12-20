@@ -11,7 +11,7 @@ Three lines, exactly as proven tonight:
 - **A message from his phone reached the briefing: ids 24 to 25, topic summary.** What cannot be proven is that the sentence he typed was literally "tell me in simple words", because no text is recorded.
 - **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. Not proven: the model path answering on the phone.
 
-**The phone path end to end is NOT claimed.** It becomes true the first time he sends a message to the restarted listener and the journal shows a real topic for it. Do not say it works until that line exists.
+**A phone message reaching the briefing is proven (ids 24 to 25, topic summary).** Not proven: that the sentence he typed was literally "tell me in simple words" (no text is recorded), and any phone message answered by the model path.
 
 Also true: the six-hour run happened (18 cycles, no clock gap, 18 attestations, chain verified, logs in `evidence/night-20261219-r4/`); every change it proposed was rejected, for one stated reason; it has **never accepted a real change**; kill and resume works, shown by file facts; main passes Sonar's gate (Sonar public API).
 
