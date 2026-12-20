@@ -2,7 +2,7 @@
 
 Nightshift runs routine maintenance chores overnight on a repository. A chore finds something worth fixing, **Tirion** (the coding agent CLI) writes the change in a throwaway git worktree, **Omega** agents triage, review and report with memory that persists across runs, and a gate that no agent can influence decides whether the change is kept. Every decision, accept or reject, leaves a hash-chained attestation, and in the morning a short briefing arrives on Telegram, which you can ask follow-up questions.
 
-**Where it stands, plainly.** It has run unattended for six real hours (18 cycles, no clock gap, all 18 recorded and attested), and the chain verifies. It has **never accepted a real change**: every decision it has made is a reject, because the harness does not yet open the pull request that SonarQube Cloud needs in order to analyse a candidate (see "The gate and the Free plan" and Limitations). The accept path is proven by unit tests with a fake analyser, not on a real change.
+**Where it stands, plainly.** It has run unattended for six real hours (18 cycles, no clock gap, all 18 recorded and attested), and the chain verifies. It has **never accepted a real change**: every decision it has made is a reject, because the harness has never opened the pull request that SonarQube Cloud needs in order to analyse a candidate (the step that does is built and merged behind `--propose`, but has never been run against GitHub) (see "The gate and the Free plan" and Limitations). The accept path is proven by unit tests with a fake analyser, not on a real change.
 
 ## The trust model (read this first)
 
@@ -66,7 +66,9 @@ Prerequisites: Windows with PowerShell (developed and run there), Node 24, git, 
 
 `node ops/cli.mjs assistant` long-polls the same bot and answers questions from the record by rules (`why`, `what was rejected`, `what needs a human`, `what went wrong`, `did the chain verify`, `what happened`/`tell me in simple words` for the briefing, anything else gets the help list). Only the configured private chat is answered (sender and chat id must both match); `runs/assistant/journal.jsonl` holds ids, topic and status, never message text. The send is plain text with no `parse_mode`; control and bidirectional-override characters are stripped.
 
-**What is and is not proven.** The report went through the bot (message ids 8-16 for the older long form, 19 for the briefing). A phone message reached the listener and was answered (inbound id 17, outbound id 18), but that answer was the "unknown" fallback, so a *correct* phone answer is not proven by that exchange. The bot token is part of Telegram's request URL (`/bot<token>/sendMessage`), so it is visible to anything on the machine that records full URLs. It lives only in `.env.local`.
+**What is and is not proven.** The report went through the bot (message ids 8-16 for the older long form, 19 for the briefing). Phone messages reached the listener and were answered: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25 (topic `summary`, the briefing), 26 to 27, and 28 to 29 (topic `model`, answered by `gemini-3-flash-preview` after two retired models fell through). The journal stores ids and topics, never text, so what was asked and what was replied is not recorded; in particular it cannot be shown that the sentence typed for the briefing was literally "tell me in simple words". The bot token is part of Telegram's request URL (`/bot<token>/sendMessage`), so it is visible to anything on the machine that records full URLs. It lives only in `.env.local`.
+
+The assistant answers from the last overnight window (it starts at 18:00 local time). When that window holds no runs it falls back to the most recent completed session, or failing that the latest attested run, and every reply says so on its first line, naming the session or run and its times; a silent fallback would misdescribe what it read.
 
 Known weak spot, not fixed: if Telegram rejects a reply every time (for example the original message was deleted), the listener stops advancing on that message until `runs/assistant/offset.json` is raised by hand.
 
@@ -92,14 +94,14 @@ The figures move with every merge; the live Sonar dashboard is the one to check.
 
 ## Limitations (read this before you trust anything above)
 
-1. **The loop has never accepted a real change.** Every recorded decision is a reject. The propose step, which would open a pull request so SonarQube can analyse a candidate and a real accept could happen, is **not built**. Unavailability is proven; a quality rejection and an accept by the loop's own gate are not.
+1. **The loop has never accepted a real change.** Every recorded decision is a reject. The propose step, which opens a pull request so SonarQube can analyse a candidate and a real accept could happen, is built and merged behind the `--propose` flag but has never been run against GitHub. Unavailability is proven; a quality rejection and an accept by the loop's own gate are not.
 2. **One candidate repeated for the whole night.** The retry rule re-queued the same candidate after each retryable infrastructure rejection (limit 24), so 18 cycles tried one candidate 18 times. Diversifying after one or two attempts is a recorded fix, not built.
 3. **The build step shares the operator's Tirion configuration, so credential isolation is not achieved.** The test environment is stripped, but the builder is not isolated from the credential store; it could in principle read `.env.local` by absolute path.
 4. **Writes outside the worktree are invisible to the scope check**, as are files git ignores. The connection baseline and home anchor detect naive edits, not a hostile writer.
 5. **When analysis is unavailable the chore check is skipped, so scope is the only guard on what a diff contains.** A cycle added an unrequested section that scope passed and the chore check never saw.
 6. **The configured build model is not always the one used** (8 Sonnet, 10 Haiku in one night). A check that the reported model equals the configured one is not built.
 7. **Dependency-watch never produced a change the gate could judge**, and the flaky-hunter has not run on a real flaky repository.
-8. **Telegram:** the listener's stuck-offset weak spot above; a correct phone answer (a real topic, not the fallback) is not yet recorded in this README; see the journal in `runs/assistant/journal.jsonl`.
+8. **Telegram:** the listener's stuck-offset weak spot above; the journal (`runs/assistant/journal.jsonl`) stores ids and topics only, so the words of a question and of its reply are not recorded.
 9. The tree-kill test does not tell the old implementation from the new one; the fix rests on code reading and the real `taskkill` runs. The flaky-hunter's no-weakening check counts the words `assert` and `expect`, which a determined cheat could pad.
 
 ## Voice (parked, outside Sonar)
@@ -112,7 +114,7 @@ A long-lived terminal tab kept an environment from before `ANTHROPIC_API_KEY` wa
 
 ## Roadmap
 
-Next, in order: the propose step (open a pull request per candidate, read Sonar's real verdict, close it, attest the PR number); retry diversification; assert that the model used equals the model configured; run the chore checks independently of static analysis. Not planned: network isolation on Windows.
+Next, in order: run the propose step for real (it is built and merged behind `--propose` but never run against GitHub: open a pull request per candidate, read Sonar's real verdict, close it, attest the PR number); retry diversification; assert that the model used equals the model configured; run the chore checks independently of static analysis. Not planned: network isolation on Windows.
 
 ## Per-file authorship
 

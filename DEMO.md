@@ -9,9 +9,9 @@ Before recording (not on camera): `git status` clean, `node ops/cli.mjs doctor` 
 Three lines, exactly as proven tonight:
 - **Inbound pipe: proven, real ids.** Phone messages reached the listener and were answered. Journal `runs/assistant/journal.jsonl`: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25, 26 to 27; the briefing itself went out as message id 19. Of those five, the listener routed one to help, one to the summary (the briefing) and three to the unknown fallback; the journal stores ids and topics, never what he typed.
 - **A message from his phone reached the briefing: ids 24 to 25, topic summary.** What cannot be proven is that the sentence he typed was literally "tell me in simple words", because no text is recorded.
-- **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. Not proven: the model path answering on the phone.
+- **The model path: proven against real Gemini, four cases, none discarded.** The model chosen from the API list answered a question the report does not cover, a number that is not in the report, another repo, and "how did the night go" ("Nothing was kept. There were 18 rejected attempts at one candidate."), each grounded in the report. On the phone: inbound 28 to outbound 29, topic `model`, answered by `gemini-3-flash-preview` after two retired models fell through; the reply text is not recorded.
 
-**A phone message reaching the briefing is proven (ids 24 to 25, topic summary).** Not proven: that the sentence he typed was literally "tell me in simple words" (no text is recorded), and any phone message answered by the model path.
+**A phone message reaching the briefing is proven (ids 24 to 25, topic summary), and so is a phone message answered by the model path (ids 28 to 29).** Not proven: that the sentence he typed was literally "tell me in simple words", and the words of any reply: no text is recorded.
 
 Also true: the six-hour run happened (18 cycles, no clock gap, 18 attestations, chain verified, logs in `evidence/night-20261219-r4/`); every change it proposed was rejected, for one stated reason; it has **never accepted a real change**; kill and resume works, shown by file facts; main passes Sonar's gate (Sonar public API).
 
@@ -25,16 +25,17 @@ Show: the first screen of `README.md` (the trust model).
 ```powershell
 node ops/cli.mjs run docs-drift
 ```
+Not rehearsed, and not what `VIDEO-SCRIPT.md` shoots: the close-the-window take below has never been done on this machine; the terminal prints nothing until a run ends (progress is in `runs/<runId>/log.ndjson`); and any real run appends attestation 34, which changes the numbers elsewhere. The video uses the scripted kill-and-resume as the proof and says so.
 1. Narrate the log: detect finds drifted references in `docs/api.md`; triage (an Omega agent, judgement from Sonnet 5.5, rules as fallback) picks the candidate; a throwaway worktree; setup; then `step_start build` and Tirion editing. Show `git -C <worktree> status --short` going non-empty, and quote the Tirion completion line when it appears.
 2. When the log shows `step_start build`, **close the terminal window with the mouse** (the real close button, not Ctrl-C). Show the window gone.
 3. Open a new terminal. Show `runs/<runId>/state.json`: `build` still `running`, earlier steps `done`. Run `node ops/cli.mjs resume`.
-4. On camera: `process stopped (was in step build)`, `picked up again from step 5 of 13`, `step_skipped` for detect, triage, worktree and setup, then `step_start build attempt 2`.
+4. On camera: `process stopped (was in step build)` and `picked up again from step 5 of 13` (these two are in the run's `night-shift.log`, not on the terminal; not seen on a live take), then in `log.ndjson`: `step_skipped` for detect, triage, worktree and setup, then `step_start` for `build` with `"attempts":2`.
 5. Say what it does not prove: the build starts again from the beginning, the half-finished edit is not salvaged; it is the finished steps that are not redone.
 Fallback if the live take fails: `node ops/demo/kill-resume.mjs` does the same with a hash check (`KILL-AND-RESUME VERIFIED`, `NO-REDO CHECK: PASSED`). Say it is the scripted version.
 
 ## 1:20 - 2:00 The gate, and the sentence that explains "not computed"
 Show the decision line from the run: `reject (gate red: static-analysis [unavailable])`, and the stages: scope passed, setup passed, tests passed.
-Say exactly (approved wording): "Sonar's free plan can only analyse main and pull requests, not a branch. This run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict." Then add, in your own words before the shot ends: the step that opens that pull request is not built yet, so "with the token" describes what comes next, not what ran.
+Say exactly (approved wording): "Sonar's free plan can only analyse main and pull requests, not a branch. This run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict." Then add, in your own words before the shot ends: the step that opens that pull request is built and merged behind a flag but has never been run against GitHub, so "with the token" describes what comes next, not what ran.
 Then show main's gate, read from Sonar's public API (OK, 0 bugs, 0 vulnerabilities, 0 code smells, coverage about 91%) and a merged pull request whose Sonar and CI checks passed at the exact head commit.
 
 ## 2:00 - 2:25 The attestation chain
