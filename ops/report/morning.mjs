@@ -616,8 +616,11 @@ const timeOf = (value) => Date.parse(value ?? "");
 const clock = (value) => new Date(timeOf(value)).toISOString().slice(0, 16).replace("T", " ");
 
 // One ASCII line saying that the report is not about the last window, and what it is about.
+// It leads with what is shown (the run or session, its id and its times) and says, quietly and last, that the last
+// overnight window held nothing: that changes how the reader takes "last night", so it stays, but it does not lead.
+export const FALLBACK_NOTE_START = "Showing the most recent ";
 const fallbackNote = (kind, id, when) =>
-  `Nothing ran in the last overnight window. This is the most recent ${kind}, ${String(id).replace(/[^\x21-\x7e]/g, "")}, ${when} UTC.`;
+  `${FALLBACK_NOTE_START}${kind}, ${String(id).replace(/[^\x21-\x7e]/g, "")}, ${when} UTC; nothing ran in the last overnight window.`;
 
 // The run whose attestation is the latest one, or null.
 function latestAttested(runsDir, attestationsFile) {

@@ -5,6 +5,7 @@
 // No model name is built in: it is the operator's, or suitable ones from the API's own list, tried in turn
 // because a listed name can still fail.
 import { redactText } from "../harness/redact.mjs";
+import { FALLBACK_NOTE_START } from "../report/morning.mjs";
 
 export const MAX_REPLY = 400;
 export const TIMEOUT_MS = 30_000;
@@ -245,7 +246,7 @@ export async function askModel({
 // The report's closing paragraph when it is about an earlier session or run, else "".
 function noteOf(reportText) {
   const note = reportText.slice(reportText.lastIndexOf("\n\n") + 2);
-  return note.startsWith("Nothing ran in the last overnight window. ") ? note.trimEnd() : "";
+  return note.startsWith(FALLBACK_NOTE_START) ? note.trimEnd() : "";
 }
 
 // The reply, closed with the report's note; only the model's own words are shortened to fit MAX_REPLY.

@@ -12,7 +12,8 @@ import { buildMorningReport, buildRecentReport, renderPlainText } from "../repor
 import { ENV } from "../report/notify.mjs";
 
 const QUESTIONS = ["status", "why", "is the chain verified", "what needs a human", "what went wrong", "what was rejected", "what changed"];
-const NOTE_START = "Nothing ran in the last overnight window. This is the most recent ";
+const NOTE_START = "Showing the most recent ";
+const QUIET = "; nothing ran in the last overnight window.";
 const NOW = "2026-12-20T13:00:00.000Z";
 const temps = [];
 
@@ -75,21 +76,21 @@ test("a window with runs has no note and answers as before", () => {
 
 test("an empty window answers from the latest completed session and says so last", () => {
   const report = recent(night(), NOW);
-  const note = `${NOTE_START}session, s1, 2026-12-19 22:00 to 2026-12-19 23:30 UTC.`;
+  const note = `${NOTE_START}session, s1, 2026-12-19 22:00 to 2026-12-19 23:30 UTC${QUIET}`;
   assert.equal(report.note, note);
   assert.equal(report.counts.runs, 2);
   for (const question of QUESTIONS) {
     const answer = answerQuestion(question, report);
     assert.ok(answer.endsWith(`\n\n${note}`), question);
     assert.equal(answer.indexOf(note), answer.lastIndexOf(note), question);
-    assert.ok(!answer.split("\n")[0].startsWith("Nothing ran in the last overnight window"), question);
+    assert.ok(!/nothing ran in the last overnight window/i.test(answer.split("\n")[0]), question);
     assert.doesNotMatch(answer, /no runs recorded|Nothing ran in this window/);
     if (question !== "status") assert.ok(answer.length <= MAX_ANSWER, question);
   }
   assert.match(answerQuestion("what was rejected", report), /^2 rejected/);
   const plain = renderPlainText(report);
   assert.ok(plain.endsWith(`\n\n${note}`));
-  assert.ok(!plain.startsWith("Nothing ran in the last overnight window"));
+  assert.ok(!/^nothing ran/i.test(plain));
   assert.equal(plain.indexOf(note), plain.lastIndexOf(note));
 });
 
@@ -107,7 +108,7 @@ test("with no session the latest attested run is used", () => {
   makeRun(ws, "r1", "2026-12-18T21:00:00.000Z");
   makeRun(ws, "r2", "2026-12-19T02:15:00.000Z");
   const report = recent(ws, NOW);
-  assert.equal(report.note, `${NOTE_START}run, r2, at 2026-12-19 02:15 UTC.`);
+  assert.equal(report.note, `${NOTE_START}run, r2, at 2026-12-19 02:15 UTC${QUIET}`);
   assert.equal(report.counts.runs, 1);
   assert.ok(answerQuestion("why", report).endsWith(`\n\n${report.note}`));
 });
@@ -171,7 +172,7 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
   );
   assert.equal(code, 0);
   assert.ok(sends[0].startsWith("1 rejected"), sends[0]);
-  assert.ok(sends[0].endsWith(`\n\n${NOTE_START}run, r1, at ${ran.slice(0, 16).replace("T", " ")} UTC.`), sends[0]);
+  assert.ok(sends[0].endsWith(`\n\n${NOTE_START}run, r1, at ${ran.slice(0, 16).replace("T", " ")} UTC${QUIET}`), sends[0]);
   const journal = fs.readFileSync(path.join(ws.runsDir, "assistant", "journal.jsonl"), "utf8");
   assert.doesNotMatch(journal, /Nothing ran|rejected\?|most recent/);
 });

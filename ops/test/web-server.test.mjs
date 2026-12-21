@@ -20,7 +20,7 @@ const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
 const KEY_ENV = { NIGHTSHIFT_GEMINI_API_KEY: KEY };
 const NOW = "2026-12-20T13:00:00.000Z";
 const FALLBACK = `${NOT_FOLLOWED}${HELP_TEXT}`;
-const NOTE_START = "Nothing ran in the last overnight window.";
+const NOTE_START = "Showing the most recent ";
 const MARKER = "zebra-marker-question";
 const COOKIE = { cookie: `ns_k=${TOKEN}` };
 const JSON_TYPE = { "content-type": "application/json" };
@@ -328,10 +328,10 @@ function sessionRuns() {
 test("an empty window names the session it reads, or says nothing ran when there is none", async () => {
   const { port } = await boot({ runs: sessionRuns() });
   const body = JSON.parse((await ask(port, "status")).text);
-  const note = `${NOTE_START} This is the most recent session, s1, 2026-12-10 22:00 to 2026-12-10 23:30 UTC.`;
+  const note = `${NOTE_START}session, s1, 2026-12-10 22:00 to 2026-12-10 23:30 UTC; nothing ran in the last overnight window.`;
   assert.equal(body.note, note);
-  assert.ok(!body.text.includes("Nothing ran in the last overnight window"));
-  assert.ok(!body.speech.includes("Nothing ran in the last overnight window"));
+  assert.ok(!body.text.includes("nothing ran in the last overnight window"));
+  assert.ok(!body.speech.includes("nothing ran in the last overnight window"));
   assert.ok(body.text.length > 0);
   assert.notEqual(body.text.split("\n")[0], note);
 
