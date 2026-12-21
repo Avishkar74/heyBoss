@@ -30,7 +30,7 @@ test("the HTML has the viewport, the controls and the frame", () => {
   assert.equal(count(html, />Send<\/button>/g), 1);
   assert.equal(count(html, /id="mic"/g), 1);
   assert.equal(count(html, /<iframe/g), 1);
-  assert.match(html, /<iframe[^>]*src="\/dashboard\/"[^>]*title="Nightshift dashboard"/);
+  assert.match(html, /<iframe[^>]*src="\/dashboard\/"[^>]*title="DevPal dashboard"/);
   assert.match(html, /<a[^>]*href="\/dashboard\/"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Open full screen</);
   assert.match(html, />Refresh<\/button>/);
   assert.match(html, /role="log"[^>]*aria-live="off"/);
@@ -164,8 +164,8 @@ test("phone layout rules are present in the files", () => {
   const suggestions = [...html.matchAll(/<button[^>]*class="suggest"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
   assert.deepEqual(suggestions, ["What happened last night?", "Did the chain verify?"]);
   assert.doesNotMatch(html, /Try:/);
-  // Replies carry no "Nightshift" label; the user's lines say You.
-  assert.doesNotMatch(js, /["']Nightshift["']/);
+  // Replies carry no "Nightshift" or "DevPal" label; the user's lines say You.
+  assert.doesNotMatch(js, /["'](?:Nightshift|DevPal)["']/);
   assert.match(js, /textContent = "You"/);
   assert.match(js, /setAttribute\("aria-label", "Reply"\)/);
   // The dock (answer panel and composer) is a fixed bar at the bottom; the composer keeps the safe area.

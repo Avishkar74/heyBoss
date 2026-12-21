@@ -168,7 +168,7 @@ test("--test sends the test line, not a report, under its own journal id", async
   const { run, calls, lines, journal } = command({ to: "telegram", test: true });
   assert.equal(await run(), 0);
   const texts = calls.map((call) => JSON.parse(call.init.body).text);
-  const line = `Nightshift delivery test ${NOW()}. This is a test message from the harness, not a report.`;
+  const line = `DevPal delivery test ${NOW()}. This is a test message from the harness, not a report.`;
   assert.deepEqual(texts, [line]);
   assert.match(lines.join("\n"), /deliver telegram: ok ids=300 status=200/);
 

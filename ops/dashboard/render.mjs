@@ -305,7 +305,7 @@ export function renderNight(model, night, { href = (file) => file } = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nightshift · night of ${day(night.date)}</title>
+<title>DevPal · night of ${day(night.date)}</title>
 <link rel="stylesheet" href="page.css">
 </head>
 <body class="${broken ? "chain-broken" : ""}">

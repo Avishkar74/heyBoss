@@ -28,8 +28,8 @@ export const GOOGLE_STEPS = Object.freeze(
   ].map((step, i) => `  ${i + 1}. ${step}`),
 );
 
-const PAGE = "<!doctype html><meta charset=\"utf-8\"><title>Nightshift</title><p>You can close this tab.</p>\n";
-const REJECTED_PAGE = "<!doctype html><meta charset=\"utf-8\"><title>Nightshift</title><p>This request was not accepted.</p>\n";
+const PAGE = "<!doctype html><meta charset=\"utf-8\"><title>DevPal</title><p>You can close this tab.</p>\n";
+const REJECTED_PAGE = "<!doctype html><meta charset=\"utf-8\"><title>DevPal</title><p>This request was not accepted.</p>\n";
 
 function answer(res, status, body, done) {
   if (done) res.once("close", done);
