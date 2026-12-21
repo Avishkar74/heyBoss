@@ -23,8 +23,9 @@ import { verifyChain } from "./harness/attest.mjs";
 import { startOmega } from "./agents/omega-agents.mjs";
 import { createAdvisor } from "./agents/model-advisor.mjs";
 import { DoctorUsageError, diagnose, renderText } from "./doctor/index.mjs";
-import { buildMorningReport, buildRecentReport, renderMarkdown, stripControls } from "./report/morning.mjs";
-import { ENV, deliver, loadReportConfig, redactReport } from "./report/notify.mjs";
+import { renderMarkdown, stripControls } from "./report/morning.mjs";
+import { ENV, deliver, loadReportConfig } from "./report/notify.mjs";
+import { buildRunReport, currentReport } from "./report/window.mjs";
 import { loadEnvFile } from "./report/envfile.mjs";
 import { telegram } from "./report/adapters/telegram.mjs";
 import { BATCH_LIMIT, createAssistant } from "./assistant/telegram-listener.mjs";
@@ -1026,29 +1027,6 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   return results.some((r) => r.status === "failed") ? 1 : 0;
 }
 
-// The report of one runs directory, as the report command and the assistant use it.
-function buildRunReport({ runs, since, until, now, env, build = buildMorningReport }) {
-  const built = build({ runsDir: runs, attestationsFile: path.join(runs, "attestations.jsonl"), since, until, now });
-  // Redacted here, before any use: records written before redaction existed may hold a secret.
-  return redactReport(built, { env });
-}
-
-// The start of the last overnight window: the latest local time at which the configured hour struck.
-function overnightSince(now) {
-  let hour = 18;
-  try {
-    const set = JSON.parse(fs.readFileSync(path.join(here, "nightshift.report.json"), "utf8")).window?.overnightFromHour;
-    if (Number.isInteger(set) && set >= 0 && set <= 23) hour = set;
-  } catch {
-    // No readable window setting: the default hour.
-  }
-  const at = new Date(now);
-  const start = new Date(at);
-  start.setHours(hour, 0, 0, 0);
-  if (start > at) start.setDate(start.getDate() - 1);
-  return start.toISOString();
-}
-
 // Answers the operator's Telegram questions about the last report until interrupted. With --once,
 // handles what is pending and exits. The second argument exists for tests.
 export async function assistantCommand({ target, flags, repo, runsDir }, deps = {}) {
@@ -1075,7 +1053,7 @@ export async function assistantCommand({ target, flags, repo, runsDir }, deps = 
     log,
     journalFile: path.join(runs, "assistant", "journal.jsonl"),
     offsetFile: path.join(runs, "assistant", "offset.json"),
-    buildReport: () => buildRunReport({ runs, since: overnightSince(now()), now, env, build: buildRecentReport }),
+    buildReport: () => currentReport({ runs, now, env }),
   });
   const stop = new AbortController();
   const interrupt = () => stop.abort();

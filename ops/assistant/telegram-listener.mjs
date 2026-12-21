@@ -14,8 +14,7 @@ import { TELEGRAM_HOST, splitMessage } from "../report/adapters/telegram.mjs";
 import { writeFileAtomic } from "../report/envfile.mjs";
 import { renderPlainText, stripControls } from "../report/morning.mjs";
 import { ENV, isSet, redact } from "../report/notify.mjs";
-import { answerQuestion, topicOf } from "./answers.mjs";
-import { askModel, checkGrounding } from "./model-answer.mjs";
+import { HELP_TEXT, NOT_FOLLOWED, respond } from "./respond.mjs";
 
 export const POLL_SECONDS = 25;
 // getUpdates returns at most this many, so a full batch means more may be waiting.
@@ -24,19 +23,8 @@ const SEND_TIMEOUT_MS = 30_000;
 const FIRST_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 
-export const HELP_TEXT = [
-  "You can ask me about the last report:",
-  "- what happened? (or hi, status, summary) for the whole briefing",
-  "- what was rejected?",
-  "- why was it rejected?",
-  "- what needs a human?",
-  "- what went wrong?",
-  "- what changed?",
-  "- is the integrity chain verified?",
-  "/report sends the whole report. /help shows this list.",
-].join("\n");
+export { HELP_TEXT, NOT_FOLLOWED };
 export const NOT_TEXT = "I only read text.";
-export const NOT_FOLLOWED = "I did not follow that. ";
 
 export class TelegramError extends Error {}
 export class NetworkError extends Error {}
@@ -140,33 +128,10 @@ export function createAssistant({
     if (command === "/start" || command === "/help") return { topic: "help", text: HELP_TEXT };
     const report = await buildReport();
     if (command === "/report") return { topic: "report", text: renderPlainText(report) };
-    const topic = topicOf(text);
-    if (topic === null) return modelAnswer(text, report);
-    return { topic, text: answerQuestion(text, report) };
+    return respond({ text, report, env, fetch, timeoutMs: modelTimeoutMs, log, clean, logged: modelsLogged });
   }
 
   const modelsLogged = new Set();
-
-  // The model's reply when it is grounded in the briefing, otherwise the help list.
-  async function modelAnswer(question, report) {
-    const reportText = renderPlainText(report);
-    const answer = await askModel({ question, reportText, env, fetch, timeoutMs: modelTimeoutMs, log: (line) => log(clean(line)) });
-    const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
-    if (answer.status === "absent") return { ...help, model: "absent" };
-    const named = answer.model === undefined ? {} : { modelName: clean(answer.model) };
-    if (answer.tried?.length > 1) named.modelTried = answer.tried.map(clean);
-    if (answer.status === "failed") {
-      if (answer.tried) log(`assistant: model failed after ${answer.tried.length} attempts (${answer.reason})`);
-      return { ...help, model: "failed", modelReason: answer.reason, ...named };
-    }
-    if (!modelsLogged.has(named.modelName)) {
-      log(`assistant: model ${named.modelName}`);
-      modelsLogged.add(named.modelName);
-    }
-    const grounding = checkGrounding(answer.text, reportText);
-    if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason, ...named };
-    return { topic: "model", text: answer.text, model: "answered", ...named };
-  }
 
   async function reply(updateId, message, signal) {
     const { text, ...outcome } = await answerTo(message);
