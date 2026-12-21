@@ -47,6 +47,12 @@ function check(briefing, fx) {
       assert.ok(typeof line.source.label === "string" && line.source.label !== "", `label of "${line.text}"`);
       assert.ok(resolves(line, fx), `ref ${line.source.kind}:${line.source.ref} of "${line.text}"`);
     }
+    for (const [name, member] of Object.entries(section.card ?? {})) {
+      if (member === null) continue;
+      assert.equal(section.id, "overnight", "only the overnight section carries a card");
+      assert.ok(KINDS.includes(member.source.kind) && member.source.label !== "", `card ${name} source`);
+      assert.ok(resolves({ source: member.source }, fx), `card ${name} ref ${member.source.kind}:${member.source.ref}`);
+    }
   }
 }
 
@@ -329,6 +335,108 @@ test("the pull request line, open and closed, from the attestation's proposal", 
   assert.ok(grouped[0].text.endsWith("(x2)"));
 });
 
+// ---- 7b: the card ---------------------------------------------------------------------------------------
+
+test("the card: an open pull request, a closed one, and none", () => {
+  const open = { number: 7, url: "https://github.com/o/r/pull/7", closed: false, branchDeleted: false };
+  const closed = { number: 8, url: "https://github.com/o/r/pull/8", closed: true, branchDeleted: true };
+
+  const a = night([{ proposal: open }]);
+  const cardA = sectionOf(brief(a.report, [], { fx: a.fx }), "overnight").card;
+  const seqA = String(chainFacts(a.chain).seqs[0]);
+  assert.deepEqual(cardA.pullRequest, {
+    number: 7,
+    url: open.url,
+    state: "open",
+    label: "Pull request #7 open",
+    more: 0,
+    source: { kind: "attestation", label: `Attestation ${seqA}`, ref: seqA },
+  });
+
+  const b = night([{ proposal: closed }]);
+  const cardB = sectionOf(brief(b.report, [], { fx: b.fx }), "overnight").card.pullRequest;
+  assert.equal(cardB.state, "closed");
+  assert.equal(cardB.label, "Pull request #8 closed");
+
+  // Several proposals: the highest attestation seq wins and the others are counted.
+  const c = night([{ proposal: open }, { proposal: closed }, {}]);
+  const cardC = sectionOf(brief(c.report, [], { fx: c.fx }), "overnight").card.pullRequest;
+  const seqs = chainFacts(c.chain).seqs;
+  assert.equal(cardC.number, 8);
+  assert.equal(cardC.more, 1);
+  assert.equal(cardC.source.ref, String(seqs[1]));
+
+  const d = night([{}]);
+  assert.equal(sectionOf(brief(d.report, [], { fx: d.fx }), "overnight").card.pullRequest, null);
+
+  // A url that is not https, or holds whitespace, makes the whole pull request null.
+  for (const url of ["http://github.com/o/r/pull/9", "https://github.com/o/r/pull/9 x", "javascript:alert(1)"]) {
+    const e = night([{ proposal: { number: 9, url, closed: false } }]);
+    assert.equal(sectionOf(brief(e.report, [], { fx: e.fx }), "overnight").card.pullRequest, null, url);
+  }
+});
+
+test("the card: check counts from the gate stages, and what was not computed", () => {
+  const two = night([{}, {}]);
+  const briefing = brief(two.report, [], { fx: two.fx });
+  const { card } = sectionOf(briefing, "overnight");
+  const label = sectionOf(briefing, "overnight").lines[0].source.label;
+  assert.deepEqual(card.checks, {
+    passed: 2,
+    failed: 0,
+    notComputed: 2,
+    total: 4,
+    source: { kind: "run", label, ref: "night-20261219-r9-c1" },
+  });
+  assert.deepEqual(card.notComputed, {
+    count: 2,
+    text: "2 checks not computed",
+    detail: "Not computed: static-analysis. A check that is not computed counts as a refusal.",
+    source: { kind: "run", label, ref: "night-20261219-r9-c1" },
+  });
+
+  const one = night([{}]);
+  assert.equal(sectionOf(brief(one.report, [], { fx: one.fx }), "overnight").card.notComputed.text, "1 check not computed");
+
+  // Failed, passed, skipped and two different unavailable stages, in first-seen order.
+  const mixed = handReport({ decisions: ["reject", "reject"] });
+  mixed.sections.ran[0].evidence.gateStages = [
+    { name: "tests", status: "passed" },
+    { name: "lint", status: "failed" },
+    { name: "static-analysis", status: "unavailable" },
+    { name: "coverage", status: "skipped" },
+  ];
+  mixed.sections.ran[1].evidence.gateStages = [{ name: "build", status: "unavailable" }, { name: "static-analysis", status: "unavailable" }];
+  const mixedCard = sectionOf(brief(mixed, []), "overnight").card;
+  assert.deepEqual([mixedCard.checks.passed, mixedCard.checks.failed, mixedCard.checks.notComputed, mixedCard.checks.total], [1, 1, 3, 5]);
+  assert.equal(mixedCard.notComputed.detail, "Not computed: static-analysis, build. A check that is not computed counts as a refusal.");
+  assert.equal(mixedCard.checks.source.ref, "s-c1");
+
+  // Every stage passed: counts, and no notComputed.
+  const green = handReport({ decisions: ["accept"] });
+  green.sections.ran[0].evidence.gateStages = [{ name: "tests", status: "passed" }, { name: "lint", status: "passed" }];
+  const greenCard = sectionOf(brief(green, []), "overnight").card;
+  assert.equal(greenCard.checks.total, 2);
+  assert.equal(greenCard.notComputed, null);
+  assert.equal(greenCard.pullRequest, null);
+
+  // No stages at all: no card.
+  assert.equal("card" in sectionOf(brief(handReport(), []), "overnight"), false);
+});
+
+test("the card is not shown for a night without a known run, and a run without an id adds nothing", () => {
+  const report = handReport({ decisions: [] });
+  report.sections.ran.push({
+    runId: null,
+    decision: "reject",
+    text: "decision reject",
+    evidence: { attestationSeq: 99, proposal: { number: 5, url: "https://github.com/o/r/pull/5", closed: false }, gateStages: [{ name: "x", status: "unavailable" }] },
+  });
+  const briefing = buildBriefing({ report, sources: [], timeZone: "UTC" });
+  assert.ok(!JSON.stringify(briefing).includes("pull/5"));
+  assert.ok(briefing.sections.every((section) => !("card" in section)));
+});
+
 // ---- 8: the r4 night -------------------------------------------------------------------------------
 
 // runs/attestations.jsonl is committed; the per-run folders of the r4 night are NOT. Each run's
@@ -389,6 +497,19 @@ test("an overnight-only briefing prints exactly what renderPlainText prints; wit
   const at = ["Your day", "While you slept", "Highlights", "Overnight"].map((title) => full.indexOf(title));
   assert.ok(at.every((i) => i >= 0), at.join(","));
   assert.deepEqual([...at].sort((x, y) => x - y), at);
+});
+
+test("the card never changes the text: every briefing built here prints the same with its card removed", () => {
+  const withCard = BUILT.filter(([briefing]) => briefing.sections.some((section) => section.card));
+  assert.ok(withCard.length >= 3, "fixtures with a card");
+  for (const [briefing] of BUILT) {
+    const bare = { ...briefing, sections: briefing.sections.map(({ card, ...rest }) => rest) };
+    assert.equal(renderBriefingText(briefing), renderBriefingText(bare));
+  }
+  const { report, fx } = night([{ proposal: { number: 7, url: "https://github.com/o/r/pull/7", closed: false } }]);
+  const briefing = brief(report, [], { fx });
+  assert.ok(sectionOf(briefing, "overnight").card);
+  assert.equal(renderBriefingText(briefing), renderPlainText(report));
 });
 
 // ---- the dashboard title ----------------------------------------------------------------------------------

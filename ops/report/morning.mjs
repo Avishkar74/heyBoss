@@ -777,9 +777,19 @@ export function stripControls(text) {
   return String(text ?? "").replace(/(?!\n)[\p{Cc}\p{Bidi_Control}]/gu, "");
 }
 
-export function renderPlainText(report) {
+function renderWith(report, sourcesOf) {
   // A delivery test goes through the same notifiers as a report, but is only its one line.
   if (typeof report?.testMessage === "string") return `${report.testMessage}\n`;
   // The window note, when the report fell back to an earlier session or run, is a footnote after the briefing.
-  return renderBriefingText(buildBriefing({ report }));
+  return renderBriefingText(buildBriefing({ report, ...sourcesOf }));
+}
+
+export function renderPlainText(report) {
+  return renderWith(report, {});
+}
+
+// The report's own night only: no mail or calendar text, even when the report object carries `sources`.
+// This is the text the model answer path reads.
+export function renderOvernightText(report) {
+  return renderWith(report, { sources: [] });
 }

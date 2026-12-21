@@ -4,8 +4,16 @@
 // inputs is dropped rather than shown.
 //
 // Shape: { generatedAt, window, note, verdict: { text, tone },
-//          sections: [ { id, title, lines: [ { text, source: { kind, label, ref } } ] } ],
+//          sections: [ { id, title, lines: [ { text, source: { kind, label, ref } } ], card? } ],
 //          unavailable: [ { kind, reason } ] }
+//
+// The "overnight" section may carry `card`, the facts the Today page prints (it never computes a
+// count itself). It is data for the page only: renderBriefingText ignores it. It is omitted when all
+// of its members would be null, and a member whose source does not resolve is dropped to null:
+//   card: { pullRequest: null | { number, url, state: "open" | "closed", label, more, source },
+//           checks:      null | { passed, failed, notComputed, total, source },
+//           notComputed: null | { count, text, detail, source } }
+// A source is { kind, label, ref } as for a line.
 import { groupRepeats, normalizeText, plainLine, plainReason, rangeLabel } from "./collapse.mjs";
 
 const MAX_GROUPS = 5;
@@ -179,7 +187,8 @@ function proposalOf(entry) {
   if (!isObject(proposal) || !Number.isInteger(proposal.number) || !Number.isInteger(seq)) return null;
   const url = printable(proposal.url);
   if (url === "") return null;
-  return { number: proposal.number, url, closed: proposal.closed === true, seq };
+  const rawUrl = typeof proposal.url === "string" ? proposal.url : "";
+  return { number: proposal.number, url, rawUrl, closed: proposal.closed === true, seq };
 }
 
 // One line per outcome (open, or opened and closed); several runs with the same outcome share a line.
@@ -191,6 +200,66 @@ function proposalLines(entries) {
       : `Pull request #${first.number} is open for you to review and merge: ${first.url}`;
     return { text: count > 1 ? `${sentence} (x${count})` : sentence, seq: first.seq };
   });
+}
+
+// The pull request and check facts of the night, for the page. Sources are checked by the caller.
+function cardOf(ran, label) {
+  const found = ran.map((entry) => proposalOf(entry)).filter(Boolean);
+  let pullRequest = null;
+  if (found.length > 0) {
+    const top = found.reduce((best, next) => (next.seq > best.seq ? next : best));
+    if (top.rawUrl.startsWith("https://") && !/\s/.test(top.rawUrl)) {
+      const state = top.closed ? "closed" : "open";
+      pullRequest = {
+        number: top.number,
+        url: top.rawUrl,
+        state,
+        label: `Pull request #${top.number} ${state}`,
+        more: found.length - 1,
+        source: { kind: "attestation", label: `Attestation ${top.seq}`, ref: String(top.seq) },
+      };
+    }
+  }
+
+  const counts = { passed: 0, failed: 0, unavailable: 0 };
+  const names = [];
+  let firstRun = null;
+  let firstUnavailable = null;
+  for (const entry of ran) {
+    const stages = Array.isArray(entry.evidence?.gateStages) ? entry.evidence.gateStages.filter(isObject) : [];
+    if (stages.length > 0 && firstRun === null) firstRun = entry.runId;
+    for (const stage of stages) {
+      if (!Object.hasOwn(counts, stage.status)) continue;
+      counts[stage.status] += 1;
+      if (stage.status === "unavailable") {
+        if (firstUnavailable === null) firstUnavailable = entry.runId;
+        const name = String(stage.name ?? "");
+        if (!names.includes(name)) names.push(name);
+      }
+    }
+  }
+  const total = counts.passed + counts.failed + counts.unavailable;
+  let checks = null;
+  let notComputed = null;
+  if (total > 0) {
+    checks = {
+      passed: counts.passed,
+      failed: counts.failed,
+      notComputed: counts.unavailable,
+      total,
+      source: { kind: "run", label, ref: firstRun },
+    };
+    if (counts.unavailable > 0) {
+      const n = counts.unavailable;
+      notComputed = {
+        count: n,
+        text: n === 1 ? "1 check not computed" : `${n} checks not computed`,
+        detail: `Not computed: ${names.join(", ")}. A check that is not computed counts as a refusal.`,
+        source: { kind: "run", label, ref: firstUnavailable },
+      };
+    }
+  }
+  return { pullRequest, checks, notComputed };
 }
 
 // ---- mail and calendar -----------------------------------------------------------------------
@@ -387,7 +456,7 @@ function overnight(report, runIds, label) {
   ];
   for (const line of counted) run(line.text, line.runId);
   if (recovered.length > 0) run(recoveredLine(recovered), recovered[0].runId);
-  return lines;
+  return { lines, card: cardOf(ran, label) };
 }
 
 const emptyVerdict = (window) =>
@@ -413,6 +482,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
   const clock = clockFormatter(timeZone);
   const messages = messagesOf(resultOf("gmail"));
 
+  const night = overnight(report, runIds, label);
   const candidates = [
     {
       id: "yourDay",
@@ -421,7 +491,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
     },
     { id: "whileYouSlept", title: "While you slept", lines: whileYouSlept(messages, resultOf("gmail")) },
     { id: "highlights", title: "Highlights", lines: highlights(messages, events) },
-    { id: "overnight", title: "Overnight", lines: overnight(report, runIds, label) },
+    { id: "overnight", title: "Overnight", lines: night.lines },
   ];
 
   // A line exists only if its source does: the ref has to resolve against the inputs.
@@ -438,6 +508,13 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
   const sections = candidates
     .map((section) => ({ ...section, lines: section.lines.filter(resolves) }))
     .filter((section) => section.lines.length > 0);
+  const card = Object.fromEntries(
+    Object.entries(night.card).map(([key, member]) => [key, member && resolves(member) ? member : null]),
+  );
+  if (Object.values(card).some(Boolean)) {
+    const section = sections.find((entry) => entry.id === "overnight");
+    if (section) section.card = card;
+  }
 
   const generatedAt = report?.generatedAt ?? isoOf(now);
   const note = typeof report?.note === "string" ? report.note : null;
