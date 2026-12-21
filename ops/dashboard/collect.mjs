@@ -128,9 +128,24 @@ function runFiles(runDir) {
   return { state, log: present("log.ndjson"), report: present("report.md") };
 }
 
+// The recorded pull request: { number, url, closed, branchDeleted }, or NOT_RECORDED.
+function proposalOf(raw) {
+  const p = raw.proposal;
+  if (!isObject(p) || !Number.isInteger(p.number)) return NOT_RECORDED;
+  const url = typeof p.url === "string" && p.url.startsWith("https://") && !/\s/.test(p.url) ? p.url : null;
+  return { number: p.number, url, closed: p.closed === true, branchDeleted: p.branchDeleted === true };
+}
+
+// When the run folder says the run was created, or NOT_RECORDED.
+function startedAtOf(run) {
+  if (!isRecorded(run.state)) return NOT_RECORDED;
+  const created = readJson(run.state)?.createdAt;
+  return isText(created) && !Number.isNaN(Date.parse(created)) ? created : NOT_RECORDED;
+}
+
 function toEntry({ raw }, index, runsDir) {
   const runDir = path.join(runsDir, raw.runId);
-  return {
+  const entry = {
     index,
     seq: raw.seq,
     ts: raw.ts,
@@ -157,6 +172,10 @@ function toEntry({ raw }, index, runsDir) {
     ...patchFields(raw, runDir),
     run: runFiles(runDir),
   };
+  // Not enumerable: the dashboard inlines each night as JSON and its pages must stay byte-identical.
+  const hidden = (value) => ({ value, enumerable: false, configurable: true, writable: true });
+  Object.defineProperties(entry, { proposal: hidden(proposalOf(raw)), startedAt: hidden(startedAtOf(entry.run)) });
+  return entry;
 }
 
 // The schedule session a runId of the form <session>-c<N> belongs to, or "".

@@ -73,17 +73,16 @@
 </section>
 </div>
 <div id="view-reports" class="reports" hidden>
-<section class="panel" aria-labelledby="dash-title">
-<div class="panel-head">
-<h2 id="dash-title">Dashboard <small id="generated" class="muted fine">generated time not known yet</small></h2>
-<div class="actions">
-<a class="button open-full" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
-<button type="button" id="refresh" class="quiet">Refresh</button>
-</div>
-</div>
-<p id="frame-note" class="fine" role="status"></p>
-<iframe id="dashboard" src="/dashboard/" title="DevPal dashboard" scrolling="no"></iframe>
+<div id="reports-grid" class="reports-grid" data-mode="list">
+<section id="reports-list-col" class="reports-list-col" aria-labelledby="reports-title">
+<h2 id="reports-title">Night reports</h2>
+<div id="reports-list" class="reports-list"></div>
 </section>
+<section id="reports-detail-col" class="reports-detail-col" aria-label="Night report">
+<button type="button" id="reports-back" class="back" aria-label="Back to night reports"><span aria-hidden="true">&larr;</span> Reports</button>
+<div id="reports-detail" class="reports-detail"></div>
+</section>
+</div>
 </div>
 </main>
 <nav class="tabbar" aria-label="Sections">

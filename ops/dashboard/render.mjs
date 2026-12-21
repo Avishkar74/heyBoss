@@ -83,17 +83,17 @@ const records = (row) => row.entries.map((e) => e.seq).join(", ");
 const lastIndex = (row) => Math.max(...row.entries.map((e) => e.index));
 const cardId = (row) => `card-${row.entries[0].index}`;
 
-function rowTitle(row) {
+export function rowTitle(row) {
   if (row.kind === "skipped") return `${plural(row.candidates.length, "candidate")} examined and skipped`;
   return `${WORDS[row.kind]}: ${shown(row.entries[0].title)}`;
 }
 
-function rowReason(row) {
+export function rowReason(row) {
   if (row.kind !== "skipped") return esc(row.entries[0].reason);
   return esc([...new Set(row.candidates.flatMap((c) => c.reasons))].join("; "));
 }
 
-function sizeText(entry) {
+export function sizeText(entry) {
   if (!isRecorded(entry.files) && !isRecorded(entry.added) && !isRecorded(entry.removed)) return "not recorded";
   const files = isRecorded(entry.files) ? plural(entry.files, "file") : "files not recorded";
   const added = isRecorded(entry.added) ? `+${entry.added}` : "added not recorded";
@@ -182,6 +182,12 @@ function anchorText(model) {
   return `Compare it with <span class="mono">runs/attestations.jsonl.head</span> in the repo, which records ${plural(anchor.length, "record")} ending <span class="mono hash">${esc(anchor.head)}</span>. It ${matches ? "matches" : "differs from"} the root fingerprint above. If they differ, this page is not the page that was committed.`;
 }
 
+// The two sentences of the attestation panel, shared with the reports endpoint.
+export function provesSentence(first) {
+  return `When the check passes, each record still matches the fingerprint taken when it was written. Record ${first.seq} was recorded at ${stamp(first.ts)}. Changing a single character in it would break the check at that record.`;
+}
+export const DOES_NOT_PROVE = "That the run was right. The chain protects the record, not the judgement. To check the judgement, read the gate conditions.";
+
 function attestationPanel(model, row, broken) {
   const total = model.chain.length;
   const heading = broken ? esc(broken.heading) : "This page checks the chain itself.";
@@ -194,8 +200,8 @@ function attestationPanel(model, row, broken) {
   const first = row.entries[0];
   return `<section class="panel"><h3 data-chain-heading>${heading}</h3>
 <p data-chain-summary>${summary}</p>
-<p><strong>What that proves.</strong> When the check passes, each record still matches the fingerprint taken when it was written. Record ${first.seq} was recorded at ${stamp(first.ts)}. Changing a single character in it would break the check at that record.</p>
-<p><strong>What that does not prove.</strong> That the run was right. The chain protects the record, not the judgement. To check the judgement, read the gate conditions.</p>
+<p><strong>What that proves.</strong> ${provesSentence(first)}</p>
+<p><strong>What that does not prove.</strong> ${DOES_NOT_PROVE}</p>
 <dl class="facts">${own}<dt>Root fingerprint</dt><dd class="mono hash">${esc(model.chain.at(-1)?.hash ?? chain.GENESIS)}</dd></dl>
 <p>${anchorText(model)}</p></section>`;
 }
@@ -254,11 +260,17 @@ ${rawBlock(model, row, href)}
 </article>`;
 }
 
-function strip(night) {
-  const c = night.counts;
+// The sentence under "Not proven" in the strip.
+export function notProvenSentence(c) {
   let hole = "no kept change has a condition not computed";
   if (c.keptUnproven > 0) hole = `${plural(c.keptUnproven, "kept change has", "kept changes have")} a condition not computed`;
   if (!isRecorded(c.unexamined)) hole += "; unexamined: not recorded";
+  return hole;
+}
+
+function strip(night) {
+  const c = night.counts;
+  const hole = notProvenSentence(c);
   const column = (label, value, sub, extra = "") =>
     `<div class="stat${extra}"><span class="label">${label}</span><span class="value">${value}</span><span class="sub">${sub}</span></div>`;
   return `<section class="strip" aria-label="Counts">
