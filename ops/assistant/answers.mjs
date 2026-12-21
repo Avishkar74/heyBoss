@@ -212,11 +212,10 @@ function cyclesOf(items) {
 
 const nameOf = (entry, runIds) => trimEnd(toSpeech(entry.title || entry.chore || "a run", runIds));
 
-function rejected(report, runIds) {
+// The rejections, one line per distinct change and reason, with how many records were left without a reason.
+function rejections(report, runIds) {
   const entries = section(report, "rejected");
   const total = Math.max(count(report, "rejected"), entries.length);
-  if (!total) return reply("Nothing was rejected.");
-  const unexplained = total - entries.length;
   const groups = groupRepeats(entries, (entry) => normalizeText(JSON.stringify(sameRejection(entry))));
   // With one group the leading total is its count.
   const told = groups.map(({ first, count, items }) => {
@@ -224,6 +223,12 @@ function rejected(report, runIds) {
     const lead = [nameOf(first, runIds), times, cyclesOf(items)].filter(Boolean).join(", ");
     return `${lead}, because ${plainReason(first)}.`;
   });
+  return { total, told, unexplained: total - entries.length };
+}
+
+function rejected(report, runIds) {
+  const { total, told, unexplained } = rejections(report, runIds);
+  if (!total) return reply("Nothing was rejected.");
   return reply(
     `${total} rejected${told.length ? ":" : "."}`,
     told,
@@ -231,10 +236,26 @@ function rejected(report, runIds) {
   );
 }
 
+// "Nothing needs you" is only said with its reason: what would have needed a person, and why nothing did. Refusals by the
+// gate are the gate doing its job, so they ask nothing of the reader, but they are still named so the answer agrees
+// with the counts on the page.
+function nothingNeedsYou(report, runIds) {
+  // With no runs there is nothing to explain.
+  if (!count(report, "runs")) return "Nothing needs you.";
+  const would = "A run that failed or did not finish, or a chain that does not verify, would need you";
+  const { total, told } = rejections(report, runIds);
+  const chain = chainOk(report) ? "the chain verified" : "";
+  const none = ["no run failed", "none was left unfinished", chain].filter(Boolean);
+  const nonePhrase = none.length > 1 ? `${none.slice(0, -1).join(", ")} and ${none.at(-1)}` : none[0];
+  if (!total) return `Nothing needs you. ${would}; ${nonePhrase}.`;
+  const reason = told.length === 1 ? ` The reason: ${trimEnd(told[0].replace(/^[^]*?, because /, ""))}.` : "";
+  return `Nothing needs you. The gate refused ${total} ${total === 1 ? "change" : "changes"} and kept none, which is the gate doing its job, not a decision left to you.${reason} ${would}; ${nonePhrase}.`;
+}
+
 function needsHuman(report, runIds) {
   // A rejected run is told under "rejected" and "why", not again here.
   const entries = section(report, "needsHuman").filter((entry) => !entry.absorbed);
-  if (!entries.length) return reply("Nothing needs you.");
+  if (!entries.length) return reply(nothingNeedsYou(report, runIds));
   return reply(
     `${plural(entries.length, "thing")} ${entries.length === 1 ? "needs" : "need"} you:`,
     collapsed(entries, sameItem, (entry) => spokenItem(entry, runIds)),
@@ -253,13 +274,21 @@ function wentWrong(report, runIds) {
       after,
     );
   }
-  return after.length ? reply("", [], after) : reply("Nothing went wrong.");
+  if (after.length) return reply("", [], after);
+  // A refusal is not a failure, but it is not "nothing": say what the gate did and that no change was kept.
+  const { total, told } = rejections(report, runIds);
+  if (!total) return reply("Nothing went wrong.");
+  const lead = `No run failed and none was left unfinished, but the gate refused ${total} ${total === 1 ? "change" : "changes"} and no change was kept:`;
+  return reply(lead, told);
 }
 
 function changed(report, runIds) {
   const entries = section(report, "changed");
   const total = Math.max(count(report, "accepted"), entries.length);
-  if (!total) return reply("No accepted changes are recorded.");
+  if (!total) {
+    const refused = Math.max(count(report, "rejected"), section(report, "rejected").length);
+    return reply(refused ? `No change was kept: the gate rejected ${refused === 1 ? "the 1 change" : `all ${refused} changes`}.` : "No accepted changes are recorded.");
+  }
   return reply(
     `${sentence(plural(total, "change")).slice(0, -1)} ${total === 1 ? "was" : "were"} accepted.`,
     entries.map((entry) => spokenItem(entry, runIds, firstWords(toSpeech(entry.title, runIds)))),

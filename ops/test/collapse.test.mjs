@@ -120,8 +120,14 @@ test("the whole briefing for 18 identical rejections with one retry", () => {
   assert.deepEqual(report.sections.wentWrong, []);
   assert.equal(report.counts.failed, 0);
   assert.match(report.headline, /^0 need a human, 18 rejected, 0 went wrong/);
-  assert.equal(answerQuestion("what needs a human", report), "Nothing needs you.");
-  assert.equal(answerQuestion("what went wrong", report), "Nothing went wrong.");
+  // Eighteen refusals are not "nothing": the answers agree with the counts and say what a refusal means.
+  const needs = answerQuestion("what needs a human", report);
+  assert.match(needs, /^Nothing needs you\. The gate refused 18 changes and kept none/);
+  assert.match(needs, /would need you; no run failed, none was left unfinished/);
+  const wrong = answerQuestion("what went wrong", report);
+  assert.match(wrong, /^No run failed and none was left unfinished, but the gate refused 18 changes and no change was kept:/);
+  assert.doesNotMatch(wrong, /^Nothing went wrong/);
+  assert.match(answerQuestion("what changed", report), /^No change was kept: the gate rejected all 18 changes\./);
 });
 
 test("a session that did not finish still needs you", () => {

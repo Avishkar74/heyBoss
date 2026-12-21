@@ -121,3 +121,25 @@ test("a long answer is plain ASCII, short, and says how many were left out", () 
   assert.match(answer, /^[\x20-\x7e]+$/);
   assert.ok(!answer.includes("*"));
 });
+
+test("answers agree with the counts: a night of refusals is never 'nothing', and a quiet night still says why", () => {
+  const entry = (n) => ({ runId: `s-c${n}`, chore: "docs-drift", title: "Fix a doc", text: "rejected: a missing analysis counts as a refusal", evidence: {} });
+  const refused = report({
+    counts: { runs: 3, accepted: 0, rejected: 3, failed: 0, incomplete: 0 },
+    sections: { rejected: [1, 2, 3].map(entry), needsHuman: [1, 2, 3].map((n) => ({ ...entry(n), absorbed: true })), wentWrong: [], changed: [] },
+  });
+  const says = (q) => answerQuestion(q, refused).split("\n\n")[0];
+  assert.match(says("what went wrong"), /^No run failed and none was left unfinished, but the gate refused 3 changes and no change was kept: /);
+  assert.match(says("what needs a human"), /^Nothing needs you\. The gate refused 3 changes and kept none/);
+  assert.match(says("what needs a human"), /A run that failed or did not finish, or a chain that does not verify, would need you; no run failed/);
+  assert.equal(says("what changed"), "No change was kept: the gate rejected all 3 changes.");
+  assert.match(says("what was rejected"), /^3 rejected/);
+  for (const q of ["what went wrong", "what needs a human", "what changed"]) assert.doesNotMatch(says(q), /^(Nothing went wrong|No accepted changes)/, q);
+  // A real failure still outranks the refusals.
+  const failed = report({ counts: { runs: 3, accepted: 0, rejected: 2, failed: 1, incomplete: 0 }, sections: { rejected: [1, 2].map(entry), needsHuman: [], wentWrong: [], changed: [] } });
+  assert.match(answerQuestion("what went wrong", failed), /1 failed run/);
+  // A genuinely quiet night: nothing refused, nothing failed. It still says what would have needed a person.
+  const quiet = report({ counts: { runs: 2, accepted: 2, rejected: 0, failed: 0, incomplete: 0 }, sections: { rejected: [], needsHuman: [], wentWrong: [], changed: [] } });
+  assert.equal(answerQuestion("what went wrong", quiet).split("\n\n")[0], "Nothing went wrong.");
+  assert.match(answerQuestion("what needs a human", quiet), /^Nothing needs you\. A run that failed or did not finish.* would need you; no run failed/);
+});
