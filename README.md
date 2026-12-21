@@ -103,6 +103,7 @@ The figures move with every merge; the live Sonar dashboard is the one to check.
 7. **Dependency-watch never produced a change the gate could judge**, and the flaky-hunter has not run on a real flaky repository.
 8. **Telegram:** the listener's stuck-offset weak spot above; the journal (`runs/assistant/journal.jsonl`) stores ids and topics only, so the words of a question and of its reply are not recorded.
 9. The tree-kill test does not tell the old implementation from the new one; the fix rests on code reading and the real `taskkill` runs. The flaky-hunter's no-weakening check counts the words `assert` and `expect`, which a determined cheat could pad.
+10. Run records and notes written before 21 December 2026 may contain absolute paths from the operator's machine, including the Windows user folder, and the repository handle. No credentials, tokens, keys, email addresses or phone numbers are included.
 
 ## Voice (parked, outside Sonar)
 
