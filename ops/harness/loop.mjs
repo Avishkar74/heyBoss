@@ -28,7 +28,7 @@ const STDERR_TAIL_LIMIT = 300;
 // The names given to rec.step below, in the order they run. A resume counts its place in this list.
 const STEP_NAMES = [
   "detect", "triage", "worktree", "setup", "build", "finalize", "commit",
-  "gate", "review", "patch", "attest", "dispose", "report",
+  "gate", "review", "patch", "settle", "attest", "dispose", "report",
 ];
 
 export async function runChore({
@@ -298,6 +298,24 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
         patch: await capturePatch({ wt, commit: record.commit, runDir: dir, env, run }),
       }));
       record.patch = kept.patch;
+    }
+
+    // A pull request the analysis left open stays open only for an accepted change. A rejection closes it and
+    // deletes its branch before the attestation records the final state. Never changes the decision.
+    if (settled && !rec.isDone("settle")) {
+      record.proposal = settled.proposal ?? record.proposal;
+    } else if (record.proposal && record.proposal.closed === false && decision !== "accept" && typeof sonar?.settleProposal === "function") {
+      const outcome = await rec.step("settle", async () => {
+        try {
+          const final = await sonar.settleProposal({ proposal: record.proposal, wt });
+          return final ? { proposal: final } : { failed: true };
+        } catch {
+          return { failed: true };
+        }
+      });
+      if (outcome.proposal) record.proposal = outcome.proposal;
+      else rec.log("proposal_settle_failed", { number: record.proposal.number });
+      if (!outcome.proposal) record.skipped = [...record.skipped, { id: record.candidate?.id ?? "?", reason: "proposal could not be settled" }];
     }
 
     // Attest while the commit still exists, then dispose of the work.
