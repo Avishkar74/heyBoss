@@ -131,8 +131,12 @@ test("sections render in the briefing's order and every line is followed by its 
 test("a source that is not in the briefing is absent, and a card needs its section", () => {
   const all = fixture();
   const onlyNight = { ...all, unavailable: [], note: null, sections: [{ ...all.sections[3], lines: [{ text: "The agent proposed one change", source: src("run", "Run", "run-abc") }] }] };
-  const text = textsOf(render(onlyNight)).join("\n");
-  assert.doesNotMatch(text, /Your day|While you slept|Highlights/);
+  const nightRoot = render(onlyNight);
+  const text = textsOf(nightRoot).join("\n");
+  // The absent sections are not drawn: no title, no box, no line. One note says nothing was recorded for them.
+  assert.deepEqual(nodesWith(nightRoot, "section-title").map((node) => node.own), ["Overnight"]);
+  assert.equal(nodesWith(nightRoot, "section").length, 1);
+  assert.ok(text.includes("Your day, While you slept and Highlights: nothing recorded for this window."));
   assert.doesNotMatch(text, /mail|calendar|google|slack|discord/i);
 
   const onlyDay = { ...all, sections: [all.sections[0]] };
@@ -181,7 +185,7 @@ test("the not-computed block shows the briefing's count and words, only when the
   assert.match(countRule, /font-weight:\s*700/);
 });
 
-test("the empty briefing is the greeting and one verdict line", () => {
+test("the empty briefing is the greeting, the verdict line and one deliberate empty state", () => {
   const empty = {
     generatedAt: "2026-12-21T07:30:00.000Z",
     window: "the last 7 days",
@@ -193,7 +197,7 @@ test("the empty briefing is the greeting and one verdict line", () => {
   const view = page.briefingView(empty, new Date(2026, 11, 21, 7, 30));
   assert.equal(view.empty, true);
   const texts = textsOf(render(empty));
-  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text]);
+  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text, page.NOTHING_RECORDED, "Your day, While you slept, Highlights and Overnight have no lines for it."]);
   assert.match(empty.verdict.text, /last 7 days/);
 });
 

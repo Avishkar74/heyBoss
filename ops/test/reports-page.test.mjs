@@ -286,7 +286,7 @@ test("the list: a card per night with date, duration, verdict and pills; the sel
   assert.deepEqual(nodesWith(cards[1], "pill").map((p) => p.own), ["2 kept", "1 discarded", "Pull request #41 open"]);
   assert.equal(nodesWith(cards[1], "night-verdict")[0].own, "Kept 2 of 3 attempted changes.");
   assert.deepEqual(JSON.parse(JSON.stringify(page.listCardView(listItem()))), {
-    id: "night-x", href: "#reports/night-x", date: "Sat 19 Dec", duration: "7h 2m", verdict: "Kept 2 of 3 attempted changes.", pills: ["2 kept", "1 discarded", "Pull request #41 open"],
+    id: "night-x", href: "#reports/night-x", date: "Sat 19 Dec", duration: "7h 2m", verdict: "Kept 2 of 3 attempted changes.", notComputed: 2, pills: ["2 kept", "1 discarded", "Pull request #41 open"],
   });
 });
 
