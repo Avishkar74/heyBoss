@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { runChore } from "../harness/loop.mjs";
 import { readChain, verifyChain, appendAttestation } from "../harness/attest.mjs";
 import { run } from "../harness/util.mjs";
-import { gitOk, makeRepo, makeConfig, node, fakeChore, fakeBuilder, fakeAgents, loopDeps, sonarMissing, tmpFile } from "./helpers.mjs";
+import { gitOk, makeRepo, makeConfig, node, fakeChore, fakeBuilder, fakeAgents, loopDeps, sonarMissing, sonarPassed, tmpFile } from "./helpers.mjs";
 
 const branches = (repo) => gitOk(repo, ["branch", "--list", "nightshift/*"]);
 const go = (repo, o = {}) => runChore({ chore: o.chore ?? fakeChore(), repo, config: o.config ?? makeConfig(), deps: o.deps ?? loopDeps(), runId: o.runId ?? "run1", attestFile: o.attestFile });
@@ -23,6 +23,32 @@ test("green gate and approving reviewer: accepted, branch kept, attested with th
   assert.equal(verifyChain(attestFile).ok, true);
   // the base branch is untouched
   assert.equal(fs.existsSync(`${repo}/out.txt`), false);
+});
+
+test("a proposal from the analyser is recorded and attested; without one it is null", async () => {
+  const proposal = { number: 7, url: "https://github.com/example/repo/pull/7", closed: true, branchDeleted: true };
+  const proposing = { analyze: async () => ({ ...(await sonarPassed.analyze()), proposal }) };
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const r = await go(repo, { attestFile, deps: loopDeps({ sonar: proposing }) });
+  assert.equal(r.proposal.number, 7);
+  assert.equal(r.proposal.url, proposal.url);
+  assert.deepEqual(readChain(attestFile)[0].proposal, proposal);
+  assert.equal(verifyChain(attestFile).ok, true);
+
+  const repo2 = await makeRepo();
+  const attestFile2 = tmpFile();
+  const plain = await go(repo2, { attestFile: attestFile2 });
+  assert.equal(plain.proposal, null);
+  assert.equal(readChain(attestFile2)[0].proposal, null);
+  assert.equal(verifyChain(attestFile2).ok, true);
+
+  const repo3 = await makeRepo();
+  const attestFile3 = tmpFile();
+  const rejected = await go(repo3, { attestFile: attestFile3, deps: loopDeps({ sonar: { analyze: async () => ({ status: "unavailable", detail: "x", proposal }) } }) });
+  assert.equal(rejected.decision, "reject");
+  assert.deepEqual(readChain(attestFile3)[0].proposal, proposal);
+  assert.equal(verifyChain(attestFile3).ok, true);
 });
 
 test("red tests: rejected, discarded cleanly, reviewer never asked, commit still attested", async () => {

@@ -96,6 +96,7 @@ test("push, open, poll, pass, close and delete", async () => {
   assert.equal(result.conditions.length, 1);
   assert.ok(result.detail.endsWith(` | proposal: pull request #12 ${PR_URL}, closed, branch deleted`), result.detail);
   assert.deepEqual(r.pushes(), [PUSH, DELETE]);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: true, branchDeleted: true });
   assert.deepEqual(r.waits, [20_000]);
 
   const [open, close] = r.github();
@@ -130,7 +131,7 @@ test("an analysis of another commit keeps waiting, then times out as unavailable
 
 test("a refused push is unavailable, opens nothing and deletes nothing", async () => {
   const r = rig({ gitResult: (args) => (args[0] === "push" ? { code: 1, stderr: "rejected" } : undefined) });
-  assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "could not push the branch" });
+  assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "could not push the branch", proposal: null });
   assert.equal(r.requests.length, 0);
   assert.deepEqual(r.pushes(), [PUSH]);
 });
@@ -147,6 +148,7 @@ test("a refused pull request names the status only and deletes the branch", asyn
   assert.deepEqual(result, {
     status: "unavailable",
     detail: "could not open the pull request: HTTP 422 | branch deleted",
+    proposal: null,
   });
   assert.equal(r.github().length, 1);
   assert.deepEqual(r.pushes(), [PUSH, DELETE]);
@@ -155,7 +157,7 @@ test("a refused pull request names the status only and deletes the branch", asyn
 test("a remote that is not on GitHub is refused before any push", async () => {
   for (const remoteUrl of ["https://gitlab.com/a/b.git", "https://github.com.evil.test/a/b", "../local", "https://github.com/a/.."]) {
     const r = rig({ remoteUrl });
-    assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "remote is not a GitHub repository" }, remoteUrl);
+    assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "remote is not a GitHub repository", proposal: null }, remoteUrl);
     assert.deepEqual(r.pushes(), []);
     assert.equal(r.requests.length, 0);
   }
@@ -173,7 +175,7 @@ test("a branch outside nightshift/ is refused without touching anything", async 
   for (const branch of ["main", "feature/nightshift/x", "nightshift/a:refs/heads/main", undefined]) {
     const r = rig();
     const result = await r.analyze({ path: WT.path, branch });
-    assert.deepEqual(result, { status: "unavailable", detail: "refusing to propose a branch outside nightshift/" });
+    assert.deepEqual(result, { status: "unavailable", detail: "refusing to propose a branch outside nightshift/", proposal: null });
     assert.equal(r.commands.length, 0);
     assert.equal(r.requests.length, 0);
   }
@@ -192,6 +194,26 @@ test("a failed close or delete keeps the verdict and says so", async () => {
   const result = await r.analyze();
   assert.equal(result.status, "passed");
   assert.ok(result.detail.endsWith(`${PR_URL}, left open: 12, branch not deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: false });
+});
+
+test("a failed close alone leaves closed false", async () => {
+  const result = await rig({ closeStatus: 500 }).analyze();
+  assert.ok(result.detail.endsWith(`${PR_URL}, left open: 12, branch deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: true });
+});
+
+test("a failed branch deletion alone leaves branchDeleted false", async () => {
+  const result = await rig({ gitResult: (args) => (args[2] === "--delete" ? { code: 1 } : undefined) }).analyze();
+  assert.ok(result.detail.endsWith(`${PR_URL}, closed, branch not deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: true, branchDeleted: false });
+});
+
+test("no proposal is recorded when no pull request was opened", async () => {
+  assert.equal((await rig({ gitResult: (args) => (args[0] === "push" ? { code: 1 } : undefined) }).analyze()).proposal, null);
+  assert.equal((await rig({ openStatus: 422 }).analyze()).proposal, null);
+  assert.equal((await rig().analyze({ path: WT.path, branch: "main" })).proposal, null);
+  assert.equal((await rig({ remoteUrl: "https://gitlab.com/a/b" }).analyze()).proposal, null);
 });
 
 test("cleanup runs when the poll throws", async () => {

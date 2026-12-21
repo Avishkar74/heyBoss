@@ -91,6 +91,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     decision: null,
     reason: null,
     gate: null,
+    proposal: null,
     commit: null,
     patch: null,
     branch: null,
@@ -258,6 +259,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
 
     const gate = await judgingStep("gate", () => runGate({ wt, config, chore, candidate, env, sonar, run, now }));
     record.gate = gate;
+    record.proposal = gate.proposal ?? null;
     if (!gate.pass) {
       const failed = gate.stages.filter((s) => s.status !== "passed" && s.status !== "skipped");
       const why = failed.map((s) => `${s.name} [${s.status}] ${firstLine(s.detail)}`);
@@ -363,12 +365,13 @@ function attestationFields(record, wt) {
 
 function baseAttestationFields(record, wt) {
   const { candidate, decision, reason, commit, gate, review, builder } = record;
-  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null, patch: null };
+  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null, patch: null, proposal: null };
   return {
     candidate: { id: candidate.id, key: candidate.key, family: candidate.family, title: candidate.title },
     baseCommit: wt?.baseCommit ?? null,
     commit,
     patch: record.patch,
+    proposal: record.proposal ?? null,
     branch: decision === "accept" && wt ? wt.branch : null,
     gate: gate ? summarizeGate(gate) : null,
     decision,

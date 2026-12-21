@@ -164,6 +164,16 @@ function normaliseAnalysis(result) {
   return { status: "passed", detail: result.detail };
 }
 
+// The record of a proposed pull request, or null for anything that is not exactly that shape.
+export function normaliseProposal(value) {
+  if (!value || typeof value !== "object") return null;
+  const { number, url, closed, branchDeleted } = value;
+  if (!Number.isInteger(number) || number <= 0) return null;
+  if (typeof url !== "string" || !url.startsWith("https://github.com/") || /\s/.test(url)) return null;
+  if (typeof closed !== "boolean" || typeof branchDeleted !== "boolean") return null;
+  return { number, url, closed, branchDeleted };
+}
+
 // Decides from observed results only: the working tree, the configured commands,
 // the analyser and the chore's own checks. Nothing here reads an agent's report.
 // Every stage body is guarded: an exception becomes a failed stage with its reason, and later stages are skipped.
@@ -179,6 +189,7 @@ export async function runGate({
 }) {
   const stages = [];
   let files = [];
+  let proposal = null;
   const allPassedSoFar = () => stages.every((s) => s.status === "passed");
 
   // 1. scope
@@ -273,9 +284,12 @@ export async function runGate({
   } else {
     let analysis;
     try {
-      analysis = normaliseAnalysis(await sonar.analyze({ wt }));
+      const raw = await sonar.analyze({ wt });
+      analysis = normaliseAnalysis(raw);
+      proposal = normaliseProposal(raw?.proposal);
     } catch (error) {
       analysis = { status: "unavailable", detail: `analyser threw: ${reasonOf(error)}` };
+      proposal = null;
     }
     stages.push(stage("static-analysis", analysis.status, analysis.detail));
   }
@@ -301,5 +315,5 @@ export async function runGate({
 
   const pass = stages.length > 0 && allPassedSoFar();
   const digest = sha256(canonical(stages.map(({ name, status, detail }) => ({ name, status, detail }))));
-  return { pass, digest, stages, files };
+  return { pass, digest, stages, files, proposal };
 }

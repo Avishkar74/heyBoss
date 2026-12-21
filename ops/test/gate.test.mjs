@@ -223,6 +223,33 @@ test("analyser: failed stays failed", async () => {
   assertSkipped(r, ["chore-checks"]);
 });
 
+// proposal
+
+test("proposal: a valid one is carried, a malformed one becomes null and changes nothing else", async () => {
+  const good = { number: 7, url: "https://github.com/example/repo/pull/7", closed: true, branchDeleted: false };
+  const base = await gate();
+  assert.equal(base.result.proposal, null);
+  const kept = await gate({ analyze: () => ({ status: "passed", detail: "fake gate", conditions: goodConditions, proposal: good }) });
+  assert.deepEqual(kept.result.proposal, good);
+  assert.equal(kept.result.digest, base.result.digest);
+  const bad = [
+    { ...good, number: "7" },
+    { ...good, number: 0 },
+    { ...good, url: "http://github.com/example/repo/pull/7" },
+    { ...good, url: "https://github.com/example/repo/pull/7 x" },
+    { ...good, closed: undefined },
+    { ...good, branchDeleted: "true" },
+    "nope",
+  ];
+  for (const proposal of bad) {
+    const r = await gate({ analyze: () => ({ status: "passed", detail: "fake gate", conditions: goodConditions, proposal }) });
+    assert.equal(r.result.proposal, null, JSON.stringify(proposal));
+    assert.equal(r.result.pass, base.result.pass);
+    assert.deepEqual(r.result.stages, base.result.stages);
+    assert.equal(r.result.digest, base.result.digest);
+  }
+});
+
 // chore checks
 
 test("chore check passes only on ok === true", async () => {

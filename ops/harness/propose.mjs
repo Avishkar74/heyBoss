@@ -19,7 +19,7 @@ const DETAIL_LIMIT = 1400;
 const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_NAME = "NIGHTSHIFT_PROPOSE_TOKEN";
 
-const unavailable = (detail) => ({ status: "unavailable", detail });
+const unavailable = (detail) => ({ status: "unavailable", detail, proposal: null });
 
 // The operator's own environment and git credentials, without the token this step holds.
 function gitEnv() {
@@ -144,9 +144,13 @@ export function createProposingSonar({
       deleted = (await git(repo ?? wt.path, ["push", remote, "--delete", wt.branch])).code === 0;
     }
     const branchNote = deleted ? "branch deleted" : "branch not deleted";
-    if (!pull?.number) return extend(result, ` | ${branchNote}`);
+    if (!pull?.number) return { ...extend(result, ` | ${branchNote}`), proposal: null };
     const pullNote = closed ? "closed" : `left open: ${pull.number}`;
-    return extend(result, ` | proposal: pull request #${pull.number} ${pull.url}, ${pullNote}, ${branchNote}`);
+    const proposal = { number: pull.number, url: pull.url, closed, branchDeleted: deleted };
+    return {
+      ...extend(result, ` | proposal: pull request #${pull.number} ${pull.url}, ${pullNote}, ${branchNote}`),
+      proposal,
+    };
   }
 
   async function propose(wt, candidate) {
