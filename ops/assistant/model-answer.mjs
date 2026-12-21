@@ -242,25 +242,27 @@ export async function askModel({
   }
 }
 
-// The report's opening line when it is about an earlier session or run, else "".
+// The report's closing paragraph when it is about an earlier session or run, else "".
 function noteOf(reportText) {
-  if (!reportText.startsWith("Nothing ran in the last overnight window. ")) return "";
-  return reportText.split("\n", 1)[0];
+  const note = reportText.slice(reportText.lastIndexOf("\n\n") + 2);
+  return note.startsWith("Nothing ran in the last overnight window. ") ? note.trimEnd() : "";
 }
 
-// The reply, opened with the report's note; only the model's own words are shortened to fit MAX_REPLY.
+// The reply, closed with the report's note; only the model's own words are shortened to fit MAX_REPLY.
 function withNote(reply, reportText) {
   const note = noteOf(String(reportText ?? ""));
   if (note === "") return reply;
-  const said = reply.startsWith(note) ? reply.slice(note.length).trim() : reply;
+  let said = reply;
+  if (said.startsWith(note)) said = said.slice(note.length).trim();
+  if (said.endsWith(note)) said = said.slice(0, said.length - note.length).trim();
   // An over-long reply stays as it is, for checkGrounding to refuse.
   if (said.length > MAX_REPLY) return said;
-  const room = MAX_REPLY - note.length - 1;
-  if (said.length <= room) return `${note}\n${said}`.trimEnd();
+  const room = MAX_REPLY - note.length - 2;
+  if (said.length <= room) return said === "" ? note : `${said}\n\n${note}`;
   const head = said.slice(0, room + 1);
   const stop = head.lastIndexOf(". ");
   const kept = stop > 0 ? head.slice(0, stop + 1) : `${head.slice(0, Math.max(0, head.lastIndexOf(" ", room - 3)))}...`;
-  return `${note}\n${kept}`;
+  return `${kept}\n\n${note}`;
 }
 
 const NOT_PLAIN = /[^\n\x20-\x7e]/;
@@ -295,7 +297,7 @@ export function checkGrounding(reply, reportText) {
   if (names.some((name) => !report.includes(name))) return no("name");
   const numbers = new Set(report.match(DIGIT_RUN) ?? []);
   if ((text.match(DIGIT_RUN) ?? []).some((run) => !numbers.has(run))) return no("number");
-  const nothingKept = report.includes("accepted 0") || report.slice(noteOf(report).length).trimStart().startsWith("Nothing was kept");
+  const nothingKept = report.includes("accepted 0") || report.split("\n", 1)[0].startsWith("Nothing was kept");
   if (nothingKept && PRAISE.test(text)) return no("tone");
   return { ok: true };
 }

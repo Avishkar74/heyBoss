@@ -359,9 +359,9 @@ export function answerQuestion(question, report) {
   const topic = topicOf(question);
   if (topic === null) return UNKNOWN;
   if (topic === "summary") return renderPlainText(report);
-  // A fallback report's note opens every answer; the rest is what gets shortened to make room for it.
-  const note = typeof report?.note === "string" ? `${report.note}\n` : "";
-  return `${note}${topicAnswer(topic, report, MAX_ANSWER - note.length)}`;
+  // A fallback report's note closes every answer; the answer is what gets shortened to make room for it.
+  if (typeof report?.note !== "string") return topicAnswer(topic, report, MAX_ANSWER);
+  return `${topicAnswer(topic, report, MAX_ANSWER - report.note.length - 2)}\n\n${report.note}`;
 }
 
 function topicAnswer(topic, report, max) {

@@ -922,6 +922,7 @@ export function stripControls(text) {
 export function renderPlainText(report) {
   // A delivery test goes through the same notifiers as a report, but is only its one line.
   if (typeof report?.testMessage === "string") return `${report.testMessage}\n`;
-  const note = typeof report?.note === "string" ? `${report.note}\n` : "";
-  return `${note}${briefing(report)}`;
+  // The window note, when the report fell back to an earlier session or run, is a footnote after the briefing.
+  if (typeof report?.note === "string") return `${briefing(report).trimEnd()}\n\n${report.note}`;
+  return briefing(report);
 }

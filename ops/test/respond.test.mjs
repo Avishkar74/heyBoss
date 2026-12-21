@@ -77,10 +77,12 @@ test("a fetch that never settles fails within the injected timeout", async () =>
   assert.ok(Date.now() - started < 5000);
 });
 
-test("a fallback report's note opens a deterministic answer", async () => {
+test("a fallback report's note closes a deterministic answer", async () => {
   const report = { ...emptyReport(), note: "Nothing ran in the last overnight window. Fallback note." };
   const result = await respond({ text: "status", report, env: {}, fetch: async () => assert.fail("no request") });
-  assert.ok(result.text.startsWith(`${report.note}\n`));
+  assert.ok(result.text.endsWith(`\n\n${report.note}`));
+  assert.ok(!result.text.split("\n")[0].startsWith("Nothing ran in the last overnight window"));
+  assert.equal(result.text.indexOf(report.note), result.text.lastIndexOf(report.note));
 });
 
 test("clean is applied to model names and to model log lines", async () => {

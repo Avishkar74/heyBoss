@@ -320,16 +320,19 @@ function sessionRuns() {
 test("an empty window names the session it reads, or says nothing ran when there is none", async () => {
   const { port } = await boot({ runs: sessionRuns() });
   const body = JSON.parse((await ask(port, "status")).text);
-  assert.equal(
-    body.text.split("\n")[0],
-    `${NOTE_START} This is the most recent session, s1, 2026-12-10 22:00 to 2026-12-10 23:30 UTC.`,
-  );
+  const note = `${NOTE_START} This is the most recent session, s1, 2026-12-10 22:00 to 2026-12-10 23:30 UTC.`;
+  assert.equal(body.note, note);
+  assert.ok(!body.text.includes("Nothing ran in the last overnight window"));
+  assert.ok(!body.speech.includes("Nothing ran in the last overnight window"));
+  assert.ok(body.text.length > 0);
+  assert.notEqual(body.text.split("\n")[0], note);
 
   const bare = path.join(tmp("ns-web-none-"), "runs");
   fs.mkdirSync(bare, { recursive: true });
   const nothing = await boot({ runs: bare });
   const none = JSON.parse((await ask(nothing.port, "status")).text);
   assert.match(none.text, /^Nothing ran in this window\./);
+  assert.equal(none.note, null);
 });
 
 test("bad requests are refused with fixed sentences", async () => {
