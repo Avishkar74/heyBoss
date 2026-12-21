@@ -9,30 +9,43 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header class="top">
-<h1>DevPal</h1>
-<p class="lede">What the overnight repository agent did, and whether the gate let it through.</p>
+<header class="bar">
+<h1 class="mark"><span class="mark-dot" aria-hidden="true"></span>DevPal</h1>
+<div class="tabs tabs-top" role="tablist" aria-label="Sections">
+<button type="button" role="tab" class="tab" data-tab="today" aria-selected="true">Today</button>
+<button type="button" role="tab" class="tab" data-tab="reports" aria-selected="false">Reports</button>
+</div>
+<div class="bar-end">
+<time id="today-date" class="bar-date"></time>
+<button type="button" id="theme" class="quiet">Dark</button>
+</div>
 </header>
 <main>
-<section class="panel" aria-labelledby="dash-title">
-<div class="panel-head">
-<h2 id="dash-title">Dashboard <small id="generated" class="muted fine">generated time not known yet</small></h2>
-<div class="actions">
-<a class="button open-full" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
-<button type="button" id="refresh" class="quiet">Refresh</button>
+<div id="view-today" class="today">
+<div class="briefing-col">
+<article class="briefing-card" aria-label="Briefing">
+<div id="briefing-body"></div>
+<div class="card-foot">
+<button type="button" id="briefing-refresh" class="quiet">Refresh</button>
+<p id="listen-note" class="fine muted"></p>
 </div>
+</article>
 </div>
-<p id="frame-note" class="fine" role="status"></p>
-<iframe id="dashboard" src="/dashboard/" title="DevPal dashboard" scrolling="no"></iframe>
-</section>
-<section class="panel chat" aria-labelledby="chat-title">
-<h2 id="chat-title">Ask about the last report</h2>
+<section class="pane" aria-labelledby="chat-title">
+<div class="pane-head">
+<h2 id="chat-title">Ask about this morning</h2>
+<p class="muted fine">Answers come from the night report. Nothing here can change your repository, your mail or your calendar.</p>
 <p id="model-note" class="muted fine" role="status">Checking whether model answers are on.</p>
-<div class="suggest-row">
-<button type="button" class="suggest">What happened last night?</button>
-<button type="button" class="suggest">Did the chain verify?</button>
 </div>
 <div id="log" class="log" role="log" aria-live="off" aria-label="Conversation"></div>
+<div class="chips-wrap">
+<div class="chips">
+<button type="button" class="suggest">What happened last night?</button>
+<button type="button" class="suggest">Did the chain verify?</button>
+<button type="button" class="suggest">What needs a human?</button>
+<button type="button" class="suggest">What went wrong?</button>
+</div>
+</div>
 <p class="muted fine">Voice uses your browser's own speech service; on many phones the audio is processed by the browser vendor. Text works without it.</p>
 <div class="dock">
 <section id="answer" class="answer" aria-live="polite" hidden>
@@ -45,7 +58,7 @@
 </section>
 <form id="chat-form" class="composer" autocomplete="off">
 <div class="compose-row">
-<input id="question" type="text" enterkeyhint="send" autocomplete="off" aria-label="Ask about the last report" maxlength="500">
+<input id="question" type="text" enterkeyhint="send" autocomplete="off" aria-label="Ask about this morning" maxlength="500">
 <button type="submit" id="send">Send</button>
 <button type="button" id="mic" aria-pressed="false">Microphone</button>
 </div>
@@ -58,6 +71,26 @@
 </form>
 </div>
 </section>
+</div>
+<div id="view-reports" class="reports" hidden>
+<section class="panel" aria-labelledby="dash-title">
+<div class="panel-head">
+<h2 id="dash-title">Dashboard <small id="generated" class="muted fine">generated time not known yet</small></h2>
+<div class="actions">
+<a class="button open-full" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
+<button type="button" id="refresh" class="quiet">Refresh</button>
+</div>
+</div>
+<p id="frame-note" class="fine" role="status"></p>
+<iframe id="dashboard" src="/dashboard/" title="DevPal dashboard" scrolling="no"></iframe>
+</section>
+</div>
 </main>
+<nav class="tabbar" aria-label="Sections">
+<div class="tabs tabs-bottom" role="tablist" aria-label="Sections">
+<button type="button" role="tab" class="tab" data-tab="today" aria-selected="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Today</span></button>
+<button type="button" role="tab" class="tab" data-tab="reports" aria-selected="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Reports</span></button>
+</div>
+</nav>
 </body>
 </html>
