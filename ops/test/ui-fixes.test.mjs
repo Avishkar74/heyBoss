@@ -170,7 +170,7 @@ test("6. with no mail and no calendar the day sections say so in one line, and n
   const root = drawBriefing(briefing([{ id: "overnight", title: "Overnight", lines: [{ text: "Run 18", source: src("run", "Run", "r1") }] }]));
   const notes = nodesWith(root, "empty-state");
   assert.equal(notes.length, 1);
-  assert.equal(nodesWith(notes[0], "empty-title")[0].own, "Your day, While you slept and Highlights: nothing recorded for this window.");
+  assert.equal(nodesWith(notes[0], "empty-title")[0].own, "Nothing else is recorded for today beyond the overnight run.");
   const sections = nodesWith(root, "section");
   assert.equal(sections.length, 1);
   for (const section of sections) assert.ok(nodesWith(section, "line").length > 0, "a section with no line is drawn");
@@ -219,4 +219,36 @@ test("7. a night in the list carries a solid not-computed badge only when it has
   assert.deepEqual(nodesWith(list, "nc-badge").map((node) => node.own), ["18 not computed"]);
   assert.equal(propOf(".night-card .nc-badge", "background"), "var(--warn)");
   assert.equal(propOf(".night-card .nc-badge", "color"), "var(--on-warn)");
+});
+
+test("copy: an empty section is a sentence a person wrote, never the section titles joined", () => {
+  const overnight = { id: "overnight", title: "Overnight", lines: [{ text: "Run 18", source: src("run", "Run", "r1") }] };
+  const day = { id: "yourDay", title: "Your day", lines: [{ text: "9:00 Standup", source: src("calendar", "Calendar", "e1") }] };
+  const noteOf = (sections) => nodesWith(drawBriefing(briefing(sections)), "empty-title").map((n) => n.own);
+  // The three day sections absent: one plain line.
+  assert.deepEqual(noteOf([overnight]), ["Nothing else is recorded for today beyond the overnight run."]);
+  // Only some absent: one sentence for each, each ending in a full stop, no title list.
+  assert.deepEqual(noteOf([overnight, day]), ["Nothing is recorded from while you slept. There are no highlights to show."]);
+  assert.deepEqual(noteOf([day]), ["Nothing is recorded from while you slept. There are no highlights to show. No overnight run is recorded."]);
+  for (const text of [...noteOf([overnight]), ...noteOf([overnight, day]), ...noteOf([day])]) {
+    assert.doesNotMatch(text, /Your day|While you slept|Highlights|Overnight/, "a section title leaked into the copy");
+    assert.doesNotMatch(text, /,.* and /, "titles joined into a list");
+    assert.match(text, /\.$/);
+  }
+  // A whole empty window names no section either.
+  const none = nodesWith(drawBriefing(briefing([], { verdict: { text: "Nothing was recorded for the last night.", tone: "neutral" } })), "empty-detail").map((n) => n.own);
+  assert.deepEqual(none, ["No run, message or event is recorded in it."]);
+});
+
+test("copy: records that name the same change are separate attempts, each says which one it is, none is hidden", () => {
+  const row = (seq, title) => ({ seq, key: "DOC", title, outcome: "discarded", summary: "Discarded.", reason: "r", size: "1 file · +2 −7" });
+  const same = [row(15, "Fix docs"), row(16, "Fix docs"), row(17, "Fix docs"), row(18, "Other")];
+  assert.deepEqual(page.detailView(detail({ changes: same })).changes.map((c) => c.attempt), ["Attempt 1 of 3 at this change", "Attempt 2 of 3 at this change", "Attempt 3 of 3 at this change", ""]);
+  const root = drawDetail(detail({ changes: same }));
+  assert.equal(nodesWith(root, "change").length, 4, "no record is merged away");
+  assert.deepEqual(nodesWith(root, "change-attempt").map((n) => n.own), ["Attempt 1 of 3 at this change", "Attempt 2 of 3 at this change", "Attempt 3 of 3 at this change"]);
+  // Distinct titles carry no label, and no row says it is an attempt.
+  const distinct = drawDetail(detail({ changes: [row(1, "A"), row(2, "B")] }));
+  assert.equal(nodesWith(distinct, "change").length, 2);
+  assert.equal(nodesWith(distinct, "change-attempt").length, 0);
 });

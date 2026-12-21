@@ -78,10 +78,10 @@ test("a fetch that never settles fails within the injected timeout", async () =>
 });
 
 test("a fallback report's note closes a deterministic answer", async () => {
-  const report = { ...emptyReport(), note: "Nothing ran in the last overnight window. Fallback note." };
+  const report = { ...emptyReport(), note: "Showing the most recent run, r1, at 2026-12-19 02:15 UTC; nothing ran in the last overnight window." };
   const result = await respond({ text: "status", report, env: {}, fetch: async () => assert.fail("no request") });
   assert.ok(result.text.endsWith(`\n\n${report.note}`));
-  assert.ok(!result.text.split("\n")[0].startsWith("Nothing ran in the last overnight window"));
+  assert.ok(!/nothing ran in the last overnight window/i.test(result.text.split("\n")[0]));
   assert.equal(result.text.indexOf(report.note), result.text.lastIndexOf(report.note));
 });
 
