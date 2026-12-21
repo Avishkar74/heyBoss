@@ -142,7 +142,7 @@ test("?k= sets the cookie and redirects, then the cookie works", async () => {
   assert.equal(res.headers.location, "/");
   const cookie = res.headers["set-cookie"][0];
   assert.ok(cookie.startsWith(`ns_k=${TOKEN};`));
-  for (const part of ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=43200"]) assert.ok(cookie.includes(part), part);
+  for (const part of ["HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=43200"]) assert.ok(cookie.includes(part), part);
   assert.ok(!cookie.includes("Secure"));
   const secure = await request(port, { target: `/?k=${TOKEN}`, headers: { "x-forwarded-proto": "https" } });
   assert.ok(secure.headers["set-cookie"][0].includes("; Secure"));
@@ -160,6 +160,82 @@ test("?k= sets the cookie and redirects, then the cookie works", async () => {
   assert.equal((await request(port, { target: "/other", headers: COOKIE })).status, 404);
   assert.equal((await request(port, { method: "POST", target: "/", headers: COOKIE })).status, 405);
   assert.equal((await request(port, { target: "/api/chat", headers: COOKIE })).status, 405);
+});
+
+const NEEDS_LINK =
+  "This page needs its access link: open the link printed in the server's terminal again (the key changes each time the server restarts), and if you just did and still see this, your browser is refusing the cookie, so allow cookies for this site.";
+
+test("the cookie is Lax, HttpOnly, Path=/, twelve hours, and Secure only behind https", async () => {
+  const { port } = await boot();
+  for (const target of [`/?k=${TOKEN}`, `/${TOKEN}/`]) {
+    const plainRes = await request(port, { target });
+    const cookie = plainRes.headers["set-cookie"][0];
+    for (const part of ["SameSite=Lax", "HttpOnly", "Path=/", "Max-Age=43200"]) assert.ok(cookie.includes(part), part);
+    assert.ok(!cookie.includes("SameSite=Strict"));
+    assert.ok(!cookie.includes("Secure"));
+    const https = await request(port, { target, headers: { "x-forwarded-proto": "https" } });
+    assert.ok(https.headers["set-cookie"][0].includes("Secure"));
+  }
+});
+
+test("the key as the first path segment signs in without a query string", async () => {
+  const { port } = await boot();
+  for (const target of [`/${TOKEN}/`, `/${TOKEN}`]) {
+    assert.ok(!target.includes("?"));
+    const res = await request(port, { target });
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.location, "/");
+    assert.equal(res.headers["cache-control"], "no-store");
+    const cookie = res.headers["set-cookie"][0];
+    assert.ok(cookie.startsWith(`ns_k=${TOKEN};`));
+    const page = await request(port, { headers: { cookie: cookie.split(";")[0] } });
+    assert.equal(page.status, 200);
+    assert.match(page.text, /<main>/);
+  }
+});
+
+test("a wrong, short or extended key path reveals nothing and sets no cookie", async () => {
+  const { port } = await boot();
+  const wrong = ["tok", "y".repeat(30)].join("-");
+  for (const target of [`/${wrong}/`, "/short/", `/${TOKEN}/extra`, `/${TOKEN}/extra/`]) {
+    const res = await request(port, { target });
+    assert.equal(res.status, 401, target);
+    assert.equal(res.text, `${NEEDS_LINK}\n`);
+    assert.equal(res.headers["set-cookie"], undefined);
+    assert.ok(!JSON.stringify(res.headers).includes(TOKEN));
+  }
+  const withCookie = await request(port, { target: `/${TOKEN}/extra`, headers: COOKIE });
+  assert.equal(withCookie.status, 404);
+  assert.ok(!withCookie.text.includes(TOKEN));
+});
+
+test("every 401 is the one sentence, and a POST to the key path is not a sign-in", async () => {
+  const { port } = await boot();
+  for (const [method, target] of [["GET", "/"], ["GET", "/api/status"], ["POST", "/api/chat"], ["GET", "/dashboard/"]]) {
+    const res = await request(port, { method, target });
+    assert.equal(res.status, 401, target);
+    assert.equal(res.text, `${NEEDS_LINK}\n`);
+    assert.equal(res.headers["cache-control"], "no-store");
+    assert.match(res.headers["content-type"], /^text\/plain; charset=utf-8/i);
+  }
+  const post = await request(port, { method: "POST", target: `/${TOKEN}/` });
+  assert.ok([401, 405].includes(post.status));
+  assert.equal(post.headers["set-cookie"], undefined);
+});
+
+test("the log never shows a key in the path", async () => {
+  const { port, logs } = await boot();
+  const wrong = ["tok", "y".repeat(30)].join("-");
+  await request(port, { target: `/${TOKEN}/` });
+  await request(port, { target: `/${wrong}/` });
+  await request(port, { target: `/${wrong}/more` });
+  await request(port, { target: `/${TOKEN}/extra`, headers: COOKIE });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const text = logs.join("\n");
+  assert.ok(!text.includes(TOKEN));
+  assert.ok(!text.includes(wrong));
+  assert.ok(logs.some((line) => line.includes("GET /<key> 302")));
+  assert.ok(logs.some((line) => line.includes("GET /<key> 401")));
 });
 
 test("status reports the model path and the start time", async () => {

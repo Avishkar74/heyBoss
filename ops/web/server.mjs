@@ -47,6 +47,33 @@ const DASHBOARD_FILE = /^(?:index\.html|page\.css|page\.js|chain\.js|night-[A-Za
 const sha256 = (value) => crypto.createHash("sha256").update(String(value)).digest();
 const sameToken = (given, token) => typeof given === "string" && crypto.timingSafeEqual(sha256(given), sha256(token));
 
+const NEEDS_LINK =
+  "This page needs its access link: open the link printed in the server's terminal again (the key changes each time the server restarts), and if you just did and still see this, your browser is refusing the cookie, so allow cookies for this site.";
+const KEY_MIN = 16;
+
+const isKeyChar = (code) =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 45 || code === 95;
+
+// The first path segment and what follows it, by a linear scan.
+function firstSegment(rawPath) {
+  if (!rawPath.startsWith("/")) return { segment: "", rest: "" };
+  const next = rawPath.indexOf("/", 1);
+  return next < 0 ? { segment: rawPath.slice(1), rest: "" } : { segment: rawPath.slice(1, next), rest: rawPath.slice(next) };
+}
+
+function looksLikeKey(segment) {
+  if (segment.length < KEY_MIN) return false;
+  for (let i = 0; i < segment.length; i += 1) if (!isKeyChar(segment.charCodeAt(i))) return false;
+  return true;
+}
+
+// What the request log may print: a candidate key in the first segment is never shown.
+function loggedPath(rawPath) {
+  const { segment, rest } = firstSegment(rawPath);
+  const shown = looksLikeKey(segment) ? (rest === "" || rest === "/" ? "/<key>" : `/<key>${rest}`) : rawPath;
+  return shown.replace(/[^\x21-\x7e]/g, "?").slice(0, 200);
+}
+
 function cookieValue(header, name) {
   for (const part of String(header ?? "").split(";")) {
     const eq = part.indexOf("=");
@@ -252,17 +279,23 @@ export function createWebServer({
     return sameToken(cookieValue(req.headers.cookie, COOKIE), token);
   }
 
+  function signIn(req, res) {
+    const secure = String(req.headers["x-forwarded-proto"] ?? "").toLowerCase() === "https" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}${secure}`);
+    return plain(res, 302, "Signed in.", { Location: "/", "Cache-Control": "no-store" });
+  }
+
   async function route(req, res, rawPath, query) {
     const method = req.method;
     if (method === "GET" && rawPath === "/") {
       const given = new URLSearchParams(query).get("k");
-      if (given !== null && sameToken(given, token)) {
-        const secure = String(req.headers["x-forwarded-proto"] ?? "").toLowerCase() === "https" ? "; Secure" : "";
-        res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_MAX_AGE}${secure}`);
-        return plain(res, 302, "Signed in.", { Location: "/", "Cache-Control": "no-store" });
-      }
+      if (given !== null && sameToken(given, token)) return signIn(req, res);
     }
-    if (!isAuthorized(req)) return plain(res, 401, "Access token required.", { "Cache-Control": "no-store" });
+    if (method === "GET") {
+      const { segment, rest } = firstSegment(rawPath);
+      if ((rest === "" || rest === "/") && looksLikeKey(segment) && sameToken(segment, token)) return signIn(req, res);
+    }
+    if (!isAuthorized(req)) return plain(res, 401, NEEDS_LINK, { "Cache-Control": "no-store" });
 
     if (Object.hasOwn(PAGE_FILES, rawPath)) {
       if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
@@ -305,7 +338,7 @@ export function createWebServer({
     const rawPath = mark < 0 ? target : target.slice(0, mark);
     const query = mark < 0 ? "" : target.slice(mark + 1);
     res.on("finish", () => {
-      const shown = rawPath.replace(/[^\x21-\x7e]/g, "?").slice(0, 200);
+      const shown = loggedPath(rawPath);
       log(`web: ${String(req.method).replace(/[^A-Z]/g, "?").slice(0, 10)} ${shown} ${res.statusCode} ${Date.now() - started}`);
     });
     try {

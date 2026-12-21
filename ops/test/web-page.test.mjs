@@ -103,7 +103,7 @@ test("every recognition error code gives a sentence that says what to do", () =>
 });
 
 test("httpErrorMessage maps statuses to plain sentences", () => {
-  assert.match(page.httpErrorMessage(401), /access key; open the link from the server's terminal again/);
+  assert.match(page.httpErrorMessage(401), /needs its access link: open the link printed in the server's terminal again.*allow cookies for this site/);
   assert.match(page.httpErrorMessage(429), /Too many questions; wait a few seconds/);
   assert.equal(page.httpErrorMessage(413), "That question could not be sent");
   assert.equal(page.httpErrorMessage(400), "That question could not be sent");

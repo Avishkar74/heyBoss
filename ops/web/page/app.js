@@ -32,7 +32,7 @@
   function httpErrorMessage(status) {
     switch (status) {
       case 401:
-        return "This page needs the link with the access key; open the link from the server's terminal again";
+        return "This page needs its access link: open the link printed in the server's terminal again (the key changes whenever the server restarts); if you just did, your browser is refusing the cookie, so allow cookies for this site";
       case 429:
         return "Too many questions; wait a few seconds";
       case 413:
