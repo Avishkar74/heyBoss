@@ -88,7 +88,7 @@ test("accepted and rejected are each named", () => {
 
 test("collapsed lines past the cap", () => {
   for (const [kinds, more] of [[4, 1], [6, 3]]) {
-    const wentWrong = Array.from({ length: kinds }, (_, i) => ({ runId: "x", text: `fault ${"abcdef"[i]}` }));
+    const wentWrong = Array.from({ length: kinds }, (_, i) => ({ runId: "s-c1", text: `fault ${"abcdef"[i]}` }));
     const report = ranReport(["reject"], { wentWrong });
     assert.equal(starting(report, "Went wrong:").at(-1), `Went wrong: and ${more} more.`);
   }
