@@ -178,8 +178,8 @@ test("the not-computed block shows the briefing's count and words, only when the
   assert.equal(nodesWith(nodesWith(render(one), "not-computed")[0], "words")[0].own, "check not computed");
 
   const rule = css.match(/\.not-computed\s*\{([^}]*)\}/)[1];
-  assert.match(rule, /background:\s*var\(--alarm\)/);
-  assert.match(rule, /color:\s*var\(--on-alarm\)/);
+  assert.match(rule, /background:\s*var\(--warn\)/);
+  assert.match(rule, /color:\s*var\(--on-warn\)/);
   const countRule = css.match(/\.not-computed \.count\s*\{([^}]*)\}/)[1];
   assert.ok(Number(countRule.match(/font-size:\s*(\d+)px/)[1]) >= 32);
   assert.match(countRule, /font-weight:\s*700/);
@@ -289,14 +289,14 @@ test("the CSS facts of the layout", () => {
   assert.match(css, /\.chips-wrap\[data-at-end="true"\]::after\s*\{\s*display:\s*none/);
   assert.match(rules.find((r) => r.selector === ".chips button.suggest").body, /min-height:\s*44px/);
 
-  // Both themes define the same variables, and the alarm pair is readable in each.
+  // Both themes define the same variables, and the amber pair for a refusal is readable in each.
   const names = (body) => [...body.matchAll(/(--[a-z-]+)\s*:/g)].map((m) => m[1]).sort();
   const light = rules.find((r) => r.selector === ":root").body;
   const dark = rules.find((r) => r.selector === ':root[data-theme="dark"]').body;
   const system = rules.find((r) => r.selector === ':root:not([data-theme="light"])').body;
   assert.deepEqual(names(dark), names(light));
   assert.deepEqual(names(system), names(light));
-  assert.ok(names(light).includes("--alarm") && names(light).includes("--on-alarm"));
+  assert.ok(names(light).includes("--warn") && names(light).includes("--on-warn") && !names(light).includes("--alarm"));
   assert.match(css, /@media \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)/);
   assert.match(css, /:root\[data-theme="light"\]\s*\{\s*color-scheme:\s*light/);
   const value = (body, name) => body.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`))[1];
@@ -305,7 +305,7 @@ test("the CSS facts of the layout", () => {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   for (const body of [light, dark, system]) {
-    const [a, b] = [luminance(value(body, "--alarm")), luminance(value(body, "--on-alarm"))].sort((x, y) => y - x);
+    const [a, b] = [luminance(value(body, "--warn")), luminance(value(body, "--on-warn"))].sort((x, y) => y - x);
     assert.ok((a + 0.05) / (b + 0.05) >= 4.5);
   }
 });

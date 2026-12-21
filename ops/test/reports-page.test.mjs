@@ -155,9 +155,9 @@ test("a detail renders its verdict, tiles, changes, checks, passed names and pro
   assert.deepEqual(changes.map((row) => nodesWith(row, "key")[0].own), ["DOC", "DEPENDENCY", "PACKAGE", "SKIPPED"]);
   assert.equal(classes(changes[0].children[0]).includes("key"), true, "the key comes before the body");
   assert.deepEqual(changes.map((row) => nodesWith(row, "word")[0].own), ["Kept", "Discarded", "Kept", "Examined, not attempted"]);
-  assert.deepEqual(changes[0].children[1].children.map((n) => n.className.split(" ")[0]), ["change-title", "change-outcome", "change-reason", "change-size"]);
+  assert.deepEqual(changes[0].children[1].children.map((n) => n.className.split(" ")[0]), ["change-title", "change-outcome", "change-summary", "change-size"]);
   assert.equal(nodesWith(changes[3], "change-size").length, 0, "a skipped group has no size line");
-  assert.equal(nodesWith(changes[0], "change-reason")[0].own, "the gate passed");
+  assert.equal(nodesWith(changes[0], "change-summary")[0].own, "the gate passed");
 
   const [checks] = nodesWith(root, "region").filter((n) => n.dataset.region === "checks");
   assert.deepEqual(nodesWith(checks, "pill").map((p) => p.own), ["6 passed", "1 failed", "2 not computed", "3 skipped"]);
@@ -234,8 +234,8 @@ test("the not-computed block follows the verdict with the count and words; witho
   assert.equal(classes(without.children[2]).includes("not-computed"), false);
 
   const block_ = rule(".not-computed");
-  assert.match(block_, /background:\s*var\(--alarm\)/);
-  assert.match(block_, /color:\s*var\(--on-alarm\)/);
+  assert.match(block_, /background:\s*var\(--warn\)/);
+  assert.match(block_, /color:\s*var\(--on-warn\)/);
   const count = rule(".not-computed .count");
   assert.ok(Number(count.match(/font-size:\s*(\d+)px/)[1]) >= 32);
   assert.match(count, /font-weight:\s*700/);
@@ -286,7 +286,7 @@ test("the list: a card per night with date, duration, verdict and pills; the sel
   assert.deepEqual(nodesWith(cards[1], "pill").map((p) => p.own), ["2 kept", "1 discarded", "Pull request #41 open"]);
   assert.equal(nodesWith(cards[1], "night-verdict")[0].own, "Kept 2 of 3 attempted changes.");
   assert.deepEqual(JSON.parse(JSON.stringify(page.listCardView(listItem()))), {
-    id: "night-x", href: "#reports/night-x", date: "Sat 19 Dec", duration: "7h 2m", verdict: "Kept 2 of 3 attempted changes.", notComputed: 2, pills: ["2 kept", "1 discarded", "Pull request #41 open"],
+    id: "night-x", href: "#reports/night-x", date: "Sat 19 Dec", time: "", kind: "", duration: "7h 2m", verdict: "Kept 2 of 3 attempted changes.", notComputed: 2, pills: ["2 kept", "1 discarded", "Pull request #41 open"],
   });
 });
 

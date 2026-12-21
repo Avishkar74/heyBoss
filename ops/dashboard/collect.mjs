@@ -196,7 +196,10 @@ function sessionRecord(session, runsDir) {
   const failedCycle = Object.entries(state.steps ?? {}).some(
     ([name, step]) => name.startsWith("cycle-") && step?.result?.ok === false,
   );
-  return { status: state.status, finished: state.status === "done" && !failedCycle, createdAt: orNotRecorded(state.createdAt) };
+  const record = { status: state.status, finished: state.status === "done" && !failedCycle, createdAt: orNotRecorded(state.createdAt) };
+  // Not enumerable, like proposal and startedAt: the dashboard pages must stay byte-identical.
+  Object.defineProperty(record, "finishedAt", { value: orNotRecorded(state.finishedAt), enumerable: false, configurable: true, writable: true });
+  return record;
 }
 
 function skippedGroup(entries) {

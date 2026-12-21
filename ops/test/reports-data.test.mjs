@@ -92,7 +92,7 @@ test("a night in a session: verdict, tiles, changes, checks, attention order, pa
   assert.equal(detail.id, "night-x");
   assert.equal(detail.date, night.date);
   assert.equal(detail.verdict.text, verdictSentence(night));
-  assert.equal(detail.verdict.tone, "bad");
+  assert.equal(detail.verdict.tone, "bad", "a check ran and failed in this night");
   assert.equal(detail.empty, false);
   assert.deepEqual(detail.tiles, { kept: night.counts.kept, discarded: night.counts.discarded, notProven: night.counts.notProven, notProvenText: notProvenSentence(night.counts) });
   assert.deepEqual([detail.tiles.kept, detail.tiles.discarded, detail.tiles.notProven], [2, 1, 2]);
@@ -140,7 +140,7 @@ test("a night in a session: verdict, tiles, changes, checks, attention order, pa
 
   const list = reportList(m, { now: NOW });
   assert.equal(list.generatedAt, NOW);
-  assert.deepEqual(list.nights[0], { id: "night-x", date: night.date, durationMs: 9000000, verdict: verdictSentence(night), kept: 2, discarded: 1, notComputed: 2, pullRequest: null });
+  assert.deepEqual(list.nights[0], { id: "night-x", date: night.date, start: night.start, kind: "test", kindLabel: "Test run", durationMs: 9000000, verdict: verdictSentence(night), kept: 2, discarded: 1, notComputed: 2, pullRequest: null });
   assert.equal(reportDetail(m, "nope"), null);
   assert.equal(reportDetail(m, "../x"), null);
 });
@@ -239,7 +239,7 @@ test("notComputed has the count and the sentence only when a check was not compu
   append(some.file, { gate: { pass: true, digest: "d".repeat(64), stages: [...PASSES, stage("sonar", "unavailable"), stage("sonar", "unavailable"), stage("lint", "unavailable")] } }, "2026-12-19T19:00:00.000Z");
   const detail = reportDetail(model(some), model(some).nights[0].id);
   assert.deepEqual(detail.notComputed, { count: 3, text: "3 checks not computed", detail: "Not computed: sonar, lint. A check that is not computed counts as a refusal." });
-  assert.equal(detail.verdict.tone, "bad");
+  assert.equal(detail.verdict.tone, "warn", "not computed is a refusal, not a failure");
 
   const one = workspace();
   append(one.file, { gate: { pass: true, digest: "d".repeat(64), stages: [...PASSES, stage("sonar", "unavailable")] } }, "2026-12-19T19:00:00.000Z");

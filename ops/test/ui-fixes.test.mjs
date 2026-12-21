@@ -189,7 +189,7 @@ test("6. the Reports list and a night with no change have an empty state too", (
   assert.equal(nodesWith(night, "changes-grid").length, 0);
   assert.deepEqual(nodesWith(night, "empty-state").map((node) => node.own), ["No change was recorded for this night."]);
   const rule = rulesFor(".empty-state")[0];
-  assert.match(rule.props.border, /dashed/);
+  assert.equal(rule.props.border, undefined, "an empty state is a line, not a box");
   assert.equal(rule.props.height, undefined);
 });
 
@@ -199,8 +199,8 @@ test("7. not computed is a solid block with the count and the words, larger than
   const [block] = nodesWith(root, "not-computed");
   assert.equal(nodesWith(block, "count")[0].own, "4");
   assert.equal(nodesWith(block, "words")[0].own, "checks not computed");
-  assert.equal(propOf(".not-computed", "background"), "var(--alarm)");
-  assert.equal(propOf(".not-computed", "color"), "var(--on-alarm)");
+  assert.equal(propOf(".not-computed", "background"), "var(--warn)");
+  assert.equal(propOf(".not-computed", "color"), "var(--on-warn)");
   assert.equal(propOf(".not-computed", "width"), "100%");
   const px = (value) => Number.parseFloat(value);
   const count = px(propOf(".not-computed .count", "font-size"));
@@ -217,6 +217,6 @@ test("7. a night in the list carries a solid not-computed badge only when it has
     { id: "b", date: "2026-12-18", durationMs: null, kept: 1, discarded: 0, notComputed: 0, verdict: "v", pullRequest: null },
   ] });
   assert.deepEqual(nodesWith(list, "nc-badge").map((node) => node.own), ["18 not computed"]);
-  assert.equal(propOf(".night-card .nc-badge", "background"), "var(--alarm)");
-  assert.equal(propOf(".night-card .nc-badge", "color"), "var(--on-alarm)");
+  assert.equal(propOf(".night-card .nc-badge", "background"), "var(--warn)");
+  assert.equal(propOf(".night-card .nc-badge", "color"), "var(--on-warn)");
 });
