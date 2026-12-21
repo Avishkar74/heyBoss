@@ -542,3 +542,24 @@ test("briefing.mjs has no network, process or model call", () => {
   for (const specifier of specifiers) assert.doesNotMatch(specifier, /agents|node:(?:http|https|net|child_process)/);
   assert.doesNotMatch(source, /askModel|gemini|anthropic|openai/i);
 });
+
+test("the verdict tone: a refusal is warn, a failure is bad, and a night of not-computed checks is never bad", () => {
+  // A real night whose checks were not computed: the card has the count, the tone is not a failure.
+  const refused = night([{}, {}]);
+  const briefing = brief(refused.report, [], { fx: refused.fx });
+  assert.ok(sectionOf(briefing, "overnight").card.notComputed.count > 0);
+  assert.notEqual(briefing.verdict.tone, "bad");
+  assert.ok(["neutral", "good", "warn"].includes(briefing.verdict.tone));
+  // A run that did not finish is a refusal, not a failure.
+  assert.equal(brief(handReport({ decisions: ["reject"] }), []).verdict.tone, "neutral");
+  const incomplete = handReport({ decisions: ["reject", "incomplete"] });
+  incomplete.counts.incomplete = 1;
+  assert.equal(brief(incomplete, []).verdict.tone, "warn");
+  // A run that failed, or a chain that does not verify, is the only bad.
+  const failed = handReport({ decisions: ["reject", "failed"] });
+  failed.counts.failed = 1;
+  assert.equal(brief(failed, []).verdict.tone, "bad");
+  assert.equal(brief(handReport({ chain: { ok: false, entries: 3, head: HEAD, problem: "broken" } }), []).verdict.tone, "bad");
+  failed.counts.incomplete = 1;
+  assert.equal(brief(failed, []).verdict.tone, "bad", "a failure outranks a refusal");
+});

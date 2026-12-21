@@ -422,7 +422,10 @@ function knownRunIds(report) {
 
 function tone(report, text) {
   const chainOk = report?.integrity?.chain?.ok === true;
-  if (!chainOk || numberOf(report, "failed") > 0 || numberOf(report, "incomplete") > 0 || text === "The report could not be built.") return "bad";
+  // "bad" is a run that failed or a chain that does not verify. A run that did not finish, or checks that were not
+  // computed, are refusals, not failures: "warn" (amber on the page).
+  if (!chainOk || numberOf(report, "failed") > 0 || text === "The report could not be built.") return "bad";
+  if (numberOf(report, "incomplete") > 0) return "warn";
   return numberOf(report, "accepted") > 0 ? "good" : "neutral";
 }
 

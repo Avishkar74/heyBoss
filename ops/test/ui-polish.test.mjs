@@ -265,3 +265,29 @@ test("6. the empty state is a quiet line, not a bordered box", () => {
   assert.equal(rule.props.color, "var(--muted)");
   for (const r of rules.filter((r) => /empty/.test(r.selector))) assert.doesNotMatch(r.body, /dashed|border/, r.selector);
 });
+
+// ---- Today: a not-computed night is amber end to end ----
+test("Today: a not-computed night renders no failure-styled element, and a refusal headline is amber", () => {
+  const src = { kind: "run", label: "Night report", ref: "r1" };
+  const render = (tone) => {
+    const root = new FakeNode("div");
+    page.renderBriefing(doc, root, page.briefingView({
+      generatedAt: "2026-12-22T07:30:00.000Z", verdict: { text: "Nothing was kept: 18 attempts, all rejected.", tone },
+      sections: [{ id: "overnight", title: "Overnight", lines: [{ text: "runs 18", source: src }], card: { checks: { passed: 54, failed: 0, notComputed: 18 }, notComputed: { count: 18, text: "18 checks not computed", detail: "Not computed: static-analysis.", source: src } } }],
+    }, new Date(2026, 11, 22, 7, 30)));
+    return root;
+  };
+  for (const tone of ["neutral", "warn"]) {
+    const root = render(tone);
+    const nodes = everyNode(root);
+    assert.equal(nodes.filter((n) => n.dataset.tone === "bad").length, 0, tone);
+    assert.equal(nodes.filter((n) => /\b(fail|failed|failure|bad|error|alarm)\b/i.test(n.className)).length, 0, tone);
+    assert.ok(nodesWith(root, "pill").every((n) => !/failed/.test(n.own)), tone);
+    assert.equal(nodesWith(nodesWith(root, "not-computed")[0], "count")[0].own, "18");
+  }
+  assert.equal(nodesWith(render("warn"), "headline")[0].dataset.tone, "warn");
+  assert.equal(propOf('.headline[data-tone="warn"]', "color"), "var(--warn)");
+  assert.equal(propOf('.headline[data-tone="bad"]', "color"), "var(--bad)");
+  // A real failure still reads as one.
+  assert.equal(nodesWith(render("bad"), "headline")[0].dataset.tone, "bad");
+});
