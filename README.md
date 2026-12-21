@@ -1,6 +1,8 @@
-# Nightshift: chores that fix themselves, and a gate that doesn't believe them
+# DevPal: chores that fix themselves, and a gate that doesn't believe them
 
-Nightshift runs routine maintenance chores overnight on a repository. A chore finds something worth fixing, **Tirion** (the coding agent CLI) writes the change in a throwaway git worktree, **Omega** agents triage, review and report with memory that persists across runs, and a gate that no agent can influence decides whether the change is kept. Every decision, accept or reject, leaves a hash-chained attestation, and in the morning a short briefing arrives on Telegram, which you can ask follow-up questions.
+> **Name.** The product is **DevPal**. The repository keeps its original name, heyBoss, and the hackathon entry keeps the name Nightshift. Inside the code, `Nightshift` stays as the name of the engine: the `NIGHTSHIFT_` environment variables, the `.nightshift/` folder, the `nightshift/` branch prefix and the file names under `ops/` are unchanged.
+
+DevPal runs routine maintenance chores overnight on a repository. A chore finds something worth fixing, **Tirion** (the coding agent CLI) writes the change in a throwaway git worktree, **Omega** agents triage, review and report with memory that persists across runs, and a gate that no agent can influence decides whether the change is kept. Every decision, accept or reject, leaves a hash-chained attestation, and in the morning a short briefing arrives on Telegram, which you can ask follow-up questions.
 
 **Where it stands, plainly.** It has run unattended for six real hours (18 cycles, no clock gap, all 18 recorded and attested), and the chain verifies. It has **never accepted a real change**: every decision it has made is a reject, because the harness has never opened the pull request that SonarQube Cloud needs in order to analyse a candidate (the step that does is built and merged behind `--propose`, but has never been run against GitHub) (see "The gate and the Free plan" and Limitations). The accept path is proven by unit tests with a fake analyser, not on a real change.
 
@@ -17,7 +19,7 @@ The agent never certifies its own work. The gate does.
 
 ### The gate and the Free plan
 
-SonarQube Cloud's Free plan analyses only the main branch, so a candidate change can only be judged once a pull request exists for it... Without it the gate records the condition as not computed and rejects the change; it never passes a change it could not judge. The main branch's own gate is read from Sonar's public API and is OK at the current head (see Numbers). Nightshift's own code reached main only through pull requests whose Sonar analysis and CI both passed at the exact head commit.
+SonarQube Cloud's Free plan analyses only the main branch, so a candidate change can only be judged once a pull request exists for it... Without it the gate records the condition as not computed and rejects the change; it never passes a change it could not judge. The main branch's own gate is read from Sonar's public API and is OK at the current head (see Numbers). DevPal's own code reached main only through pull requests whose Sonar analysis and CI both passed at the exact head commit.
 
 ### Security measures
 
