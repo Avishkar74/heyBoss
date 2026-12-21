@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { runChore } from "../harness/loop.mjs";
 import { readChain, verifyChain } from "../harness/attest.mjs";
+import { createRunRecord } from "../harness/runrecord.mjs";
 import { gitOk, makeRepo, makeConfig, fakeChore, fakeBuilder, fakeAgents, loopDeps, tmpFile } from "./helpers.mjs";
 
 const rm = (p) => fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -103,7 +104,7 @@ test("a run that dies mid-build resumes: finished steps skipped, build rerun, on
   assert.equal(log.find((e) => e.event === "process_stopped").step, "build");
   const picked = log.find((e) => e.event === "run_resumed");
   // This chore has no finalize, so that step is not counted.
-  assert.deepEqual([picked.step, picked.stepNumber, picked.stepCount], ["build", 5, 12]);
+  assert.deepEqual([picked.step, picked.stepNumber, picked.stepCount], ["build", 5, 13]);
 
   const entries = entriesFor(attestFile);
   assert.equal(entries.length, 1);
@@ -125,6 +126,26 @@ test("a run that dies mid-build resumes: finished steps skipped, build rerun, on
   assert.equal(entriesFor(attestFile).length, 1);
   assert.equal(readChain(attestFile).length, 1);
   assert.equal(verifyChain(attestFile).ok, true);
+});
+
+test("a run record written before a step existed resumes: the absent step is simply not done", async (t) => {
+  const { runDir } = await setup(t);
+  fs.mkdirSync(runDir, { recursive: true });
+  // An older record: no settle step, plus a step name the current list does not know.
+  fs.writeFileSync(path.join(runDir, "state.json"), JSON.stringify({
+    runId: "run1", chore: "fake", status: "running", createdAt: new Date().toISOString(), resumes: 0,
+    steps: {
+      detect: { status: "done", attempts: 1, result: {} },
+      retired: { status: "done", attempts: 1, result: null },
+    },
+  }));
+  const steps = ["detect", "triage", "patch", "settle", "attest"];
+  const rec = createRunRecord({ dir: runDir, runId: "run1", chore: "fake", steps });
+  assert.equal(rec.resumed, true);
+  assert.equal(rec.isDone("settle"), false);
+  assert.deepEqual(await rec.step("settle", async () => ({ ok: true })), { ok: true });
+  const log = fs.readFileSync(path.join(runDir, "log.ndjson"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(log.find((e) => e.event === "run_resumed").step, "triage");
 });
 
 test("a fresh run reports resumed false", async (t) => {
@@ -220,4 +241,30 @@ test("an unreadable run record stops the resume before any work", async (t) => {
   await assert.rejects(go(repo, attestFile, { chore }), /run state is unreadable/);
   assert.equal(calls.detect, 0);
   assert.equal(readChain(attestFile).length, 0);
+});
+
+test("a resumed run neither settles a proposal twice nor loses the settled state", async (t) => {
+  const { repo, attestFile } = await setup(t);
+  const calls = [];
+  const sonar = {
+    analyze: async () => ({ status: "passed", detail: "ok", conditions: [], proposal: { number: 7, url: "https://github.com/example/repo/pull/7", closed: false, branchDeleted: false } }),
+    settleProposal: async ({ proposal }) => {
+      calls.push(proposal);
+      return { ...proposal, closed: true, branchDeleted: true };
+    },
+  };
+  const agents = fakeAgents({ approve: false });
+  let fail = true;
+  agents.reporter = async () => {
+    if (fail) throw new Error("report died");
+    return "report.md";
+  };
+  await assert.rejects(go(repo, attestFile, { deps: loopDeps({ sonar, agents }) }), /report died/);
+  fail = false;
+  const resumed = await go(repo, attestFile, { deps: loopDeps({ sonar, agents }) });
+  assert.equal(resumed.resumed, true);
+  assert.equal(calls.length, 1);
+  assert.equal(entriesFor(attestFile).length, 1);
+  assert.equal(entriesFor(attestFile)[0].proposal.closed, true);
+  assert.equal(verifyChain(attestFile).ok, true);
 });

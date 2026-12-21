@@ -28,7 +28,7 @@ const STDERR_TAIL_LIMIT = 300;
 // The names given to rec.step below, in the order they run. A resume counts its place in this list.
 const STEP_NAMES = [
   "detect", "triage", "worktree", "setup", "build", "finalize", "commit",
-  "gate", "review", "patch", "attest", "dispose", "report",
+  "gate", "review", "patch", "settle", "attest", "dispose", "report",
 ];
 
 export async function runChore({
@@ -91,6 +91,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     decision: null,
     reason: null,
     gate: null,
+    proposal: null,
     commit: null,
     patch: null,
     branch: null,
@@ -258,6 +259,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
 
     const gate = await judgingStep("gate", () => runGate({ wt, config, chore, candidate, env, sonar, run, now }));
     record.gate = gate;
+    record.proposal = gate.proposal ?? null;
     if (!gate.pass) {
       const failed = gate.stages.filter((s) => s.status !== "passed" && s.status !== "skipped");
       const why = failed.map((s) => `${s.name} [${s.status}] ${firstLine(s.detail)}`);
@@ -298,6 +300,27 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       record.patch = kept.patch;
     }
 
+    // A pull request the analysis left open stays open only for an accepted change. A rejection closes it and
+    // deletes its branch before the attestation records the final state. Never changes the decision.
+    if (settled && !rec.isDone("settle")) {
+      record.proposal = settled.proposal ?? record.proposal;
+    } else if (record.proposal && record.proposal.closed === false && decision !== "accept" && typeof sonar?.settleProposal === "function") {
+      const outcome = await rec.step("settle", async () => {
+        try {
+          let final = await sonar.settleProposal({ proposal: record.proposal, wt });
+          // settleProposal never throws: a partial result is the signal. It is idempotent, so try the rest once more.
+          if (!fullySettled(final)) final = await sonar.settleProposal({ proposal: final ?? record.proposal, wt });
+          return final ? { proposal: final } : { failed: true };
+        } catch {
+          return { failed: true };
+        }
+      });
+      const unsettled = !fullySettled(outcome.proposal);
+      if (outcome.proposal) record.proposal = outcome.proposal;
+      if (unsettled) rec.log("proposal_settle_failed", { number: record.proposal.number });
+      if (unsettled) record.skipped = [...record.skipped, { id: record.candidate?.id ?? "?", reason: "proposal could not be settled" }];
+    }
+
     // Attest while the commit still exists, then dispose of the work.
     try {
       record.attestation = await rec.step("attest", () => {
@@ -307,7 +330,19 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
         return entry;
       });
     } catch (error) {
-      if (error?.code === "chain_broken" && wt) await discard(repo, wt, env);
+      if (error?.code === "chain_broken") {
+        // A broken chain cannot be resumed: no attestation will ever follow, so an open pull request would be left
+        // behind with nothing recording it. Close it first. Any other attest error is resumable, and a resumed run
+        // attests from the recorded state, so closing the proposal behind its back would make that attestation lie.
+        if (record.proposal && record.proposal.closed === false && typeof sonar?.settleProposal === "function") {
+          try {
+            await sonar.settleProposal({ proposal: record.proposal, wt });
+          } catch {
+            // The original error matters more than a failed cleanup.
+          }
+        }
+        if (wt) await discard(repo, wt, env);
+      }
       throw error;
     }
 
@@ -356,6 +391,10 @@ function pickDecided(record) {
   return out;
 }
 
+function fullySettled(proposal) {
+  return proposal?.closed === true && proposal?.branchDeleted === true;
+}
+
 function attestationFields(record, wt) {
   const fields = baseAttestationFields(record, wt);
   return { ...fields, ...pickDecided(record) };
@@ -363,12 +402,13 @@ function attestationFields(record, wt) {
 
 function baseAttestationFields(record, wt) {
   const { candidate, decision, reason, commit, gate, review, builder } = record;
-  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null, patch: null };
+  if (!candidate) return { decision, reason, skipped: record.skipped, gate: null, commit: null, patch: null, proposal: null };
   return {
     candidate: { id: candidate.id, key: candidate.key, family: candidate.family, title: candidate.title },
     baseCommit: wt?.baseCommit ?? null,
     commit,
     patch: record.patch,
+    proposal: record.proposal ?? null,
     branch: decision === "accept" && wt ? wt.branch : null,
     gate: gate ? summarizeGate(gate) : null,
     decision,

@@ -1,5 +1,6 @@
-// Proposes a candidate as a pull request so CI analyses it, reads the verdict through the given analyser, then
-// closes the pull request and deletes the branch. Nothing here ever merges. Every failure is "unavailable",
+// Proposes a candidate as a pull request so CI analyses it and reads the verdict through the given analyser. A pass
+// leaves the pull request open for a person (settleProposal closes it if the run later rejects); anything else
+// closes it and deletes the branch. Nothing here ever merges. Every failure is "unavailable",
 // with a fixed reason. The token is only ever sent in the Authorization header.
 import { setTimeout as delay } from "node:timers/promises";
 import { ANOTHER_COMMIT_PREFIX, NO_ANALYSIS_PREFIX } from "./sonar.mjs";
@@ -19,7 +20,7 @@ const DETAIL_LIMIT = 1400;
 const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_NAME = "NIGHTSHIFT_PROPOSE_TOKEN";
 
-const unavailable = (detail) => ({ status: "unavailable", detail });
+const unavailable = (detail) => ({ status: "unavailable", detail, proposal: null });
 
 // The operator's own environment and git credentials, without the token this step holds.
 function gitEnv() {
@@ -128,25 +129,64 @@ export function createProposingSonar({
     return { ...result, detail: `${text.slice(0, Math.max(0, DETAIL_LIMIT - suffix.length))}${suffix}` };
   };
 
-  // Everything after the push: whatever happens, the pull request is closed and the branch deleted.
-  async function judgePushed(wt, target, candidate) {
+  // A branch that is already gone counts as deleted.
+  async function deleteBranch(wt) {
+    const out = await git(repo ?? wt.path, ["push", remote, "--delete", wt.branch]);
+    return out.code === 0 || /remote ref does not exist/i.test(String(out.stderr ?? ""));
+  }
+
+  // One comment, never on a pull request that was closed. A failure is reported, never thrown.
+  async function commentPull(target, number, sha) {
+    const text =
+      `The static-analysis stage passed on this commit (${sha}). ` +
+      "A person reviews and merges this pull request. The run never merges anything.";
+    try {
+      const response = await api(`${API}/repos/${target.owner}/${target.name}/issues/${number}/comments`, "POST", { body: text });
+      return response.ok === true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Everything after the push. A pass leaves the pull request open for a person; anything else closes the pull
+  // request and deletes the branch, in that order.
+  async function judgePushed(wt, target, candidate, sha) {
     let pull;
     let result;
     let closed = false;
     let deleted = false;
+    let kept = false;
+    let commented = true;
     try {
       pull = await openPull(target, wt.branch, candidate);
       result = pull.error ? unavailable(pull.error) : await pollVerdict(wt);
+      if (pull.number && result.status === "passed") {
+        kept = true;
+        commented = await commentPull(target, pull.number, sha);
+      }
     } catch {
       result = unavailable("could not read the analysis of the proposed change");
     } finally {
-      if (pull?.number) closed = await closePull(pull);
-      deleted = (await git(repo ?? wt.path, ["push", remote, "--delete", wt.branch])).code === 0;
+      if (!kept) {
+        if (pull?.number) closed = await closePull(pull);
+        deleted = await deleteBranch(wt);
+      }
+    }
+    if (kept) {
+      const note = `left open for review, branch kept${commented ? "" : ", comment not posted"}`;
+      return {
+        ...extend(result, ` | proposal: pull request #${pull.number} ${pull.url}, ${note}`),
+        proposal: { number: pull.number, url: pull.url, closed: false, branchDeleted: false },
+      };
     }
     const branchNote = deleted ? "branch deleted" : "branch not deleted";
-    if (!pull?.number) return extend(result, ` | ${branchNote}`);
+    if (!pull?.number) return { ...extend(result, ` | ${branchNote}`), proposal: null };
     const pullNote = closed ? "closed" : `left open: ${pull.number}`;
-    return extend(result, ` | proposal: pull request #${pull.number} ${pull.url}, ${pullNote}, ${branchNote}`);
+    const proposal = { number: pull.number, url: pull.url, closed, branchDeleted: deleted };
+    return {
+      ...extend(result, ` | proposal: pull request #${pull.number} ${pull.url}, ${pullNote}, ${branchNote}`),
+      proposal,
+    };
   }
 
   async function propose(wt, candidate) {
@@ -164,10 +204,29 @@ export function createProposingSonar({
       if (pushed.timedOut) await git(repo ?? wt.path, ["push", remote, "--delete", wt.branch]);
       return unavailable("could not push the branch");
     }
-    return judgePushed(wt, target, candidate);
+    return judgePushed(wt, target, candidate, head.stdout.trim());
   }
 
   return {
+    // Closes a pull request the analysis kept open, then deletes its branch. Idempotent; never throws.
+    async settleProposal({ proposal, wt } = {}) {
+      if (!proposal || !BRANCH.test(wt?.branch ?? "")) return proposal ?? null;
+      let { closed, branchDeleted } = proposal;
+      try {
+        if (!closed) {
+          const url = await git(repo ?? wt.path, ["remote", "get-url", remote]);
+          const target = url.code === 0 ? parseRemote(url.stdout.trim()) : null;
+          if (target && Number.isInteger(proposal.number) && proposal.number > 0) {
+            closed = await closePull({ api: `${API}/repos/${target.owner}/${target.name}/pulls/${proposal.number}` });
+          }
+        }
+        if (!branchDeleted) branchDeleted = await deleteBranch(wt);
+      } catch {
+        // What was not confirmed stays false.
+      }
+      return { number: proposal.number, url: proposal.url, closed: closed === true, branchDeleted: branchDeleted === true };
+    },
+
     async analyze({ wt, candidate } = {}) {
       try {
         if (!token) return await sonar.analyze({ wt });

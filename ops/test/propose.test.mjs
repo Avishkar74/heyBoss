@@ -30,6 +30,7 @@ function rig({
   gate = "OK",
   openStatus = 201,
   closeStatus = 200,
+  commentStatus = 201,
   remoteUrl = "https://github.com/acme/widgets.git\n",
   gitResult = () => undefined,
   token = TOKEN,
@@ -38,6 +39,8 @@ function rig({
   const requests = [];
   const commands = [];
   const results = [];
+  // One ordered log shared by the fake GitHub (close) and the fake git runner (delete).
+  const calls = [];
   let polls = 0;
   let clock = 0;
   const fetchImpl = async (url, init = {}) => {
@@ -48,12 +51,17 @@ function rig({
       return reply({ pullRequests: sha ? [{ key: "12", branch: WT.branch, commit: { sha } }] : [] });
     }
     if (url.includes("/api/qualitygates/")) return reply({ projectStatus: { status: gate, conditions: [cond(gate)] } });
+    if (url.includes("/issues/")) return reply({}, commentStatus);
     if (init.method === "POST") return reply({ number: 12, html_url: PR_URL, message: "SERVER BODY" }, openStatus);
-    if (init.method === "PATCH") return reply({}, closeStatus);
+    if (init.method === "PATCH") {
+      calls.push("close");
+      return reply({}, closeStatus);
+    }
     throw new Error(`unexpected url ${url}`);
   };
   const run = async (cmd, args, options) => {
     commands.push({ cmd, args, options });
+    if (args[2] === "--delete") calls.push("delete");
     const forced = gitResult(args);
     if (forced) return { stdout: "", stderr: "", ...forced };
     if (args[0] === "rev-parse") return { code: 0, stdout: `${HEAD}\n`, stderr: "" };
@@ -83,19 +91,63 @@ function rig({
   };
   const github = () => requests.filter((r) => r.url.startsWith("https://api.github.com/"));
   const pushes = () => commands.filter((c) => c.args[0] === "push").map((c) => c.args);
-  return { analyze, requests, commands, results, waits, github, pushes };
+  const order = () => [
+    ...requests.map((r, i) => ({ i, what: `${r.init.method ?? "GET"} ${r.url}` })),
+  ];
+  return { analyze, proposing, calls, requests, commands, results, waits, github, pushes, order };
 }
 
 const PUSH = ["push", "--no-follow-tags", "origin", "refs/heads/nightshift/run-1:refs/heads/nightshift/run-1"];
 const DELETE = ["push", "origin", "--delete", "nightshift/run-1"];
 
-test("push, open, poll, pass, close and delete", async () => {
+const COMMENT = `The static-analysis stage passed on this commit (${HEAD}). A person reviews and merges this pull request. The run never merges anything.`;
+
+test("push, open, poll, pass: left open with one comment, branch kept", async () => {
   const r = rig();
   const result = await r.analyze();
   assert.equal(result.status, "passed");
   assert.equal(result.conditions.length, 1);
+  assert.ok(result.detail.endsWith(` | proposal: pull request #12 ${PR_URL}, left open for review, branch kept`), result.detail);
+  assert.deepEqual(r.pushes(), [PUSH]);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: false });
+  assert.deepEqual(r.waits, [20_000]);
+  const [, comment, ...rest] = r.github();
+  assert.equal(rest.length, 0);
+  assert.equal(comment.url, "https://api.github.com/repos/acme/widgets/issues/12/comments");
+  assert.equal(comment.init.method, "POST");
+  assert.equal(comment.init.headers.Authorization, `Bearer ${TOKEN}`);
+  assert.deepEqual(JSON.parse(comment.init.body), { body: COMMENT });
+  assert.ok(JSON.parse(comment.init.body).body.includes(HEAD));
+});
+
+test("a failed comment leaves the pull request open and says so", async () => {
+  const r = rig({ commentStatus: 500 });
+  const result = await r.analyze();
+  assert.equal(result.status, "passed");
+  assert.ok(result.detail.endsWith(`${PR_URL}, left open for review, branch kept, comment not posted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: false });
+  assert.deepEqual(r.pushes(), [PUSH]);
+  assert.equal(r.github().filter((g) => g.init.method === "PATCH").length, 0);
+});
+
+test("a failed verdict closes first, then deletes, and posts no comment", async () => {
+  const r = rig({ gate: "ERROR" });
+  await r.analyze();
+  const methods = r.github().map((g) => g.init.method);
+  assert.deepEqual(methods, ["POST", "PATCH"]);
+  assert.ok(r.github().every((g) => !g.url.includes("/comments")));
+  assert.deepEqual(r.pushes(), [PUSH, DELETE]);
+  // closed before the branch was deleted, in one log shared by the fake GitHub and the fake git
+  assert.deepEqual(r.calls.filter((c) => c === "close" || c === "delete"), ["close", "delete"]);
+});
+
+test("push, open, poll, fail, close and delete", async () => {
+  const r = rig({ gate: "ERROR" });
+  const result = await r.analyze();
+  assert.equal(result.status, "failed");
   assert.ok(result.detail.endsWith(` | proposal: pull request #12 ${PR_URL}, closed, branch deleted`), result.detail);
   assert.deepEqual(r.pushes(), [PUSH, DELETE]);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: true, branchDeleted: true });
   assert.deepEqual(r.waits, [20_000]);
 
   const [open, close] = r.github();
@@ -130,7 +182,7 @@ test("an analysis of another commit keeps waiting, then times out as unavailable
 
 test("a refused push is unavailable, opens nothing and deletes nothing", async () => {
   const r = rig({ gitResult: (args) => (args[0] === "push" ? { code: 1, stderr: "rejected" } : undefined) });
-  assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "could not push the branch" });
+  assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "could not push the branch", proposal: null });
   assert.equal(r.requests.length, 0);
   assert.deepEqual(r.pushes(), [PUSH]);
 });
@@ -147,6 +199,7 @@ test("a refused pull request names the status only and deletes the branch", asyn
   assert.deepEqual(result, {
     status: "unavailable",
     detail: "could not open the pull request: HTTP 422 | branch deleted",
+    proposal: null,
   });
   assert.equal(r.github().length, 1);
   assert.deepEqual(r.pushes(), [PUSH, DELETE]);
@@ -155,7 +208,7 @@ test("a refused pull request names the status only and deletes the branch", asyn
 test("a remote that is not on GitHub is refused before any push", async () => {
   for (const remoteUrl of ["https://gitlab.com/a/b.git", "https://github.com.evil.test/a/b", "../local", "https://github.com/a/.."]) {
     const r = rig({ remoteUrl });
-    assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "remote is not a GitHub repository" }, remoteUrl);
+    assert.deepEqual(await r.analyze(), { status: "unavailable", detail: "remote is not a GitHub repository", proposal: null }, remoteUrl);
     assert.deepEqual(r.pushes(), []);
     assert.equal(r.requests.length, 0);
   }
@@ -173,7 +226,7 @@ test("a branch outside nightshift/ is refused without touching anything", async 
   for (const branch of ["main", "feature/nightshift/x", "nightshift/a:refs/heads/main", undefined]) {
     const r = rig();
     const result = await r.analyze({ path: WT.path, branch });
-    assert.deepEqual(result, { status: "unavailable", detail: "refusing to propose a branch outside nightshift/" });
+    assert.deepEqual(result, { status: "unavailable", detail: "refusing to propose a branch outside nightshift/", proposal: null });
     assert.equal(r.commands.length, 0);
     assert.equal(r.requests.length, 0);
   }
@@ -188,10 +241,30 @@ test("without a token the analyser's own answer is returned and nothing is pushe
 });
 
 test("a failed close or delete keeps the verdict and says so", async () => {
-  const r = rig({ closeStatus: 500, gitResult: (args) => (args[2] === "--delete" ? { code: 1 } : undefined) });
+  const r = rig({ gate: "ERROR", closeStatus: 500, gitResult: (args) => (args[2] === "--delete" ? { code: 1 } : undefined) });
   const result = await r.analyze();
-  assert.equal(result.status, "passed");
+  assert.equal(result.status, "failed");
   assert.ok(result.detail.endsWith(`${PR_URL}, left open: 12, branch not deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: false });
+});
+
+test("a failed close alone leaves closed false", async () => {
+  const result = await rig({ gate: "ERROR", closeStatus: 500 }).analyze();
+  assert.ok(result.detail.endsWith(`${PR_URL}, left open: 12, branch deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: false, branchDeleted: true });
+});
+
+test("a failed branch deletion alone leaves branchDeleted false", async () => {
+  const result = await rig({ gate: "ERROR", gitResult: (args) => (args[2] === "--delete" ? { code: 1 } : undefined) }).analyze();
+  assert.ok(result.detail.endsWith(`${PR_URL}, closed, branch not deleted`), result.detail);
+  assert.deepEqual(result.proposal, { number: 12, url: PR_URL, closed: true, branchDeleted: false });
+});
+
+test("no proposal is recorded when no pull request was opened", async () => {
+  assert.equal((await rig({ gitResult: (args) => (args[0] === "push" ? { code: 1 } : undefined) }).analyze()).proposal, null);
+  assert.equal((await rig({ openStatus: 422 }).analyze()).proposal, null);
+  assert.equal((await rig().analyze({ path: WT.path, branch: "main" })).proposal, null);
+  assert.equal((await rig({ remoteUrl: "https://gitlab.com/a/b" }).analyze()).proposal, null);
 });
 
 test("cleanup runs when the poll throws", async () => {
@@ -237,6 +310,53 @@ test("no merge request is ever made", async () => {
   }
   const source = fs.readFileSync(fileURLToPath(new URL("../harness/propose.mjs", import.meta.url)), "utf8");
   assert.doesNotMatch(source, /\/merges?\b/);
+  assert.doesNotMatch(source, /--force/);
+  assert.doesNotMatch(source, /force:/);
+  assert.doesNotMatch(source, /refs\/heads\/main|:main\b|"main"\s*\]/);
+});
+
+const PROPOSAL = { number: 12, url: PR_URL, closed: false, branchDeleted: false };
+
+test("settleProposal closes first, then deletes, and is idempotent", async () => {
+  const r = rig();
+  const first = await r.proposing.settleProposal({ proposal: PROPOSAL, wt: WT });
+  assert.deepEqual(first, { number: 12, url: PR_URL, closed: true, branchDeleted: true });
+  const closeAt = r.commands.length;
+  assert.deepEqual(r.github().map((g) => g.init.method), ["PATCH"]);
+  assert.equal(r.github()[0].url, "https://api.github.com/repos/acme/widgets/pulls/12");
+  assert.deepEqual(r.pushes(), [DELETE]);
+  assert.ok(closeAt > 0);
+  // the second call: nothing left to do
+  const again = await r.proposing.settleProposal({ proposal: first, wt: WT });
+  assert.deepEqual(again, { number: 12, url: PR_URL, closed: true, branchDeleted: true });
+  assert.equal(r.github().length, 1);
+  assert.deepEqual(r.pushes(), [DELETE]);
+  // from the original open state again: a branch already gone counts as deleted
+  const gone = rig({ gitResult: (args) => (args[2] === "--delete" ? { code: 1, stderr: "error: unable to delete: remote ref does not exist" } : undefined) });
+  assert.deepEqual(await gone.proposing.settleProposal({ proposal: PROPOSAL, wt: WT }), { number: 12, url: PR_URL, closed: true, branchDeleted: true });
+});
+
+test("settleProposal closes before it deletes", async () => {
+  const seen = [];
+  const r = rig({ gitResult: (args) => { if (args[2] === "--delete") seen.push("delete"); return undefined; } });
+  await r.proposing.settleProposal({ proposal: PROPOSAL, wt: WT });
+  assert.deepEqual(r.calls.filter((c) => c === "close" || c === "delete"), ["close", "delete"]);
+  assert.deepEqual(seen, ["delete"]);
+});
+
+test("settleProposal refuses a branch outside nightshift/ and touches nothing", async () => {
+  for (const branch of ["main", "feature/nightshift/x", undefined]) {
+    const r = rig();
+    const out = await r.proposing.settleProposal({ proposal: PROPOSAL, wt: { path: WT.path, branch } });
+    assert.deepEqual(out, PROPOSAL);
+    assert.equal(r.commands.length, 0);
+    assert.equal(r.requests.length, 0);
+  }
+});
+
+test("settleProposal with a failed close keeps closed false", async () => {
+  const r = rig({ closeStatus: 500 });
+  assert.deepEqual(await r.proposing.settleProposal({ proposal: PROPOSAL, wt: WT }), { number: 12, url: PR_URL, closed: false, branchDeleted: true });
 });
 
 test("the token is only ever in the Authorization header", async () => {
