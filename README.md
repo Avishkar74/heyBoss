@@ -46,19 +46,16 @@ Triage and the reviewer take judgement from Claude Sonnet 5.5 on the Claude plan
 
 ## Setup guide
 
-Prerequisites: Windows with PowerShell (developed and run there), Node 24, git, the GitHub CLI (`gh`), and two CLIs: **Tirion** (`tirion`) and **Omega** (`npm install -g @future-agi/omega`, then `omega config` with backend `claude-code`). A Claude plan signed in on the same shell you run them from: `claude auth status` must say `authMethod: claude.ai`.
+The full step-by-step guide, with what each step looks like when it worked and what to do when it does not, is in [docs/onboarding.md](docs/onboarding.md). The first minute:
+
+Prerequisites: Windows with PowerShell (developed and run there), Node 24, git, the GitHub CLI (`gh`), and two CLIs, **Tirion** (`tirion`) and **Omega** (`npm install -g @future-agi/omega`), on a Claude plan signed in on the same shell (`claude auth status` must say `authMethod: claude.ai`).
 
 1. **Clone and install**: `git clone https://github.com/Avishkar74/heyBoss`, then `npm ci --ignore-scripts` and `npm --prefix ops ci --ignore-scripts`.
-2. **Check everything in one pass**: `node ops/cli.mjs doctor` (add `--probe` to make Omega answer one short question). Each line is `[ok]`, `[FAIL]` with an exact `fix:`, `[not checked]` or `[off]`. Run it in the same terminal you run Tirion in; from a shell without the Tirion provider profile it correctly turns red.
-3. **Connect, with the wizard**: `node ops/cli.mjs setup` asks the doctor's own checks about each candidate *before* writing anything and writes secrets only to the git-ignored `.env.local`:
-   - **GitHub**: `node ops/cli.mjs connect github` (device flow; needs the client id of an OAuth App you register once: Settings, Developer settings, OAuth Apps, tick *Enable Device Flow*, no client secret; put `NIGHTSHIFT_GITHUB_CLIENT_ID` in `.env.local`). **This path has never been exercised against real GitHub; every test uses a fake GitHub.**
-   - **SonarQube Cloud**: create the project for your repo, add `SONAR_TOKEN` as a repository secret, and keep `.github/workflows/sonar.yml`. The wizard prints the numbered steps; it cannot do them for you.
-   - **Tirion and Omega**: sign in to the Claude plan, install and configure as above.
-   - **Telegram** (the delivery channel): create a bot with BotFather, give the wizard the token and your chat id. Slack and Discord are read sources for the report, not places it is sent. Gmail and Calendar are optional.
-4. **Provider note.** Everything above runs on a Claude plan login, not an API key. If you would rather bring your own key, `ANTHROPIC_API_KEY` works for Tirion but **the harness refuses model judgement while it is set** and falls back to rules, because it would silently bill a metered key. The test env scrub also hides Tirion's own configuration from test children, which is intended, and it is why a build run from a stripped shell fails with "not configured".
-5. **Run one cycle**: `node ops/cli.mjs run docs-drift` (add `--rules-only` to switch the model off). Resume a killed run with `node ops/cli.mjs resume`.
-6. **Run a night**: `node ops/cli.mjs schedule docs-drift --hours 6 --every 20m --publish-manifest origin --session night-1`. Cycles are checkpointed; a killed scheduler restarted with the same session skips finished cycles.
-7. **Read the result**: `node ops/cli.mjs report` (default `dry-run`; `--to telegram` sends), `runs/<session>-cNN/` for each cycle, `evidence/` for published logs, `node ops/cli.mjs assistant` to answer questions on Telegram.
+2. **Check everything in one pass**: `node ops/cli.mjs doctor`. Each line is `[ok]`, `[FAIL]` with an exact `fix:`, `[not checked]` or `[off]`.
+3. **Connect GitHub**: `node ops/cli.mjs connect github` (device flow; needs the client id of an OAuth App you register once, with *Enable Device Flow* ticked, in `.env.local` as `NIGHTSHIFT_GITHUB_CLIENT_ID`). **Run once against real GitHub on this machine on 19 December 2026**: it wrote `.nightshift/connection.json` for Avishkar74/heyBoss, which only happens after GitHub accepts the token and returns the repository list. The stored token is no longer accepted (HTTP 401 on 21 December), so the flow is not proven working today, and every automated test uses a fake GitHub.
+4. **Run one cycle**: `node ops/cli.mjs run docs-drift` (add `--rules-only` to switch the model off).
+
+SonarQube Cloud, Telegram, the phone page, Gmail, Calendar, Slack, Discord, running a night and troubleshooting are all in [docs/onboarding.md](docs/onboarding.md).
 
 ## The morning briefing and the Telegram assistant
 
