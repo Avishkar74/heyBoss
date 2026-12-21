@@ -156,9 +156,21 @@
     { id: "overnight", title: "Overnight" },
   ];
 
-  function joinTitles(titles) {
-    if (titles.length < 2) return titles.join("");
-    return titles.slice(0, -1).join(", ") + " and " + titles[titles.length - 1];
+  // What the page says for a section that has nothing in it: whole sentences, never the section titles strung together.
+  var EMPTY_SENTENCE = {
+    yourDay: "Nothing is recorded for your day.",
+    whileYouSlept: "Nothing is recorded from while you slept.",
+    highlights: "There are no highlights to show.",
+    overnight: "No overnight run is recorded.",
+  };
+  var DAY_SECTIONS_EMPTY = "Nothing else is recorded for today beyond the overnight run.";
+  var EMPTY_WINDOW_DETAIL = "No run, message or event is recorded in it.";
+
+  function emptyNoteFor(missingIds) {
+    if (missingIds.length === 0) return "";
+    var day = ["yourDay", "whileYouSlept", "highlights"];
+    if (missingIds.length === 3 && day.every(function (id) { return missingIds.indexOf(id) !== -1; })) return DAY_SECTIONS_EMPTY;
+    return missingIds.map(function (id) { return EMPTY_SENTENCE[id]; }).join(" ");
   }
 
   var SOURCE_WHAT = { run: "run", attestation: "attestation", chain: "chain head", calendar: "event", mail: "message" };
@@ -243,13 +255,13 @@
     });
     var present = {};
     sections.forEach(function (section) { present[section.id] = true; });
-    var emptyTitles = EXPECTED_SECTIONS.filter(function (entry) { return present[entry.id] !== true; }).map(function (entry) { return entry.title; });
+    var missingIds = EXPECTED_SECTIONS.filter(function (entry) { return present[entry.id] !== true; }).map(function (entry) { return entry.id; });
     return {
       greeting: greetingFor(now),
       day: formatDay(b.generatedAt),
       headline: { text: typeof verdict.text === "string" ? verdict.text : "", tone: tone },
       empty: rawSections[0] === undefined,
-      emptyNote: emptyTitles[0] === undefined ? "" : joinTitles(emptyTitles) + ": " + NOTHING_RECORDED.charAt(0).toLowerCase() + NOTHING_RECORDED.slice(1),
+      emptyNote: emptyNoteFor(missingIds),
       notComputed: overnight === null ? null : { count: overnight.count, words: wordsOf(overnight), detail: typeof overnight.detail === "string" ? overnight.detail : "" },
       sections: sections,
       unavailable: (Array.isArray(b.unavailable) ? b.unavailable : []).filter(isPlain).map(unavailableText),
@@ -358,7 +370,7 @@
     line.dataset.tone = headline.tone;
     nodes.push(line);
     if (v.empty) {
-      nodes.push(emptyState(doc, NOTHING_RECORDED, "Your day, While you slept, Highlights and Overnight have no lines for it."));
+      nodes.push(emptyState(doc, NOTHING_RECORDED, EMPTY_WINDOW_DETAIL));
     } else {
       if (isPlain(v.notComputed)) nodes.push(notComputedBlock(doc, v.notComputed));
       if (typeof v.emptyNote === "string" && v.emptyNote !== "") nodes.push(emptyState(doc, v.emptyNote, ""));

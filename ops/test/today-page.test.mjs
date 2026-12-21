@@ -136,7 +136,7 @@ test("a source that is not in the briefing is absent, and a card needs its secti
   // The absent sections are not drawn: no title, no box, no line. One note says nothing was recorded for them.
   assert.deepEqual(nodesWith(nightRoot, "section-title").map((node) => node.own), ["Overnight"]);
   assert.equal(nodesWith(nightRoot, "section").length, 1);
-  assert.ok(text.includes("Your day, While you slept and Highlights: nothing recorded for this window."));
+  assert.ok(text.includes("Nothing else is recorded for today beyond the overnight run."));
   assert.doesNotMatch(text, /mail|calendar|google|slack|discord/i);
 
   const onlyDay = { ...all, sections: [all.sections[0]] };
@@ -197,7 +197,7 @@ test("the empty briefing is the greeting, the verdict line and one deliberate em
   const view = page.briefingView(empty, new Date(2026, 11, 21, 7, 30));
   assert.equal(view.empty, true);
   const texts = textsOf(render(empty));
-  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text, page.NOTHING_RECORDED, "Your day, While you slept, Highlights and Overnight have no lines for it."]);
+  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text, page.NOTHING_RECORDED, "No run, message or event is recorded in it."]);
   assert.match(empty.verdict.text, /last 7 days/);
 });
 
