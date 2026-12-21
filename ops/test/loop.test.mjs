@@ -295,3 +295,96 @@ test("a settle that throws keeps the decision and the proposal, and says so", as
   assert.ok(log.some((e) => e.event === "proposal_settle_failed" && e.number === OPEN.number));
   assert.equal(verifyChain(attestFile).ok, true);
 });
+
+// ---- review fixes (prompt 151) ----
+
+/** An analyser that passes, leaves a pull request open, and breaks the attestation chain before the attest step. */
+function chainBreakingSonar(attestFile, { settle }) {
+  return {
+    analyze: async () => {
+      fs.appendFileSync(attestFile, '{"seq":1,"prev":"x","hash":"x"}\n');
+      return { ...(await sonarPassed.analyze()), proposal: { ...OPEN } };
+    },
+    settleProposal: settle,
+  };
+}
+
+function orderedSettle(order, { throws = false } = {}) {
+  return async () => {
+    order.push("close");
+    if (throws) throw new Error("boom");
+    order.push("delete");
+    return { ...SETTLED };
+  };
+}
+
+test("a chain that breaks at attest time closes the accepted proposal, close before delete, and rethrows the original", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  appendAttestation(attestFile, { n: 1 });
+  const order = [];
+  const sonar = chainBreakingSonar(attestFile, { settle: orderedSettle(order) });
+  await assert.rejects(go(repo, { attestFile, deps: loopDeps({ sonar }) }), (e) => e.code === "chain_broken" && /chain is broken/.test(e.message));
+  assert.deepEqual(order, ["close", "delete"]);
+});
+
+test("a settle that throws while the chain is broken never replaces the original error", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  appendAttestation(attestFile, { n: 1 });
+  const order = [];
+  const sonar = chainBreakingSonar(attestFile, { settle: orderedSettle(order, { throws: true }) });
+  await assert.rejects(go(repo, { attestFile, deps: loopDeps({ sonar }) }), (e) => e.code === "chain_broken");
+  assert.deepEqual(order, ["close"]);
+});
+
+test("a resumable attest failure does not close the accepted proposal", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const sonar = keepingSonar();
+  // Only the append of the attestation fails; the run log keeps its clock.
+  const now = () => {
+    if (new Error().stack.includes("appendAttestation")) throw new Error("clock failed");
+    return new Date().toISOString();
+  };
+  await assert.rejects(
+    runChore({ chore: fakeChore(), repo, config: makeConfig(), deps: loopDeps({ sonar }), runId: "run1", attestFile, now }),
+    (e) => e.message === "clock failed" && e.code === undefined,
+  );
+  assert.equal(sonar.calls.length, 0);
+});
+
+const readLog = (r) => fs.readFileSync(path.join(r.runDir, "log.ndjson"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const PARTIAL = { ...OPEN, closed: false, branchDeleted: true };
+
+test("a settle that stays partial is logged, noted and attested as it was confirmed", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  let calls = 0;
+  const sonar = keepingSonar({ settle: async () => { calls += 1; return { ...PARTIAL }; } });
+  const r = await go(repo, { attestFile, deps: loopDeps({ sonar, agents: fakeAgents({ approve: false }) }) });
+  assert.equal(r.decision, "reject");
+  assert.equal(calls, 2);
+  assert.equal(readChain(attestFile)[0].proposal.closed, false);
+  assert.ok(r.skipped.some((s) => s.reason === "proposal could not be settled"));
+  assert.ok(readLog(r).some((e) => e.event === "proposal_settle_failed" && e.number === OPEN.number));
+});
+
+test("a settle that fails once and then succeeds is fully settled, with no event and no note", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  let calls = 0;
+  const sonar = keepingSonar({ settle: async () => { calls += 1; return calls === 1 ? { ...PARTIAL } : { ...SETTLED }; } });
+  const r = await go(repo, { attestFile, deps: loopDeps({ sonar, agents: fakeAgents({ approve: false }) }) });
+  assert.equal(calls, 2);
+  assert.deepEqual(readChain(attestFile)[0].proposal, SETTLED);
+  assert.ok(!r.skipped.some((s) => s.reason === "proposal could not be settled"));
+  assert.ok(!readLog(r).some((e) => e.event === "proposal_settle_failed"));
+});
+
+test("a fully settled first call is made exactly once", async () => {
+  const repo = await makeRepo();
+  const sonar = keepingSonar();
+  await go(repo, { attestFile: tmpFile(), deps: loopDeps({ sonar, agents: fakeAgents({ approve: false }) }) });
+  assert.equal(sonar.calls.length, 1);
+});

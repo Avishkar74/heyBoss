@@ -39,6 +39,8 @@ function rig({
   const requests = [];
   const commands = [];
   const results = [];
+  // One ordered log shared by the fake GitHub (close) and the fake git runner (delete).
+  const calls = [];
   let polls = 0;
   let clock = 0;
   const fetchImpl = async (url, init = {}) => {
@@ -51,11 +53,15 @@ function rig({
     if (url.includes("/api/qualitygates/")) return reply({ projectStatus: { status: gate, conditions: [cond(gate)] } });
     if (url.includes("/issues/")) return reply({}, commentStatus);
     if (init.method === "POST") return reply({ number: 12, html_url: PR_URL, message: "SERVER BODY" }, openStatus);
-    if (init.method === "PATCH") return reply({}, closeStatus);
+    if (init.method === "PATCH") {
+      calls.push("close");
+      return reply({}, closeStatus);
+    }
     throw new Error(`unexpected url ${url}`);
   };
   const run = async (cmd, args, options) => {
     commands.push({ cmd, args, options });
+    if (args[2] === "--delete") calls.push("delete");
     const forced = gitResult(args);
     if (forced) return { stdout: "", stderr: "", ...forced };
     if (args[0] === "rev-parse") return { code: 0, stdout: `${HEAD}\n`, stderr: "" };
@@ -88,7 +94,7 @@ function rig({
   const order = () => [
     ...requests.map((r, i) => ({ i, what: `${r.init.method ?? "GET"} ${r.url}` })),
   ];
-  return { analyze, proposing, requests, commands, results, waits, github, pushes, order };
+  return { analyze, proposing, calls, requests, commands, results, waits, github, pushes, order };
 }
 
 const PUSH = ["push", "--no-follow-tags", "origin", "refs/heads/nightshift/run-1:refs/heads/nightshift/run-1"];
@@ -131,16 +137,8 @@ test("a failed verdict closes first, then deletes, and posts no comment", async 
   assert.deepEqual(methods, ["POST", "PATCH"]);
   assert.ok(r.github().every((g) => !g.url.includes("/comments")));
   assert.deepEqual(r.pushes(), [PUSH, DELETE]);
-  // closed before the branch was deleted
-  const closeAt = r.requests.findIndex((q) => q.init.method === "PATCH");
-  assert.ok(closeAt >= 0);
-  const log = [];
-  const o = rig({ gate: "ERROR" });
-  const origRun = o.commands;
-  await o.analyze();
-  assert.ok(origRun.length > 0);
-  log.push(origRun.findIndex((c) => c.args.includes("--delete")));
-  assert.ok(log[0] > 0);
+  // closed before the branch was deleted, in one log shared by the fake GitHub and the fake git
+  assert.deepEqual(r.calls.filter((c) => c === "close" || c === "delete"), ["close", "delete"]);
 });
 
 test("push, open, poll, fail, close and delete", async () => {
@@ -341,10 +339,8 @@ test("settleProposal closes first, then deletes, and is idempotent", async () =>
 test("settleProposal closes before it deletes", async () => {
   const seen = [];
   const r = rig({ gitResult: (args) => { if (args[2] === "--delete") seen.push("delete"); return undefined; } });
-  const origFetch = r.requests;
   await r.proposing.settleProposal({ proposal: PROPOSAL, wt: WT });
-  const patchAt = origFetch.findIndex((q) => q.init.method === "PATCH");
-  assert.equal(patchAt, 0);
+  assert.deepEqual(r.calls.filter((c) => c === "close" || c === "delete"), ["close", "delete"]);
   assert.deepEqual(seen, ["delete"]);
 });
 

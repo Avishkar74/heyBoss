@@ -307,15 +307,18 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     } else if (record.proposal && record.proposal.closed === false && decision !== "accept" && typeof sonar?.settleProposal === "function") {
       const outcome = await rec.step("settle", async () => {
         try {
-          const final = await sonar.settleProposal({ proposal: record.proposal, wt });
+          let final = await sonar.settleProposal({ proposal: record.proposal, wt });
+          // settleProposal never throws: a partial result is the signal. It is idempotent, so try the rest once more.
+          if (!fullySettled(final)) final = await sonar.settleProposal({ proposal: final ?? record.proposal, wt });
           return final ? { proposal: final } : { failed: true };
         } catch {
           return { failed: true };
         }
       });
+      const unsettled = !fullySettled(outcome.proposal);
       if (outcome.proposal) record.proposal = outcome.proposal;
-      else rec.log("proposal_settle_failed", { number: record.proposal.number });
-      if (!outcome.proposal) record.skipped = [...record.skipped, { id: record.candidate?.id ?? "?", reason: "proposal could not be settled" }];
+      if (unsettled) rec.log("proposal_settle_failed", { number: record.proposal.number });
+      if (unsettled) record.skipped = [...record.skipped, { id: record.candidate?.id ?? "?", reason: "proposal could not be settled" }];
     }
 
     // Attest while the commit still exists, then dispose of the work.
@@ -327,7 +330,19 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
         return entry;
       });
     } catch (error) {
-      if (error?.code === "chain_broken" && wt) await discard(repo, wt, env);
+      if (error?.code === "chain_broken") {
+        // A broken chain cannot be resumed: no attestation will ever follow, so an open pull request would be left
+        // behind with nothing recording it. Close it first. Any other attest error is resumable, and a resumed run
+        // attests from the recorded state, so closing the proposal behind its back would make that attestation lie.
+        if (record.proposal && record.proposal.closed === false && typeof sonar?.settleProposal === "function") {
+          try {
+            await sonar.settleProposal({ proposal: record.proposal, wt });
+          } catch {
+            // The original error matters more than a failed cleanup.
+          }
+        }
+        if (wt) await discard(repo, wt, env);
+      }
       throw error;
     }
 
@@ -374,6 +389,10 @@ function pickDecided(record) {
   const out = {};
   for (const key of DECIDED_KEYS) if (record[key] !== undefined) out[key] = record[key];
   return out;
+}
+
+function fullySettled(proposal) {
+  return proposal?.closed === true && proposal?.branchDeleted === true;
 }
 
 function attestationFields(record, wt) {
