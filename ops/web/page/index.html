@@ -2,13 +2,45 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Nightshift</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
 </head>
 <body>
-<main>
+<header class="top">
 <h1>Nightshift</h1>
-<p>The page is coming. The <a href="/dashboard/">dashboard</a> is available.</p>
+<p id="status" class="muted" role="status">Loading status.</p>
+</header>
+<main>
+<section class="panel" aria-labelledby="dash-title">
+<div class="panel-head">
+<h2 id="dash-title">Dashboard</h2>
+<div class="actions">
+<a class="button" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
+<button type="button" id="refresh">Refresh</button>
+</div>
+</div>
+<iframe id="dashboard" src="/dashboard/" title="Nightshift dashboard"></iframe>
+</section>
+<section class="panel" aria-labelledby="chat-title">
+<h2 id="chat-title">Ask about the last report</h2>
+<div id="log" class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+<form id="chat-form" class="chat-form" autocomplete="off">
+<input id="question" type="text" enterkeyhint="send" autocomplete="off" aria-label="Ask about the last report" maxlength="500">
+<button type="submit" id="send">Send</button>
+<button type="button" id="mic" aria-pressed="false">Microphone</button>
+</form>
+<p class="muted small">Try: what happened last night? why was it rejected? did the chain verify?</p>
+<p id="mic-note" class="small" role="status"></p>
+<div class="voice-row">
+<label class="check"><input type="checkbox" id="speak"> Read answers aloud</label>
+<button type="button" id="stop">Stop</button>
+</div>
+<p id="speak-note" class="small" role="status"></p>
+<p class="muted small">Voice uses your browser's own speech service; on many phones the audio is processed by the browser vendor. Text works without it.</p>
+</section>
 </main>
 </body>
 </html>
