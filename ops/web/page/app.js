@@ -226,7 +226,7 @@
   function briefingView(briefing, now) {
     var b = isPlain(briefing) ? briefing : {};
     var verdict = isPlain(b.verdict) ? b.verdict : {};
-    var tone = verdict.tone === "good" || verdict.tone === "bad" ? verdict.tone : "neutral";
+    var tone = verdict.tone === "good" || verdict.tone === "bad" || verdict.tone === "warn" ? verdict.tone : "neutral";
     var rawSections = Array.isArray(b.sections) ? b.sections : [];
     var sections = [];
     var overnight = null;

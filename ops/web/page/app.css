@@ -190,6 +190,7 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .headline { font-size: 20px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .headline[data-tone="good"] { color: var(--good); }
 .headline[data-tone="bad"] { color: var(--bad); }
+.headline[data-tone="warn"] { color: var(--warn); }
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .state-line { overflow-wrap: anywhere; }
 
