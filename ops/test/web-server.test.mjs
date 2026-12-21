@@ -154,9 +154,9 @@ test("?k= sets the cookie and redirects, then the cookie works", async () => {
   assert.equal(page.headers["content-security-policy"], "default-src 'self'; frame-ancestors 'self'");
   assert.equal(page.headers["x-content-type-options"], "nosniff");
   assert.equal(page.headers["referrer-policy"], "no-referrer");
-  // Optional files that do not exist are 404; anything else is 404 or 405.
-  assert.equal((await request(port, { target: "/app.js", headers: COOKIE })).status, 404);
-  assert.equal((await request(port, { target: "/app.css", headers: COOKIE })).status, 404);
+  // The page's script and styles exist now; anything else is 404 or 405.
+  assert.equal((await request(port, { target: "/app.js", headers: COOKIE })).status, 200);
+  assert.equal((await request(port, { target: "/app.css", headers: COOKIE })).status, 200);
   assert.equal((await request(port, { target: "/other", headers: COOKIE })).status, 404);
   assert.equal((await request(port, { method: "POST", target: "/", headers: COOKIE })).status, 405);
   assert.equal((await request(port, { target: "/api/chat", headers: COOKIE })).status, 405);
