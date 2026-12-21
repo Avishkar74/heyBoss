@@ -88,13 +88,6 @@
     return { text: text, note: note };
   }
 
-  // Height for the frame: its content height, never below the floor.
-  function fitFrameHeight(contentHeight, floor) {
-    var base = Math.max(0, Math.floor(floor) || 0);
-    var height = Math.ceil(Number(contentHeight));
-    return Number.isFinite(height) ? Math.max(base, height) : base;
-  }
-
   function appendCapped(list, item, max) {
     var next = Array.isArray(list) ? list.slice() : [];
     next.push(item);
@@ -125,7 +118,15 @@
 
   // ---- tabs: a missing or unknown hash is Today ----
   function tabFromHash(hash) {
-    return hash === "#reports" ? "reports" : "today";
+    return hash === "#reports" || (typeof hash === "string" && hash.indexOf("#reports/") === 0) ? "reports" : "today";
+  }
+
+  // The night id of "#reports/<id>", or "" (only plain ids: letters, digits, underscore, dot, hyphen).
+  function reportFromHash(hash) {
+    var text = typeof hash === "string" ? hash : "";
+    if (text.indexOf("#reports/") !== 0) return "";
+    var id = text.slice(9);
+    return /^[\w.-]+$/.test(id) ? id : "";
   }
 
   // ---- the briefing ----
@@ -341,9 +342,325 @@
     root.replaceChildren.apply(root, nodes);
   }
 
+  // ---- the Reports screen: the server sends every number, these functions only arrange and draw them ----
+  var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var NO_REPORTS = "No night reports yet. The first one appears after the first overnight run.";
+  var NO_PR_NOTHING_KEPT = "No pull request was opened, because nothing was kept.";
+  var NO_PR_RECORDED = "No pull request is recorded for this night.";
+  var OUTCOMES = {
+    kept: { word: "Kept", mark: "\u25cf" },
+    discarded: { word: "Discarded", mark: "\u2298" },
+    skipped: { word: "Examined, not attempted", mark: "\u25cc" },
+  };
+  var RESULT_MARKS = { "NOT COMPUTED": "\u25a0", FAIL: "\u2715", SKIPPED: "\u25cc" };
+  var CHAIN_MARKS = { verified: "\u2713", unanchored: "\u25cb", broken: "\u2715" };
+
+  function asText(value) {
+    return typeof value === "string" ? value : "";
+  }
+
+  function has(table, key) {
+    return Object.prototype.hasOwnProperty.call(table, key);
+  }
+
+  // "Sat 19 Dec" from "2026-12-19"; the text itself when it is not a date.
+  function formatNightDate(value) {
+    var parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(asText(value));
+    if (parts === null) return asText(value);
+    var d = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+    return DAYS[d.getUTCDay()] + " " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()];
+  }
+
+  // Local "HH:MM"; "" when the value is not a time.
+  function formatClock(value) {
+    var d = typeof value === "string" ? toDate(value) : null;
+    if (d === null) return "";
+    var two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return two(d.getHours()) + ":" + two(d.getMinutes());
+  }
+
+  // "7h 2m", "42m", "3m 05s", "45s"; "" for null, a non-number or anything not greater than zero.
+  function formatDuration(ms) {
+    if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
+    var seconds = Math.round(ms / 1000);
+    if (seconds <= 0) return "";
+    var h = Math.floor(seconds / 3600);
+    var m = Math.floor((seconds % 3600) / 60);
+    var s = seconds % 60;
+    if (h > 0) return h + "h " + m + "m";
+    if (m > 0) return s === 0 ? m + "m" : m + "m " + (s < 10 ? "0" : "") + s + "s";
+    return s + "s";
+  }
+
+  // One night of the list: the lines to draw. The pull request text is the server's.
+  function listCardView(item) {
+    var i = isPlain(item) ? item : {};
+    var pills = [String(i.kept) + " kept", String(i.discarded) + " discarded"];
+    if (isPlain(i.pullRequest) && asText(i.pullRequest.text) !== "") pills.push(i.pullRequest.text);
+    return {
+      id: String(i.id),
+      href: "#reports/" + String(i.id),
+      date: formatNightDate(i.date),
+      duration: formatDuration(i.durationMs),
+      verdict: asText(i.verdict),
+      pills: pills,
+    };
+  }
+
+  function reportListView(list, selectedId) {
+    var nights = isPlain(list) && Array.isArray(list.nights) ? list.nights : [];
+    return {
+      empty: nights[0] === undefined,
+      emptyText: NO_REPORTS,
+      selectedId: selectedId === undefined ? "" : String(selectedId),
+      cards: nights.filter(isPlain).map(listCardView),
+    };
+  }
+
+  // A plain object the detail is drawn from: values are copied, nothing is counted or decided here.
+  function detailView(detail) {
+    var d = isPlain(detail) ? detail : {};
+    var chain = isPlain(d.chain) ? d.chain : {};
+    var verdict = isPlain(d.verdict) ? d.verdict : {};
+    var tiles = isPlain(d.tiles) ? d.tiles : {};
+    var checks = isPlain(d.checks) ? d.checks : {};
+    var proof = isPlain(d.proof) ? d.proof : {};
+    var pr = isPlain(d.pullRequest) ? d.pullRequest : null;
+    var nc = isPlain(d.notComputed) ? d.notComputed : null;
+    var state = has(CHAIN_MARKS, chain.state) ? chain.state : "unanchored";
+    var tone = verdict.tone === "good" || verdict.tone === "bad" ? verdict.tone : "neutral";
+    var pills = [{ text: String(checks.passed) + " passed" }];
+    if (Number(checks.failed) > 0) pills.push({ text: String(checks.failed) + " failed" });
+    if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed" });
+    if (Number(checks.skipped) > 0) pills.push({ text: String(checks.skipped) + " skipped" });
+    return {
+      id: String(d.id),
+      chain: { state: state, mark: CHAIN_MARKS[state], text: asText(chain.text) },
+      date: formatNightDate(d.date),
+      time: formatClock(d.start),
+      duration: formatDuration(d.durationMs),
+      verdict: { text: asText(verdict.text), tone: tone },
+      empty: d.empty === true,
+      notComputed: nc === null ? null : { count: nc.count, words: wordsOf(nc), detail: asText(nc.detail) },
+      tiles: [
+        { label: "Kept", value: String(tiles.kept), sub: "changes kept" },
+        { label: "Discarded", value: String(tiles.discarded), sub: "changes discarded" },
+        { label: "Not proven", value: String(tiles.notProven), sub: asText(tiles.notProvenText) },
+      ],
+      pullRequest: pr === null ? null : { text: asText(pr.text), url: secureLink(pr.url) },
+      noPullRequest: Number(tiles.kept) === 0 ? NO_PR_NOTHING_KEPT : NO_PR_RECORDED,
+      changes: (Array.isArray(d.changes) ? d.changes : []).filter(isPlain).map(function (change) {
+        var outcome = has(OUTCOMES, change.outcome) ? OUTCOMES[change.outcome] : OUTCOMES.skipped;
+        return {
+          key: asText(change.key),
+          title: asText(change.title),
+          outcome: outcome.word,
+          mark: outcome.mark,
+          reason: asText(change.reason),
+          size: typeof change.size === "string" ? change.size : "",
+        };
+      }),
+      pills: pills,
+      attention: (Array.isArray(checks.attention) ? checks.attention : []).filter(isPlain).map(function (item) {
+        return {
+          mark: has(RESULT_MARKS, item.result) ? RESULT_MARKS[item.result] : "\u25cc",
+          result: asText(item.result),
+          name: asText(item.name),
+          evidence: typeof item.evidence === "string" && item.evidence !== "" ? item.evidence : "Not recorded",
+        };
+      }),
+      passedLabel: "Passed checks",
+      passedNames: (Array.isArray(checks.passedNames) ? checks.passedNames : []).map(String),
+      proof: {
+        proves: asText(proof.proves),
+        doesNotProve: asText(proof.doesNotProve),
+        facts: (Array.isArray(proof.facts) ? proof.facts : []).filter(isPlain).map(function (fact) {
+          return { key: asText(fact.key), value: typeof fact.value === "string" && fact.value !== "" ? fact.value : "Not recorded" };
+        }),
+      },
+    };
+  }
+
+  // The list column: one card per night, the selected one marked. Built with createElement and textContent only.
+  function renderReportList(doc, root, view) {
+    var v = isPlain(view) ? view : {};
+    var cards = Array.isArray(v.cards) ? v.cards : [];
+    if (v.empty || cards[0] === undefined) {
+      root.replaceChildren(make(doc, "p", "state-line", asText(v.emptyText) || NO_REPORTS));
+      return;
+    }
+    root.replaceChildren.apply(root, cards.map(function (c) {
+      var card = make(doc, "a", "night-card");
+      card.setAttribute("href", c.href);
+      if (c.id === v.selectedId) card.setAttribute("aria-current", "true");
+      var head = make(doc, "span", "night-head");
+      head.appendChild(make(doc, "span", "night-date", c.date));
+      if (c.duration !== "") head.appendChild(make(doc, "span", "night-duration", c.duration));
+      card.appendChild(head);
+      card.appendChild(make(doc, "span", "night-verdict", c.verdict));
+      var pills = make(doc, "span", "card-pills");
+      c.pills.forEach(function (text) { pills.appendChild(make(doc, "span", "pill", text)); });
+      card.appendChild(pills);
+      return card;
+    }));
+  }
+
+  function region(doc, name, title) {
+    var box = make(doc, "section", "region");
+    box.dataset.region = name;
+    box.appendChild(make(doc, "h3", "region-title", title));
+    return box;
+  }
+
+  function fullRecordLink(doc, className, text) {
+    var link = make(doc, "a", className, text);
+    link.setAttribute("href", "/dashboard/");
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener");
+    return link;
+  }
+
+  function renderChanges(doc, v) {
+    var box = region(doc, "changes", "What changed");
+    var grid = make(doc, "div", "changes-grid");
+    v.changes.forEach(function (change) {
+      var row = make(doc, "div", "change");
+      row.appendChild(make(doc, "span", "key", change.key));
+      var body = make(doc, "div", "change-body");
+      body.appendChild(make(doc, "p", "change-title", change.title));
+      var outcome = make(doc, "p", "change-outcome");
+      var mark = make(doc, "span", "mark", change.mark);
+      mark.setAttribute("aria-hidden", "true");
+      outcome.appendChild(mark);
+      outcome.appendChild(make(doc, "span", "word", change.outcome));
+      body.appendChild(outcome);
+      body.appendChild(make(doc, "p", "change-reason", change.reason));
+      if (change.size !== "") body.appendChild(make(doc, "p", "change-size fine muted", change.size));
+      row.appendChild(body);
+      grid.appendChild(row);
+    });
+    box.appendChild(grid);
+    return box;
+  }
+
+  function renderChecks(doc, v) {
+    var box = region(doc, "checks", "Checks");
+    var pills = make(doc, "div", "pills");
+    v.pills.forEach(function (pill) { pills.appendChild(make(doc, "span", "pill", pill.text)); });
+    box.appendChild(pills);
+    v.attention.forEach(function (item) {
+      var row = make(doc, "div", "attention");
+      var mark = make(doc, "span", "mark", item.mark);
+      mark.setAttribute("aria-label", item.result);
+      row.appendChild(mark);
+      var text = make(doc, "div", "attention-text");
+      text.appendChild(make(doc, "p", "attention-name", item.name));
+      text.appendChild(make(doc, "p", "attention-evidence fine muted", item.evidence));
+      row.appendChild(text);
+      box.appendChild(row);
+    });
+    if (v.passedNames[0] !== undefined) {
+      var details = make(doc, "details", "passed-checks");
+      details.appendChild(make(doc, "summary", "", v.passedLabel));
+      var list = make(doc, "ul", "passed-list");
+      v.passedNames.forEach(function (name) { list.appendChild(make(doc, "li", "", name)); });
+      details.appendChild(list);
+      box.appendChild(details);
+    }
+    return box;
+  }
+
+  function renderPullRequest(doc, v) {
+    var box = region(doc, "pull-request", "Pull request");
+    box.className = "region pr-card";
+    if (v.pullRequest === null) {
+      box.appendChild(make(doc, "p", "pr-none", v.noPullRequest));
+      return box;
+    }
+    var pills = make(doc, "div", "pills");
+    pills.appendChild(make(doc, "span", "pill", v.pullRequest.text));
+    box.appendChild(pills);
+    var actions = make(doc, "div", "section-actions");
+    if (v.pullRequest.url !== "") {
+      var open = make(doc, "a", "button", "Open pull request");
+      open.setAttribute("href", v.pullRequest.url);
+      open.setAttribute("target", "_blank");
+      open.setAttribute("rel", "noopener");
+      actions.appendChild(open);
+    }
+    actions.appendChild(fullRecordLink(doc, "button", "See the full record"));
+    box.appendChild(actions);
+    return box;
+  }
+
+  function renderProof(doc, v) {
+    var box = region(doc, "proof", "Proof");
+    box.appendChild(make(doc, "h4", "sub", "What the chain proves"));
+    box.appendChild(make(doc, "p", "proves", v.proof.proves));
+    box.appendChild(make(doc, "h4", "sub", "What it does not prove"));
+    box.appendChild(make(doc, "p", "does-not-prove", v.proof.doesNotProve));
+    var facts = make(doc, "dl", "facts");
+    v.proof.facts.forEach(function (fact) {
+      facts.appendChild(make(doc, "dt", "", fact.key));
+      facts.appendChild(make(doc, "dd", "", fact.value));
+    });
+    box.appendChild(facts);
+    box.appendChild(make(doc, "p", "")).appendChild(fullRecordLink(doc, "", "Open the full record"));
+    return box;
+  }
+
+  // The detail column, in this order: chain row, verdict, not-computed block, tiles, pull request, changes, checks, proof.
+  // An empty night is the chain row and the verdict line only.
+  function renderReportDetail(doc, root, view) {
+    var v = isPlain(view) ? view : {};
+    var head = make(doc, "div", "report-head");
+    var chip = make(doc, "span", "pill chain");
+    chip.dataset.state = v.chain.state;
+    var chainMark = make(doc, "span", "mark", v.chain.mark);
+    chainMark.setAttribute("aria-hidden", "true");
+    chip.appendChild(chainMark);
+    chip.appendChild(make(doc, "span", "chain-text", v.chain.text));
+    head.appendChild(chip);
+    head.appendChild(make(doc, "span", "when-date", v.date));
+    if (v.time !== "") head.appendChild(make(doc, "span", "when-time", v.time));
+    if (v.duration !== "") head.appendChild(make(doc, "span", "when-duration", v.duration));
+    var verdict = make(doc, "h2", "verdict", v.verdict.text);
+    verdict.setAttribute("title", v.verdict.text);
+    verdict.dataset.tone = v.verdict.tone;
+    var nodes = [head, verdict];
+    if (!v.empty) {
+      if (isPlain(v.notComputed)) {
+        var block = make(doc, "div", "not-computed");
+        block.appendChild(make(doc, "span", "count", v.notComputed.count));
+        block.appendChild(make(doc, "span", "words", v.notComputed.words));
+        block.appendChild(make(doc, "p", "detail", v.notComputed.detail));
+        nodes.push(block);
+      }
+      var tiles = make(doc, "div", "tiles");
+      tiles.dataset.region = "tiles";
+      v.tiles.forEach(function (tile) {
+        var box = make(doc, "div", "tile");
+        box.appendChild(make(doc, "span", "tile-label", tile.label));
+        box.appendChild(make(doc, "span", "tile-value", tile.value));
+        box.appendChild(make(doc, "span", "tile-sub fine muted", tile.sub));
+        tiles.appendChild(box);
+      });
+      nodes.push(tiles, renderPullRequest(doc, v), renderChanges(doc, v), renderChecks(doc, v), renderProof(doc, v));
+    }
+    root.replaceChildren.apply(root, nodes);
+  }
+
   var api = {
     nextTheme: nextTheme,
     tabFromHash: tabFromHash,
+    reportFromHash: reportFromHash,
+    formatDuration: formatDuration,
+    listCardView: listCardView,
+    reportListView: reportListView,
+    detailView: detailView,
+    renderReportList: renderReportList,
+    renderReportDetail: renderReportDetail,
     greetingFor: greetingFor,
     formatDay: formatDay,
     sourceText: sourceText,
@@ -359,7 +676,6 @@
     formatGenerated: formatGenerated,
     formatModelNote: formatModelNote,
     splitReply: splitReply,
-    fitFrameHeight: fitFrameHeight,
     appendCapped: appendCapped,
     MAX_MESSAGES: MAX_MESSAGES,
   };
@@ -371,10 +687,7 @@
 
   // ---- DOM wiring ------------------------------------------------------------
   var $ = function (id) { return document.getElementById(id); };
-  var generatedLine = $("generated");
   var modelNote = $("model-note");
-  var frameNote = $("frame-note");
-  var frame = $("dashboard");
   var log = $("log");
   var form = $("chat-form");
   var input = $("question");
@@ -621,13 +934,10 @@
     speakNote.textContent = "Voice output is not available in this browser; read the answers on screen";
   }
 
-  // ---- dashboard and status ----------------------------------------------------------------
-  var FRAME_FLOOR = 320;
+  // ---- status ----------------------------------------------------------------
   var lastStatus = null;
-  var frameObserver = null;
 
   function showStatus() {
-    generatedLine.textContent = formatGenerated(lastStatus, Date.now());
     modelNote.textContent = formatModelNote(lastStatus);
   }
 
@@ -639,57 +949,9 @@
       showStatus();
     } catch (error) {
       lastStatus = null;
-      generatedLine.textContent = "generated time is not available: the status request failed";
       modelNote.textContent = "Status is not available: the server did not answer, so it is not known whether model answers are on.";
     }
   }
-
-  // Size the frame to its content so the page scrolls once. The frame is same-origin; if it cannot be read, keep a fixed height with its own scroll and say so.
-  function fitFrame() {
-    try {
-      var doc = frame.contentDocument;
-      if (!doc || !doc.documentElement) throw new Error("no frame document");
-      frame.style.height = FRAME_FLOOR + "px";
-      frame.style.height = fitFrameHeight(doc.documentElement.scrollHeight, FRAME_FLOOR) + "px";
-      frameNote.textContent = "";
-    } catch (error) {
-      frame.scrolling = "yes";
-      frame.style.height = "70vh";
-      frameNote.textContent = "The dashboard could not be measured, so it scrolls inside its own box here; use Open full screen.";
-    }
-  }
-
-  function watchFrame() {
-    if (frameObserver) frameObserver.disconnect();
-    frameObserver = null;
-    fitFrame();
-    try {
-      var doc = frame.contentDocument;
-      if (typeof ResizeObserver === "function" && doc && doc.documentElement) {
-        frameObserver = new ResizeObserver(fitFrame);
-        frameObserver.observe(doc.documentElement);
-        if (doc.body) frameObserver.observe(doc.body);
-      }
-    } catch (error) {
-      // fitFrame already reported it.
-    }
-  }
-
-  frame.addEventListener("load", watchFrame);
-  window.addEventListener("resize", fitFrame);
-
-  $("refresh").addEventListener("click", function () {
-    try {
-      frame.contentWindow.location.reload();
-    } catch (error) {
-      frame.src = "/dashboard/";
-    }
-    loadStatus();
-    fitFrame();
-  });
-
-  setInterval(showStatus, 60000);
-  fitFrame();
 
   // ---- theme: light or dark, remembered under one key ----
   var themeButton = $("theme");
@@ -737,8 +999,9 @@
     Array.prototype.forEach.call(tabButtons, function (button) {
       button.setAttribute("aria-selected", button.dataset.tab === selected ? "true" : "false");
     });
-    if (writeHash && location.hash !== "#" + selected) location.hash = "#" + selected;
-    if (selected === "reports") fitFrame();
+    // A hash that already names this tab ("#reports/<id>") is left alone.
+    if (writeHash && tabFromHash(location.hash) !== selected) location.hash = "#" + selected;
+    if (selected === "reports") syncReports();
     else updateFade();
   }
 
@@ -746,6 +1009,126 @@
     button.addEventListener("click", function () { selectTab(button.dataset.tab, true); });
   });
   window.addEventListener("hashchange", function () { selectTab(tabFromHash(location.hash), false); });
+
+  // ---- reports: the list, and the night shown beside it (desktop) or instead of it (phone) ----
+  var reportsGrid = $("reports-grid");
+  var listBox = $("reports-list");
+  var detailBox = $("reports-detail");
+  var detailCol = $("reports-detail-col");
+  var reportsList = null;
+  var loadingList = false;
+  var shownId = "";
+  var detailToken = 0;
+  var wide = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 900px)") : null;
+
+  function stateNodes(text, action) {
+    var nodes = [make(document, "p", "state-line", text)];
+    if (action) {
+      var again = makeButton(document, "", "Try again");
+      again.dataset.action = action;
+      nodes.push(again);
+    }
+    return nodes;
+  }
+
+  function showDetailState(text, action) {
+    var nodes = stateNodes(text, action);
+    detailBox.replaceChildren.apply(detailBox, nodes);
+  }
+
+  function showListState(text, action) {
+    var nodes = stateNodes(text, action);
+    listBox.replaceChildren.apply(listBox, nodes);
+  }
+
+  async function loadDetail(id) {
+    detailToken += 1;
+    var mine = detailToken;
+    shownId = id;
+    showDetailState("Loading the reports.", null);
+    var failure = null;
+    var missing = false;
+    var data = null;
+    try {
+      var res = await fetch("/api/reports/" + encodeURIComponent(id), { credentials: "same-origin" });
+      if (res.ok) data = await res.json();
+      else if (res.status === 404) missing = true;
+      else failure = httpErrorMessage(res.status);
+    } catch (error) {
+      failure = httpErrorMessage(0);
+    }
+    if (mine !== detailToken) return;
+    if (missing) {
+      showDetailState("That night is not in the log.", null);
+      return;
+    }
+    if (failure === null && (!isPlain(data) || !isPlain(data.verdict) || !isPlain(data.chain))) failure = httpErrorMessage(503);
+    if (failure !== null) {
+      showDetailState(failure, "retry-detail");
+      return;
+    }
+    renderReportDetail(document, detailBox, detailView(data));
+    detailCol.scrollTop = 0;
+  }
+
+  // The night to show: the one in the hash; with none, the newest on the desktop and nothing on the phone.
+  function wantedId() {
+    var id = reportFromHash(location.hash);
+    if (id !== "" || !wide || !wide.matches || reportsList === null) return id;
+    var newest = Array.isArray(reportsList.nights) ? reportsList.nights[0] : undefined;
+    return isPlain(newest) ? String(newest.id) : "";
+  }
+
+  function syncReports() {
+    if (selected !== "reports") return;
+    if (reportsList === null) {
+      if (!loadingList) loadReports();
+      return;
+    }
+    var id = wantedId();
+    reportsGrid.dataset.mode = reportFromHash(location.hash) !== "" ? "detail" : "list";
+    renderReportList(document, listBox, reportListView(reportsList, id));
+    if (id === "") {
+      detailToken += 1;
+      shownId = "";
+      detailBox.replaceChildren();
+      return;
+    }
+    if (id !== shownId) loadDetail(id);
+    if (reportFromHash(location.hash) !== "") window.scrollTo(0, 0);
+  }
+
+  async function loadReports() {
+    loadingList = true;
+    showListState("Loading the reports.", null);
+    var failure = null;
+    var data = null;
+    try {
+      var res = await fetch("/api/reports", { credentials: "same-origin" });
+      if (res.ok) data = await res.json();
+      else failure = httpErrorMessage(res.status);
+    } catch (error) {
+      failure = httpErrorMessage(0);
+    }
+    if (failure === null && (!isPlain(data) || !Array.isArray(data.nights))) failure = httpErrorMessage(503);
+    loadingList = false;
+    if (failure !== null) {
+      showListState(failure, "retry-list");
+      return;
+    }
+    reportsList = data;
+    shownId = "";
+    syncReports();
+  }
+
+  document.getElementById("view-reports").addEventListener("click", function (event) {
+    var target = event.target && event.target.closest ? event.target.closest("button") : null;
+    if (!target) return;
+    if (target.id === "reports-back") location.hash = "#reports";
+    else if (target.dataset.action === "retry-list") loadReports();
+    else if (target.dataset.action === "retry-detail") loadDetail(shownId);
+  });
+  if (wide && typeof wide.addEventListener === "function") wide.addEventListener("change", syncReports);
 
   // ---- suggestion chips: the fade at the right edge goes away at the end of the row ----
   var chipsRow = document.querySelector(".chips");

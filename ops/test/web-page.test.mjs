@@ -23,16 +23,18 @@ vm.runInNewContext(js, sandbox);
 const page = sandbox.module.exports;
 const count = (text, pattern) => (text.match(pattern) ?? []).length;
 
-test("the HTML has the viewport, the controls and the frame", () => {
+test("the HTML has the viewport, the controls and the reports regions", () => {
   assert.match(html, /<meta name="viewport" content="[^"]*width=device-width[^"]*initial-scale=1[^"]*viewport-fit=cover/);
   assert.equal(count(html, /<input[^>]*type="text"/g), 1);
   assert.match(html, /<input[^>]*type="text"[^>]*enterkeyhint="send"[^>]*autocomplete="off"[^>]*aria-label="Ask about this morning"/);
   assert.equal(count(html, />Send<\/button>/g), 1);
   assert.equal(count(html, /id="mic"/g), 1);
-  assert.equal(count(html, /<iframe/g), 1);
-  assert.match(html, /<iframe[^>]*src="\/dashboard\/"[^>]*title="DevPal dashboard"/);
-  assert.match(html, /<a[^>]*href="\/dashboard\/"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Open full screen</);
-  assert.match(html, />Refresh<\/button>/);
+  // The Reports tab no longer embeds the dashboard: no frame, no Open full screen link, one Refresh (Today's).
+  assert.equal(count(html, /<iframe/g), 0);
+  assert.equal(count(html, />Refresh<\/button>/g), 1);
+  assert.match(html, /id="briefing-refresh"[^>]*>Refresh<\/button>/);
+  assert.match(html, /id="reports-list"/);
+  assert.match(html, /id="reports-detail"/);
   assert.match(html, /role="log"[^>]*aria-live="off"/);
   assert.match(html, /<main>/);
 });
@@ -57,7 +59,8 @@ test("no external resource and no forbidden constructs", () => {
 
 test("the HTML references only /app.js and /app.css", () => {
   const refs = [...html.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((m) => m[1]);
-  const allowed = new Set(["/app.js", "/app.css", "/dashboard/"]);
+  // /dashboard/ is no longer linked from the HTML: the script draws the links to it.
+  const allowed = new Set(["/app.js", "/app.css"]);
   for (const ref of refs) assert.ok(allowed.has(ref), ref);
   assert.ok(refs.includes("/app.js") && refs.includes("/app.css"));
   assert.equal(count(html, /<script/g), 1);
@@ -148,17 +151,10 @@ test("splitReply keeps the text and a note only when it is a non-empty string", 
   assert.deepEqual({ ...page.splitReply(null) }, { text: "", note: null });
 });
 
-test("fitFrameHeight follows the content and never goes under the floor", () => {
-  assert.equal(page.fitFrameHeight(1800.2, 320), 1801);
-  assert.equal(page.fitFrameHeight(100, 320), 320);
-  assert.equal(page.fitFrameHeight(undefined, 320), 320);
-  assert.equal(page.fitFrameHeight(NaN, 320), 320);
-});
-
 test("phone layout rules are present in the files", () => {
-  // Open full screen is hidden by a max-width query.
-  assert.match(html, /<a class="button open-full"[^>]*>Open full screen</);
-  assert.match(css, /@media \(max-width: \d+px\)\s*\{[^@]*\.open-full\s*\{\s*display:\s*none/);
+  // The frame and its Open full screen link are gone (the Reports screen draws the night itself).
+  assert.doesNotMatch(html, /open-full|Open full screen/);
+  assert.doesNotMatch(css, /open-full/);
   // Stop reading, never the bare Stop.
   assert.match(html, />Stop reading<\/button>/);
   assert.doesNotMatch(html, />Stop<\/button>/);
@@ -179,20 +175,16 @@ test("phone layout rules are present in the files", () => {
   assert.match(html, /<form id="chat-form" class="composer"/);
   assert.match(html, /<form[\s\S]*id="stop"[\s\S]*<\/form>/);
   assert.doesNotMatch(js, /scrollIntoView/);
-  // One scroll: the frame has scrolling=no and the script sets its height through the style property.
-  assert.match(html, /<iframe[^>]*scrolling="no"/);
-  assert.match(js, /frame\.style\.height\s*=/);
+  // No frame: no frame fitting, no iframe rule.
+  assert.doesNotMatch(js, /frame|fitFrame/i);
+  assert.doesNotMatch(css, /iframe/);
   assert.match(js, /ResizeObserver/);
-  assert.match(js, /addEventListener\("load"/);
   assert.doesNotMatch(css, /height:\s*60vh/);
-  for (const [, body] of css.matchAll(/iframe[^{]*\{([^}]*)\}/g)) {
-    assert.doesNotMatch(body.replace(/min-height:[^;]*;/g, ""), /height:/);
-  }
   // Note beneath the text, small and muted; header wording.
   assert.match(css, /\.note\s*\{[^}]*font-size:\s*12px[^}]*color:\s*var\(--muted\)/);
   assert.match(html, /<h2 id="chat-title">Ask about this morning<\/h2>/);
   assert.doesNotMatch(html, /Dashboard generated|model answers on/);
-  assert.match(html, /id="generated"/);
+  assert.doesNotMatch(html, /id="generated"|id="frame-note"/);
   assert.match(html, /id="model-note"/);
   assert.doesNotMatch(css, /@import|url\(/);
 });

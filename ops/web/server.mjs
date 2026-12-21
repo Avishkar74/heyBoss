@@ -15,6 +15,8 @@ import { respond } from "../assistant/respond.mjs";
 import { toSpeech } from "../assistant/answers.mjs";
 import { modelKeyPresent } from "../assistant/model-answer.mjs";
 import { generate } from "../dashboard/generate.mjs";
+import { collect, NOT_RECORDED } from "../dashboard/collect.mjs";
+import { reportDetail, reportList } from "../dashboard/reports.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { stripControls } from "../report/morning.mjs";
 import { loadEnvFile } from "../report/envfile.mjs";
@@ -320,6 +322,26 @@ export function createWebServer({
     }
   }
 
+  // ---- reports ---------------------------------------------------------------
+  // Built from collect() on every request; a missing log is an empty one, not an error.
+  function reports(res, id) {
+    try {
+      const model = fs.existsSync(attestationsFile)
+        ? collect({ runsDir: runs, attestationsFile })
+        : { chain: [], anchor: NOT_RECORDED, entries: [], nights: [] };
+      if (id === null) {
+        log("web: reports list");
+        return json(res, 200, cleanDeep(reportList(model, { now: now() })));
+      }
+      const detail = reportDetail(model, id, { now: now() });
+      if (detail === null) return plain(res, 404, "Not found.");
+      log(`web: reports night ${clean(id)}`);
+      return json(res, 200, cleanDeep(detail));
+    } catch {
+      return json(res, 500, { error: "The reports could not be read right now." });
+    }
+  }
+
   // ---- routing ---------------------------------------------------------------
   function isAuthorized(req) {
     return sameToken(cookieValue(req.headers.cookie, COOKIE), token);
@@ -365,6 +387,18 @@ export function createWebServer({
     if (rawPath === "/api/briefing") {
       if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
       return briefing(res, query);
+    }
+    if (rawPath === "/api/reports" || rawPath.startsWith("/api/reports/")) {
+      if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
+      if (rawPath === "/api/reports") return reports(res, null);
+      let id;
+      try {
+        id = decodeURIComponent(rawPath.slice("/api/reports/".length));
+      } catch {
+        return plain(res, 404, "Not found.");
+      }
+      if (!/^[\w.-]+$/.test(id)) return plain(res, 404, "Not found.");
+      return reports(res, id);
     }
     if (rawPath === "/api/chat") {
       if (method !== "POST") return plain(res, 405, "Method not allowed.", { Allow: "POST" });

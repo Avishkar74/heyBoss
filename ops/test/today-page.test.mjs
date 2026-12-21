@@ -208,11 +208,11 @@ test("no second source of counts: the numbers are the briefing's, and the script
     const expected = [String(n.passed), String(n.notComputed), "41", "2", ...(n.failed > 0 ? [String(n.failed)] : [])].sort();
     assert.deepEqual(numbers, expected);
   }
-  // The script talks to four paths only.
+  // The script fetches five paths (the report night is /api/reports/ plus an encoded id); /dashboard/ is only linked to.
   const fetched = [...js.matchAll(/fetch\(\s*"([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/status"]);
+  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/reports", "/api/reports/", "/api/status"]);
   const paths = new Set([...js.matchAll(/"(\/(?:api|dashboard)[^"]*)"/g)].map((m) => m[1]));
-  for (const p of paths) assert.ok(["/api/briefing", "/api/chat", "/api/status", "/dashboard/"].includes(p), p);
+  for (const p of paths) assert.ok(["/api/briefing", "/api/chat", "/api/reports", "/api/reports/", "/api/status", "/dashboard/"].includes(p), p);
   // Guard: a number a person reads must be a value of the briefing, never a length or a filtered count.
   assert.doesNotMatch(js, /\b(?:lines|sections)\.length/);
   assert.doesNotMatch(js, /\.filter\([^)]*\)\.length/);
@@ -323,8 +323,11 @@ test("the HTML facts of the shell", () => {
   assert.match(html, /id="view-today"/);
   assert.match(html, /id="view-reports"[^>]*hidden/);
   const reports = html.slice(html.indexOf('id="view-reports"'), html.indexOf("</main>"));
-  assert.equal((reports.match(/<iframe/g) ?? []).length, 1);
-  assert.equal((html.match(/<iframe/g) ?? []).length, 1);
+  // The Reports view holds a list region and a detail region, and no frame.
+  assert.equal((reports.match(/<iframe/g) ?? []).length, 0);
+  assert.equal((html.match(/<iframe/g) ?? []).length, 0);
+  assert.match(reports, /id="reports-list"/);
+  assert.match(reports, /id="reports-detail"/);
   for (const id of ["theme", "today-date", "briefing-refresh", "log", "answer", "chat-form"]) assert.match(html, new RegExp(`id="${id}"`), id);
   // The Listen button is part of the rendered card, so it is created by the script, once.
   assert.match(js, /setAttribute\("id", "listen"\)/);
@@ -345,6 +348,7 @@ test("the theme helper and the storage rule", () => {
   assert.equal(page.tabFromHash("#today"), "today");
   assert.equal(page.tabFromHash(""), "today");
   assert.equal(page.tabFromHash("#nonsense"), "today");
+  assert.equal(page.tabFromHash("#reports/night-1"), "reports");
   const uses = [...js.matchAll(/localStorage(.{0,40})/g)].map((m) => m[1]);
   assert.ok(uses.length >= 2);
   for (const use of uses) assert.match(use, /^\.(?:get|set)Item\("devpal-theme"[,)]/);

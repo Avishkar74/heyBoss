@@ -129,6 +129,7 @@ test("no token, or a wrong one, is 401 on every route", async () => {
   const routes = [
     ["GET", "/"], ["GET", "/app.js"], ["GET", "/app.css"], ["GET", "/api/status"], ["POST", "/api/chat"],
     ["GET", "/dashboard/"], ["GET", "/dashboard/index.html"], ["GET", "/nothing"], ["DELETE", "/"],
+    ["GET", "/api/reports"], ["GET", "/api/reports/night-20261220-r1"],
   ];
   for (const [method, target] of routes) {
     for (const headers of [{}, { cookie: "ns_k=wrong" }, { cookie: `other=${TOKEN}` }]) {
@@ -619,6 +620,111 @@ test("/api/briefing: the access token and secrets in mail text never reach the r
   assert.ok(!res.text.includes(TOKEN));
   assert.ok(!res.text.includes(KEY));
   assert.ok(res.text.includes("[redacted]") || !res.text.includes("open"));
+});
+
+// A runs directory the collector accepts (nightRuns above is thinner than the dashboard reads): one rejected run
+// with a pull request and an uncomputed check, a minute after its session was created.
+function reportRuns() {
+  const runs = path.join(tmp("ns-web-report-"), "runs");
+  const runId = "night-20261220-r1-c1";
+  fs.mkdirSync(path.join(runs, "night-20261220-r1"), { recursive: true });
+  fs.writeFileSync(path.join(runs, "night-20261220-r1", "state.json"), JSON.stringify({ status: "done", createdAt: "2026-12-20T12:58:00.000Z", steps: {} }));
+  const stages = [{ name: "scope", status: "passed", detail: "ok" }, { name: "static-analysis", status: "unavailable", detail: "none" }];
+  appendAttestation(
+    path.join(runs, "attestations.jsonl"),
+    { runId, chore: "fake-chore", candidate: { id: "c-1", title: "Tidy notes" }, baseCommit: "ab".repeat(20), gate: { pass: false, digest: "e".repeat(64), stages }, decision: "reject", reason: "gate red", proposal: { number: 7, url: "https://github.com/o/r/pull/7", closed: false } },
+    () => "2026-12-20T12:59:00.000Z",
+  );
+  return runs;
+}
+
+// ---- /api/reports ------------------------------------------------------------------------------------
+const reportsGet = (port, target = "/api/reports", headers = COOKIE) => request(port, { target, headers });
+
+test("/api/reports and /api/reports/<id>: 401 without the cookie, JSON with it, cached never", async () => {
+  const { port, logs } = await boot({ runs: reportRuns() });
+  for (const target of ["/api/reports", "/api/reports/night-20261220-r1"]) assert.equal((await reportsGet(port, target, {})).status, 401, target);
+
+  const list = await reportsGet(port);
+  assert.equal(list.status, 200);
+  assert.match(list.headers["content-type"], /^application\/json/);
+  assert.equal(list.headers["cache-control"], "no-store");
+  const body = JSON.parse(list.text);
+  assert.equal(body.generatedAt, NOW);
+  assert.deepEqual(body.nights.map((n) => n.id), ["night-20261220-r1"]);
+  assert.deepEqual(body.nights[0].pullRequest, { number: 7, url: "https://github.com/o/r/pull/7", state: "open", text: "Pull request #7 open" });
+  assert.equal(body.nights[0].notComputed, 1);
+
+  const one = await reportsGet(port, "/api/reports/night-20261220-r1");
+  assert.equal(one.status, 200);
+  assert.equal(one.headers["cache-control"], "no-store");
+  const detail = JSON.parse(one.text);
+  assert.equal(detail.id, "night-20261220-r1");
+  assert.equal(detail.durationMs, 60000);
+  assert.equal(detail.notComputed.text, "1 check not computed");
+  assert.deepEqual(detail.changes.map((c) => [c.key, c.outcome]), [["CHANGE", "discarded"]]);
+  assert.deepEqual(logs.filter((line) => line.startsWith("web: reports")), ["web: reports list", "web: reports night night-20261220-r1"]);
+});
+
+test("/api/reports: only GET is allowed, and a bad or unknown id is 404", async () => {
+  const { port } = await boot({ runs: reportRuns() });
+  for (const target of ["/api/reports", "/api/reports/night-20261220-r1"]) {
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      const res = await request(port, { method, target, headers: COOKIE });
+      assert.equal(res.status, 405, `${method} ${target}`);
+      assert.equal(res.headers.allow, "GET");
+    }
+  }
+  for (const target of ["/api/reports/nope", "/api/reports/", "/api/reports/a%20b", "/api/reports/a%2Fb", "/api/reports/%E0%A4%A", "/api/reports/night-20261220-r1/x", "/api/reports/.."]) {
+    const res = await reportsGet(port, target);
+    assert.equal(res.status, 404, target);
+    assert.equal(res.text, "Not found.\n", target);
+  }
+});
+
+test("/api/reports: an empty or missing log gives no nights, a broken one the fixed 500", async () => {
+  const empty = await boot({ runs: emptyRuns() });
+  const none = await reportsGet(empty.port);
+  assert.equal(none.status, 200);
+  assert.deepEqual(JSON.parse(none.text), { generatedAt: NOW, nights: [] });
+  assert.equal((await reportsGet(empty.port, "/api/reports/anything")).status, 404);
+
+  const missing = path.join(tmp("ns-web-missing-"), "runs");
+  const absent = await boot({ runs: missing });
+  assert.deepEqual(JSON.parse((await reportsGet(absent.port)).text), { generatedAt: NOW, nights: [] });
+
+  const broken = emptyRuns();
+  fs.writeFileSync(path.join(broken, "attestations.jsonl"), "{not json\n");
+  const bad = await boot({ runs: broken });
+  for (const target of ["/api/reports", "/api/reports/x"]) {
+    const res = await reportsGet(bad.port, target);
+    assert.equal(res.status, 500, target);
+    assert.deepEqual(JSON.parse(res.text), { error: "The reports could not be read right now." });
+  }
+});
+
+test("/api/reports: the access token and secrets in a record never reach the response or the log", async () => {
+  const runs = reportRuns();
+  const file = path.join(runs, "attestations.jsonl");
+  appendAttestation(file, { runId: "night-20261220-r1-c2", chore: "fake-chore", candidate: { id: "c-2", title: `Open ${TOKEN}` }, gate: { pass: false, digest: "f".repeat(64), stages: [{ name: "scope", status: "passed", detail: `key ${KEY} token ${TOKEN}` }, { name: "sonar", status: "unavailable", detail: `leak ${TOKEN}` }] }, decision: "reject", reason: `gate red: ${TOKEN} ${KEY}` }, () => "2026-12-20T12:59:30.000Z");
+  const { port, logs } = await boot({ runs });
+  for (const target of ["/api/reports", "/api/reports/night-20261220-r1"]) {
+    const res = await reportsGet(port, target);
+    assert.equal(res.status, 200, target);
+    assert.ok(!res.text.includes(TOKEN), target);
+    assert.ok(!res.text.includes(KEY), target);
+  }
+  assert.ok((await reportsGet(port, "/api/reports/night-20261220-r1")).text.includes("[redacted]"));
+  assert.ok(logs.every((line) => !line.includes(TOKEN) && !line.includes(KEY)));
+});
+
+test("/dashboard/ routes are unchanged by the reports routes", async () => {
+  const { port } = await boot();
+  const index = await request(port, { target: "/dashboard/", headers: COOKIE });
+  assert.equal(index.status, 200);
+  assert.match(index.headers["content-type"], /^text\/html/);
+  assert.equal((await request(port, { target: "/dashboard", headers: COOKIE })).status, 302);
+  assert.equal((await request(port, { method: "POST", target: "/dashboard/", headers: COOKIE })).headers.allow, "GET");
 });
 
 test("/api/briefing: only GET is allowed", async () => {
