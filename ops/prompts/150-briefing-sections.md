@@ -1,0 +1,63 @@
+Build the structured briefing: one module that produces the briefing as DATA, with a source for every line, and make the existing text renderers read from it. This is the data the Today screen will render. Code and tests only. Do NOT rename any user-facing product name in this prompt (a later prompt does that); every existing user-facing string stays word for word. Read `ops/report/morning.mjs` (especially `buildReport`, `analyseRun`, the briefing helpers `verdict`, `countsLine`, `attemptLines`, `countedLines`, `recoveredLine`, `chainStatus`, `briefing`, `renderPlainText`, and the item shape with its `evidence`), `ops/report/sources.mjs` (`collectOvernight`, `makeItem`, what a source result looks like: `{ source, status, reason, items: [{ at, who, text, ref }] }`, with `ref` like `gmail:<id>` and `calendar:<id>`), `ops/report/window.mjs`, `ops/assistant/answers.mjs`, `ops/assistant/respond.mjs`, `ops/assistant/telegram-listener.mjs`, `ops/report/adapters/*.mjs` and the existing tests `ops/test/briefing-text.test.mjs`, `morning.test.mjs`, `sources.test.mjs`, `assistant-answers.test.mjs`, `respond.test.mjs`, `report-findings.test.mjs` before you change anything.
+
+## 1. The module `ops/report/briefing.mjs`
+
+`export function buildBriefing({ report, sources = report?.sources ?? [], timeZone, now } = {})` returns, with no network and no model:
+
+```
+{ generatedAt, window: { since, until }, note, verdict: { text, tone },
+  sections: [ { id, title, lines: [ { text, source: { kind, label, ref } } ] } ],
+  unavailable: [ { kind, reason } ] }
+```
+
+- `report` is what `buildMorningReport` / `buildRecentReport` return today. `sources` is the array `collectOvernight` returns (may be empty or absent). `generatedAt` and `window` come from the report; `note` is `report.note` or null (the window footnote the assistant adds when it fell back to an earlier session). `timeZone` is an IANA name used to print calendar times; default the machine's own (`Intl.DateTimeFormat().resolvedOptions().timeZone`); tests pass `"UTC"`.
+- `source.kind` is one of `run`, `attestation`, `chain`, `calendar`, `mail`. `label` is what a person reads: `Calendar`, `Mail`, `Night report, 20 Dec` (the window's end day, from the report, `D Mon` with the English month abbreviation), `Chain, 33 records`, `Attestation 12`. `ref` is the id the thing can be found by: a runId, an attestation seq (as a string), a calendar event id (the part after `calendar:`), a mail message id (the part after `gmail:`), and for the chain the first 12 characters of its head hash, or the string `attestations.jsonl` when the chain has no head.
+- Sections in this order and with these ids and titles: `yourDay` "Your day", `whileYouSlept` "While you slept", `highlights` "Highlights", `overnight` "Overnight".
+- RULES. A line exists only if its source exists: every line's `ref` must resolve against the inputs (build the sets of known run ids, attestation seqs, calendar ids and mail ids from the report and the sources, and drop any candidate line whose ref is not in them; never show a line without a resolvable ref). Known run ids are exactly: `report.integrity.attested[].runId`, `report.sections.ran[].runId` and `report.sessions[].sessionId`. No line's text comes from a model. A section whose source is not configured (source status `skipped`) is ABSENT, not empty; a section with no lines is absent too. A source whose status is `failed` adds `{ kind, reason }` to `unavailable` (its section is absent) and nothing else.
+
+### yourDay (kind `calendar`)
+One line per item of the `calendar` source result with status `ok`, in the order given: text `<HH:MM> <summary>` in `timeZone` (24-hour), or `All day: <summary>` when `at` is a date without a time; source `{ kind: "calendar", label: "Calendar", ref: <event id> }`. The calendar source returns the day ahead (its own range); say so in a comment. Items without a `ref` are dropped.
+
+### whileYouSlept (kind `mail`)
+From the `gmail` source result with status `ok` and at least one item. First line: `<n> message(s) while you slept.` (`1 message`, `4 messages`; if the source's `reason` says some were not shown, `at least <n> messages`), ref = the newest message's id, label `Mail`. Then one line per sender, most messages first (ties: newest first), at most 5: `<Sender>: <k> message(s)`, ref = that sender's newest message id. If more senders remain, one more line `and <m> more sender(s)` with the newest remaining message's id as ref. A sender is shown as the display name only (`Name <a@b.c>` becomes `Name`, `"Name" <a@b.c>` becomes `Name`; a bare address stays as is). Messages without a ref are dropped from every count.
+
+### highlights (kind `mail`)
+The mail lines worth showing, chosen by a fixed rule written in the code and stated in a comment above it, never by a model. A message is a highlight when EITHER (a) its sender's address, or display name, equals the organizer (`who`) of any calendar item in the same briefing (case-insensitive), OR (b) its subject (the text before ` — `) or snippet matches, as whole words, case-insensitive, one of this fixed list: `urgent`, `asap`, `deadline`, `due`, `overdue`, `action required`, `invoice`, `payment`, `security alert`, `verify`, `interview`, `offer`, `expires`. Newest first, at most 5. Text `<Sender>: <subject>` (subject cut at 100 characters), ref = the message id, label `Mail`. Export the word list as a frozen constant `HIGHLIGHT_WORDS` so tests and the page can name it.
+
+### overnight (what the repo did)
+Built from the SAME helper functions the text briefing uses today: move `verdict`, `countsLine`, `attemptLines`, `countedLines`, `recoveredLine`, `needLine` and `chainStatus` out of `morning.mjs` into this module (or a small shared file), keep `chainStatus` exported from `morning.mjs` too (`ops/assistant/answers.mjs` imports it), and keep every sentence they produce word for word. Lines, in this order, each with a source:
+1. counts line (`runs 18, accepted 0, rejected 18.`): kind `run`, label `Night report, <day>`, ref = the first run id of the window; absent when the window has no runs.
+2. the chain line (`chainStatus`): kind `chain`, label `Chain, <n> records`; present when the chain has entries or reports a problem.
+3. one line per attempt group (what was kept or rejected): kind `run`, ref = that group's first run id.
+4. the pull request, if one exists: for every run in the window whose attestation carries a `proposal` (see below), one line, kind `attestation`, label `Attestation <seq>`, ref = the seq: `Pull request #<n> is open for you to review and merge: <url>` when `closed` is false, and `Pull request #<n> was opened to get an analysis and closed: <url>` when `closed` is true. Several runs with the same outcome are grouped like the attempts lines, one line with a count.
+5. `Needs you`, `Went wrong` and the recovered note lines: kind `run`, ref = the item's runId; an item with no resolvable run id is dropped (the verdict and the chain line still say plainly when the report could not be built or the chain is broken).
+
+`verdict.text` is exactly today's `verdict(report)`; `verdict.tone` is `bad` when the chain is not verified, any run failed or did not finish, or the report could not be built; else `good` when at least one change was accepted; else `neutral`.
+
+### The empty case
+If after all of the above there are NO sections at all, the whole briefing is one line: `verdict.text` = `Nothing was recorded for <since> to <until>.` with the two times as `YYYY-MM-DD HH:MM UTC` (or the word `unbounded` for a missing end), tone `neutral`, `sections: []`. If the chain line exists but the window has no runs, keep today's verdict `Nothing ran in this window.` and the overnight section with just the chain line.
+
+## 2. Report builder: carry the proposal
+
+`morning.mjs` `analyseRun` indexes the chain entry of each run. Carry the attested entry's `proposal` (`{ number, url, closed, branchDeleted }` or null; older entries have none, treat that as null) in each run item's `evidence` as `proposal`, and keep every other field of the report exactly as it is. The Markdown renderer's output must not change.
+
+## 3. Text renderers read from the object
+
+Add `renderBriefingText(briefing)` in `briefing.mjs` and make `renderPlainText(report)` in `morning.mjs` call `buildBriefing({ report })` and `renderBriefingText`. Keep the `testMessage` early return, keep `report.note` as the footnote after a blank line, keep `ASK_LINE` as the last line. The text is: `verdict.text`, then every section's lines in order, then the ask line. Section titles are printed as their own line ONLY when the briefing has more than one section (so a briefing with only `overnight` is byte-identical to today's text). In the empty case the text is the single line and nothing else, with no ask line. Lines of `unavailable` print as a final footnote line each: `Mail could not be read: <reason>.` / `Calendar could not be read: <reason>.`.
+Every existing text-output test must still pass UNCHANGED, with these exceptions only, which you must list: the old "no runs" text that printed a `runs 0, accepted 0, rejected 0.` counts line (the counts line now needs a run to point at), and the all-empty case (now the single line). Do not weaken an assertion; change an expectation only where the text changed for exactly these two reasons, and list each one.
+`renderPlainText` stays the one entry point used by the Telegram adapter, the dry-run adapter, the assistant listener, `respond.mjs`, `answers.mjs` (summary topic) and the CLI, so all of them now read from the briefing object. `answers.mjs` `chainLine` keeps using `chainStatus`. Do not change `ops/cli.mjs` and do NOT wire `collectOvernight` into any command or into the web server or the assistant: no network or Google call may be added to any code path in this change.
+
+## 4. Tests (new file `ops/test/briefing.test.mjs`, plus what the changes above need)
+
+- Every line of every briefing built in the tests has `source.kind` in the allowed set, a non-empty `label`, and a `ref` that resolves in the fixture (write a helper that resolves it independently of the module).
+- A section with no items is absent; a source with status `skipped` gives no section and no `unavailable` entry; a `failed` source gives an `unavailable` entry and no section.
+- A calendar-only fixture produces `yourDay` and `overnight` (if the report has runs) and no mail sections; a mail-only fixture produces `whileYouSlept` (and `highlights` when the rule matches) and no `yourDay`. Test the times in `timeZone: "UTC"` and in `"Asia/Kolkata"`.
+- The highlights rule: a word match, a sender equal to a calendar organizer, whole-word only (`dueling` does not match `due`), the cap of 5, newest first.
+- A calendar or mail item whose `ref` is missing is dropped, and counts exclude it; a run item whose runId is not in the known set is dropped; a briefing with a dropped line is otherwise unchanged.
+- The empty case: no runs, no chain, no sources gives exactly one line naming the window; the unbounded variant.
+- The pull request line for an open and for a closed proposal, from a fixture attestation that carries `proposal`; the same run without `proposal` has no such line.
+- The r4 night: build the report for the session `night-20261219-r4` from what is committed in this repository (inspect `runs/` and `runs/attestations.jsonl`; if the per-cycle run folders are not all committed, say which parts you used) and assert the briefing has an `overnight` section with the verdict `Nothing was kept: 18 attempts at one candidate, "Fix 3 drifted references in docs/api.md", all rejected.` (or whatever the existing tests and README state for that night, matching the existing text exactly), the counts line, the chain line, and that every ref resolves.
+- `renderBriefingText` of a briefing with only `overnight` equals `renderPlainText` of the same report as it was before this change (use the existing fixtures); with calendar and mail it prints the titles.
+- Source scan: `briefing.mjs` contains no `fetch(`, no `import` of a network or child-process module, and no model call.
+
+Run the tests in the FOREGROUND, no background shell, no timeout wrapper. First the touched files with `node --test`, then the full `npm --prefix ops test` ONCE, alone (only one suite may run at a time on this machine; a second one makes the cli.mjs-spawning tests stall and fail). If the cli tests time out because the machine is slow, say so and do not change them. List every assertion you changed with the reason, the files you changed, and the suite result in your final message. Do not touch `ops/harness/gate.mjs`, `ops/harness/attest.mjs`, the scope check, or the web page.

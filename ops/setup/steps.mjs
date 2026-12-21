@@ -30,7 +30,7 @@ export const sonarSteps = (fullName) =>
 
 export const GITHUB_APP_STEPS = numbered([
   "On github.com: Settings, Developer settings, OAuth Apps, New OAuth App.",
-  "Application name: any name, for example Nightshift.",
+  "Application name: any name, for example DevPal.",
   "Homepage URL: any URL you control, for example your repository.",
   "Authorization callback URL: the same URL (the device flow never uses it).",
   "Tick Enable Device Flow, then Register application.",

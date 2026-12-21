@@ -1,4 +1,4 @@
-// The Nightshift phone page. Plain script, same-origin requests only, nothing stored.
+// The DevPal phone page. Plain script, same-origin requests only, nothing stored.
 // The pure helpers are exported when `module` exists (tests) and attached to one global otherwise.
 (function () {
   "use strict";

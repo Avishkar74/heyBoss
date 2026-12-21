@@ -97,7 +97,7 @@ test("empty runsDir says no runs were recorded, never that nothing went wrong", 
   assert.match(report.headline, /chain verified/);
   assert.equal(report.notes.wentWrong, null);
   assert.match(renderMarkdown(report), /no runs recorded in this window/);
-  assert.match(renderPlainText(report), /^Nothing ran in this window\.\n/);
+  assert.equal(renderPlainText(report), "Nothing was recorded for unbounded to unbounded.\n");
   for (const out of [renderMarkdown(report), renderPlainText(report)]) {
     assert.doesNotMatch(out, /nothing went wrong|nothing recorded as failed/);
   }

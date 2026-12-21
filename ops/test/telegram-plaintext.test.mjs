@@ -13,7 +13,7 @@ import { dryRun } from "../report/adapters/dry-run.mjs";
 const CHAT = "x".repeat(6);
 const NOW = () => "2026-12-18T07:00:00.000Z";
 const ENVIRONMENT = { [ENV.TELEGRAM_TOKEN]: `fake-${"x".repeat(30)}` };
-const TEST_LINE = `Nightshift delivery test ${NOW()}. This is a test message from the harness, not a report.`;
+const TEST_LINE = `DevPal delivery test ${NOW()}. This is a test message from the harness, not a report.`;
 const MARKUP = '[click](http://evil.example) <a href="http://evil.example">x</a> *bold* @everyone';
 const HOSTILE = `${MARKUP} \u202Egnp.exe\u202C\u2066!\u2069\u200F\u061C\u0000\u0007\u001B\u009B`;
 const SHOWN = `${MARKUP} gnp.exe!`;

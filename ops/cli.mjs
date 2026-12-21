@@ -1005,7 +1005,7 @@ export async function reportCommand({ target, flags, repo, runsDir }, deps = {})
   const config = deps.config ?? loadReportConfig(path.join(here, "nightshift.report.json"));
   let report;
   if (flags.test === true) {
-    report = { testMessage: `Nightshift delivery test ${now()}. This is a test message from the harness, not a report.` };
+    report = { testMessage: `DevPal delivery test ${now()}. This is a test message from the harness, not a report.` };
   } else {
     report = buildRunReport({ runs, since, until, now, env });
     process.stdout.write(renderMarkdown(report));
