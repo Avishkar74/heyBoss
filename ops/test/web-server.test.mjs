@@ -1,0 +1,426 @@
+// The local web server. Real http on port 0, a fake model fetch, fixtures in a temp dir and every time injected.
+// No real network and no real key: keys are built here.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { HELP_TEXT, NOT_FOLLOWED } from "../assistant/respond.mjs";
+import { answerQuestion, toSpeech } from "../assistant/answers.mjs";
+import { currentReport } from "../report/window.mjs";
+import { createWebServer, startWeb } from "../web/server.mjs";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const FIXTURES = fileURLToPath(new URL("./fixtures/dashboard/", import.meta.url));
+const TOKEN = ["tok", "z".repeat(30)].join("-");
+const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
+const KEY_ENV = { NIGHTSHIFT_GEMINI_API_KEY: KEY };
+const NOW = "2026-12-20T13:00:00.000Z";
+const FALLBACK = `${NOT_FOLLOWED}${HELP_TEXT}`;
+const NOTE_START = "Nothing ran in the last overnight window.";
+const MARKER = "zebra-marker-question";
+const COOKIE = { cookie: `ns_k=${TOKEN}` };
+const JSON_TYPE = { "content-type": "application/json" };
+
+const temps = [];
+const open = [];
+after(async () => {
+  for (const close of open) await close();
+  for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
+const tmp = (prefix) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+};
+
+// A runs directory holding the synthetic attestation log and the files the dashboard tests use.
+function runsDir() {
+  const dir = path.join(tmp("ns-web-"), "runs");
+  fs.cpSync(FIXTURES, dir, { recursive: true });
+  fs.rmSync(path.join(dir, "real-night-attestations.jsonl"));
+  fs.renameSync(path.join(dir, "synthetic-attestations.jsonl"), path.join(dir, "attestations.jsonl"));
+  return dir;
+}
+
+const reply = (status, body) => ({ status, json: async () => body });
+const LIST = { models: [{ name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] }] };
+const says = (text) => async () => reply(200, { candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] });
+
+// A Gemini fake: the model list is answered, `generate` answers the generateContent call.
+function gemini(generate = says("Nothing was kept.")) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    if (new URL(url).pathname === "/v1beta/models") return reply(200, LIST);
+    calls.push(String(url));
+    return generate(url, init);
+  };
+  return { fetch, calls };
+}
+
+function request(port, { method = "GET", target = "/", headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, method, path: target, headers, agent: false }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString("utf8") }));
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+const ask = (port, question, headers = COOKIE) =>
+  request(port, { method: "POST", target: "/api/chat", headers: { ...JSON_TYPE, ...headers }, body: JSON.stringify({ question }) });
+
+async function boot(options = {}) {
+  const ctl = { clock: 1_000_000, now: NOW };
+  const logs = [];
+  const runs = options.runs ?? runsDir();
+  const server = createWebServer({
+    repo: ROOT,
+    runs,
+    env: KEY_ENV,
+    fetch: gemini().fetch,
+    now: () => ctl.now,
+    log: (line) => logs.push(String(line)),
+    token: TOKEN,
+    outDir: path.join(tmp("ns-web-out-"), "dashboard"),
+    timeoutMs: 2_000,
+    clock: () => ctl.clock,
+    ...options,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const close = async () => {
+    if (!server.listening) return;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  };
+  open.push(close);
+  return { port: server.address().port, ctl, logs, runs, close, server };
+}
+
+const listing = (dir) => {
+  const out = [];
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const file = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else out.push(`${path.relative(dir, file)}:${fs.statSync(file).size}:${fs.statSync(file).mtimeMs}`);
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return out.sort();
+};
+
+test("no token, or a wrong one, is 401 on every route", async () => {
+  const { port } = await boot();
+  const routes = [
+    ["GET", "/"], ["GET", "/app.js"], ["GET", "/app.css"], ["GET", "/api/status"], ["POST", "/api/chat"],
+    ["GET", "/dashboard/"], ["GET", "/dashboard/index.html"], ["GET", "/nothing"], ["DELETE", "/"],
+  ];
+  for (const [method, target] of routes) {
+    for (const headers of [{}, { cookie: "ns_k=wrong" }, { cookie: `other=${TOKEN}` }]) {
+      const res = await request(port, { method, target, headers });
+      assert.equal(res.status, 401, `${method} ${target}`);
+      assert.doesNotMatch(res.text, new RegExp(TOKEN));
+    }
+  }
+  assert.equal((await request(port, { target: "/?k=wrong" })).status, 401);
+  // The query only counts on GET /.
+  assert.equal((await request(port, { target: `/api/status?k=${TOKEN}` })).status, 401);
+});
+
+test("?k= sets the cookie and redirects, then the cookie works", async () => {
+  const { port } = await boot();
+  const res = await request(port, { target: `/?k=${TOKEN}` });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, "/");
+  const cookie = res.headers["set-cookie"][0];
+  assert.ok(cookie.startsWith(`ns_k=${TOKEN};`));
+  for (const part of ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=43200"]) assert.ok(cookie.includes(part), part);
+  assert.ok(!cookie.includes("Secure"));
+  const secure = await request(port, { target: `/?k=${TOKEN}`, headers: { "x-forwarded-proto": "https" } });
+  assert.ok(secure.headers["set-cookie"][0].includes("; Secure"));
+
+  const page = await request(port, { headers: { cookie: cookie.split(";")[0] } });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<main>/);
+  assert.match(page.headers["content-type"], /text\/html/);
+  assert.equal(page.headers["content-security-policy"], "default-src 'self'; frame-ancestors 'self'");
+  assert.equal(page.headers["x-content-type-options"], "nosniff");
+  assert.equal(page.headers["referrer-policy"], "no-referrer");
+  // Optional files that do not exist are 404; anything else is 404 or 405.
+  assert.equal((await request(port, { target: "/app.js", headers: COOKIE })).status, 404);
+  assert.equal((await request(port, { target: "/app.css", headers: COOKIE })).status, 404);
+  assert.equal((await request(port, { target: "/other", headers: COOKIE })).status, 404);
+  assert.equal((await request(port, { method: "POST", target: "/", headers: COOKIE })).status, 405);
+  assert.equal((await request(port, { target: "/api/chat", headers: COOKIE })).status, 405);
+});
+
+test("status reports the model path and the start time", async () => {
+  const on = await boot();
+  const status = await request(on.port, { target: "/api/status", headers: COOKIE });
+  assert.equal(status.status, 200);
+  assert.equal(status.headers["cache-control"], "no-store");
+  assert.deepEqual(JSON.parse(status.text), { dashboardGeneratedAt: null, modelPath: true, serverStartedAt: NOW });
+  const off = await boot({ env: {} });
+  assert.equal(JSON.parse((await request(off.port, { target: "/api/status", headers: COOKIE })).text).modelPath, false);
+});
+
+test("a deterministic question gets exactly the shared answer", async () => {
+  const model = gemini();
+  const { port, runs } = await boot({ fetch: model.fetch });
+  const expected = answerQuestion("what was rejected", await currentReport({ runs, now: () => NOW, env: KEY_ENV }));
+  const res = await ask(port, "what was rejected");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["cache-control"], "no-store");
+  const body = JSON.parse(res.text);
+  assert.equal(body.text, expected);
+  assert.ok(body.speech.length > 0);
+  assert.equal(body.speech, toSpeech(expected));
+  assert.equal(body.model, undefined);
+  assert.equal(model.calls.length, 0);
+  // Slash commands are text here; the topic matcher decides.
+  assert.equal((await ask(port, "/help")).status, 200);
+});
+
+test("a model reply that fails grounding is discarded for the help text", async () => {
+  const { port } = await boot({ fetch: gemini(says("word ".repeat(100))).fetch });
+  const body = JSON.parse((await ask(port, `tell me a story ${MARKER}`)).text);
+  assert.equal(body.model, "discarded");
+  assert.equal(body.text, FALLBACK);
+  assert.ok(body.speech.length > 0);
+});
+
+test("a grounded model reply is answered, and without a key the model is absent", async () => {
+  const { port } = await boot({ fetch: gemini(says("Nothing was kept.")).fetch });
+  const body = JSON.parse((await ask(port, "and then?")).text);
+  assert.equal(body.model, "answered");
+  assert.equal(body.topic, "model");
+  const absent = await boot({ env: {} });
+  const none = JSON.parse((await ask(absent.port, "and then?")).text);
+  assert.equal(none.model, "absent");
+  assert.equal(none.text, FALLBACK);
+});
+
+test("a model that never answers fails within the timeout, with the help text", async () => {
+  const { port } = await boot({ fetch: () => new Promise(() => {}), timeoutMs: 100 });
+  const started = Date.now();
+  const body = JSON.parse((await ask(port, "and then?")).text);
+  assert.ok(Date.now() - started < 10_000);
+  assert.equal(body.model, "failed");
+  assert.equal(body.text, FALLBACK);
+});
+
+test("an empty window names the run or session it reads", async () => {
+  const { port } = await boot();
+  const body = JSON.parse((await ask(port, "status")).text);
+  assert.ok(body.text.startsWith(NOTE_START), body.text);
+  assert.match(body.text.split("\n")[0], /most recent (run|session), /);
+});
+
+test("bad requests are refused with fixed sentences", async () => {
+  const { port } = await boot();
+  const post = (headers, body) => request(port, { method: "POST", target: "/api/chat", headers: { ...COOKIE, ...headers }, body });
+  assert.equal((await post(JSON_TYPE, "x".repeat(5000))).status, 413);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "a".repeat(5000) }))).status, 413);
+  assert.equal((await post(JSON_TYPE, "{not json")).status, 400);
+  assert.equal((await post(JSON_TYPE, "")).status, 400);
+  assert.equal((await post({ "content-type": "text/plain" }, JSON.stringify({ question: "status" }))).status, 400);
+  assert.equal((await post({}, JSON.stringify({ question: "status" }))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "" }))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "   " }))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: 7 }))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify([]))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "a".repeat(501) }))).status, 400);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "a".repeat(500) }))).status, 200);
+  const bad = await post(JSON_TYPE, "{not json");
+  assert.doesNotMatch(bad.text, /SyntaxError|at |\.mjs/);
+});
+
+test("the 21st request in a minute is 429, and the limit frees with the clock", async () => {
+  const { port, ctl } = await boot();
+  for (let i = 0; i < 20; i += 1) assert.equal((await ask(port, "what was rejected")).status, 200, `request ${i + 1}`);
+  const limited = await ask(port, "what was rejected");
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers["retry-after"]) >= 1);
+  ctl.clock += 61_000;
+  assert.equal((await ask(port, "what was rejected")).status, 200);
+});
+
+test("a second request while one is in flight is 429", async () => {
+  let release;
+  let entered;
+  const gate = new Promise((resolve) => (release = resolve));
+  const reached = new Promise((resolve) => (entered = resolve));
+  const model = gemini(async () => {
+    entered();
+    await gate;
+    return says("Nothing was kept.")();
+  });
+  const { port } = await boot({ fetch: model.fetch });
+  const first = ask(port, "and then?");
+  await reached;
+  const second = await ask(port, "what was rejected");
+  assert.equal(second.status, 429);
+  assert.ok(Number(second.headers["retry-after"]) >= 1);
+  release();
+  assert.equal((await first).status, 200);
+  assert.equal((await ask(port, "what was rejected")).status, 200);
+});
+
+test("the dashboard regenerates when the log changes, at most every 10 seconds, and serves only generated files", async () => {
+  const tracked = path.join(ROOT, "dashboard");
+  const before = listing(tracked);
+  const { port, ctl, runs } = await boot();
+  const get = (target) => request(port, { target, headers: COOKIE });
+
+  ctl.now = "2026-12-20T13:00:01.000Z";
+  const first = await get("/dashboard/");
+  assert.equal(first.status, 200);
+  assert.match(first.headers["content-type"], /text\/html/);
+  assert.equal(first.headers["x-generated-at"], "2026-12-20T13:00:01.000Z");
+  assert.equal(first.headers["x-dashboard-status"], undefined);
+  assert.match(first.text, /<html/);
+  assert.equal((await get("/dashboard/index.html")).status, 200);
+  for (const asset of ["page.css", "page.js", "chain.js"]) assert.equal((await get(`/dashboard/${asset}`)).status, 200, asset);
+  assert.match((await get("/dashboard/page.css")).headers["content-type"], /text\/css/);
+  assert.match((await get("/dashboard/page.js")).headers["content-type"], /javascript/);
+  assert.equal(JSON.parse((await request(port, { target: "/api/status", headers: COOKIE })).text).dashboardGeneratedAt, "2026-12-20T13:00:01.000Z");
+
+  ctl.clock += 1_000;
+  ctl.now = "2026-12-20T13:00:02.000Z";
+  assert.equal((await get("/dashboard/")).headers["x-generated-at"], "2026-12-20T13:00:01.000Z");
+
+  const log = path.join(runs, "attestations.jsonl");
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(log, later, later);
+  ctl.clock += 4_000;
+  ctl.now = "2026-12-20T13:00:06.000Z";
+  assert.equal((await get("/dashboard/")).headers["x-generated-at"], "2026-12-20T13:00:01.000Z", "within 10 seconds");
+  ctl.clock += 7_000;
+  ctl.now = "2026-12-20T13:00:13.000Z";
+  assert.equal((await get("/dashboard/")).headers["x-generated-at"], "2026-12-20T13:00:13.000Z");
+  ctl.clock += 60_000;
+  ctl.now = "2026-12-20T13:01:13.000Z";
+  assert.equal((await get("/dashboard/")).headers["x-generated-at"], "2026-12-20T13:00:13.000Z", "nothing changed");
+
+  for (const target of [
+    "/dashboard/../package.json", "/dashboard/%2e%2e%2fpackage.json", "/dashboard/..%2f..%2fpackage.json", "/dashboard/%2e%2e/package.json",
+    "/dashboard/..%5cpackage.json", "/dashboard/%2Fetc%2Fpasswd", "/dashboard/night-..%2fx.html", "/dashboard/%00", "/dashboard/%zz",
+    "/dashboard/unknown.html", "/dashboard/night-nothing.html", "/dashboard/gen-x/index.html", "/dashboard/package.json",
+  ]) {
+    assert.equal((await get(target)).status, 404, target);
+  }
+  assert.equal((await get("/dashboard/night-synthetic-night.html")).status, 200);
+  assert.equal((await request(port, { method: "POST", target: "/dashboard/", headers: COOKIE })).status, 405);
+  assert.deepEqual(listing(tracked), before, "the tracked dashboard folder is untouched");
+});
+
+test("an empty log gives 503 with a sentence, and a stale copy is served when regeneration fails", async () => {
+  const runs = runsDir();
+  const log = path.join(runs, "attestations.jsonl");
+  const good = fs.readFileSync(log);
+  fs.writeFileSync(log, "");
+  const { port, ctl } = await boot({ runs });
+  const get = () => request(port, { target: "/dashboard/", headers: COOKIE });
+  const empty = await get();
+  assert.equal(empty.status, 503);
+  assert.match(empty.text, /^The dashboard cannot be generated right now\./);
+  assert.doesNotMatch(empty.text, /attestation|\.jsonl|\.mjs/);
+
+  fs.writeFileSync(log, good);
+  ctl.clock += 11_000;
+  ctl.now = "2026-12-20T13:00:30.000Z";
+  assert.equal((await get()).status, 200);
+
+  fs.writeFileSync(log, "");
+  ctl.clock += 11_000;
+  const stale = await get();
+  assert.equal(stale.status, 200);
+  assert.equal(stale.headers["x-dashboard-status"], "stale");
+  assert.equal(stale.headers["x-generated-at"], "2026-12-20T13:00:30.000Z");
+});
+
+test("startup prints the four lines, the token only on the open line, and logs stay clean", async () => {
+  const runs = runsDir();
+  const lines = [];
+  const sha = "a1b2c3d4e5f6".padEnd(40, "0");
+  const started = await startWeb({
+    port: 0,
+    repo: ROOT,
+    runs,
+    env: KEY_ENV,
+    fetch: gemini(says("word ".repeat(100))).fetch,
+    now: () => NOW,
+    log: (line) => lines.push(String(line)),
+    exec: (_cmd, _args, _options, done) => done(null, `${sha}\n`),
+    signals: false,
+    outDir: path.join(tmp("ns-web-out-"), "dashboard"),
+  });
+  open.push(async () => {
+    started.server.closeAllConnections();
+    await new Promise((resolve) => started.server.close(resolve));
+  });
+  const { port, token } = started;
+  assert.ok(token.length >= 32);
+  const base = `http://127.0.0.1:${port}`;
+  assert.deepEqual(lines.slice(0, 4), [
+    `web: listening on ${base}`,
+    `web: open ${base}/?k=${token}`,
+    "web: model path on",
+    `web: code a1b2c3d4e5f6 started ${NOW}`,
+  ]);
+  assert.equal(lines.length, 4);
+
+  const cookie = { cookie: `ns_k=${token}` };
+  assert.equal((await request(port, { target: "/", headers: cookie })).status, 200);
+  assert.equal((await ask(port, `tell me ${MARKER}`, cookie)).status, 200);
+  assert.equal((await request(port, { target: `/?k=${token}` })).status, 302);
+  assert.equal((await request(port, { target: "/dashboard/", headers: cookie })).status, 200);
+  const after = lines.slice(4);
+  assert.ok(after.length >= 4);
+  for (const line of after) {
+    assert.doesNotMatch(line, new RegExp(`${token}|${KEY}|${MARKER}|ns_k`), line);
+    assert.match(line, /^(web: [A-Z]+ \/\S* \d{3} \d+|web: chat topic \w+( model \w+)?|assistant: .*)$/, line);
+  }
+  assert.ok(after.some((line) => line.startsWith("web: GET /dashboard/ 200 ")));
+  assert.ok(after.some((line) => line === "web: GET / 302 " + line.split(" ").at(-1)));
+  assert.ok(after.some((line) => line.startsWith("web: chat topic unknown model discarded")));
+});
+
+test("a configured token is used, a short one is not, and two instances run side by side", async () => {
+  const configured = ["configured", "t".repeat(20)].join("-");
+  const make = async (env) => {
+    const started = await startWeb({ port: 0, repo: ROOT, runs: runsDir(), env, now: () => NOW, log: () => {}, exec: (_c, _a, _o, done) => done(new Error("no git")), signals: false });
+    open.push(async () => {
+      started.server.closeAllConnections();
+      await new Promise((resolve) => started.server.close(resolve));
+    });
+    return started;
+  };
+  const one = await make({ NIGHTSHIFT_WEB_TOKEN: configured });
+  const two = await make({ NIGHTSHIFT_WEB_TOKEN: "short" });
+  assert.equal(one.token, configured);
+  assert.notEqual(two.token, "short");
+  assert.notEqual(one.port, two.port);
+  const status = (started, token) => request(started.port, { target: "/api/status", headers: { cookie: `ns_k=${token}` } });
+  assert.equal((await status(one, one.token)).status, 200);
+  assert.equal((await status(two, two.token)).status, 200);
+  assert.equal((await status(one, two.token)).status, 401);
+  assert.equal((await status(two, one.token)).status, 401);
+  await assert.rejects(() => startWeb({ port: 0, host: "0.0.0.0", repo: ROOT, runs: runsDir(), env: {}, log: () => {}, signals: false }), /loopback/);
+});
+
+test("nothing is written under runs/assistant and the Telegram files are not imported", async () => {
+  const { port, runs } = await boot();
+  await ask(port, "what was rejected");
+  await request(port, { target: "/dashboard/", headers: COOKIE });
+  assert.equal(fs.existsSync(path.join(runs, "assistant")), false);
+  const source = fs.readFileSync(fileURLToPath(new URL("../web/server.mjs", import.meta.url)), "utf8");
+  assert.doesNotMatch(source, /^import .*telegram/im);
+});
