@@ -112,16 +112,86 @@ test("httpErrorMessage maps statuses to plain sentences", () => {
   assert.match(page.httpErrorMessage(500), /500/);
 });
 
-test("formatStatus names the time and the model path, and failures in words", () => {
+test("relativeAge says just now, minutes and hours", () => {
+  const base = new Date("2026-12-20T13:00:00.000Z");
+  const later = (minutes) => new Date(base.getTime() + minutes * 60000);
+  assert.equal(page.relativeAge(base, later(0)), "just now");
+  assert.equal(page.relativeAge(base, later(0.5)), "just now");
+  assert.equal(page.relativeAge(base, later(-3)), "just now");
+  assert.equal(page.relativeAge(base, later(4)), "4 min ago");
+  assert.equal(page.relativeAge(base, later(120)), "2 h ago");
+  assert.equal(page.relativeAge(base.toISOString(), later(4).getTime()), "4 min ago");
+  assert.equal(page.relativeAge("not a date", later(4)), null);
+});
+
+test("formatGenerated and formatModelNote speak in words, including when status failed", () => {
   const iso = "2026-12-20T13:00:00.000Z";
-  const now = new Date("2026-12-20T13:05:00.000Z");
-  const on = page.formatStatus({ dashboardGeneratedAt: iso, modelPath: true, serverStartedAt: iso }, now);
-  assert.ok(on.startsWith(`Dashboard generated ${new Date(iso).toLocaleString()}`));
-  assert.match(on, /5 min ago/);
-  assert.match(on, /model answers on$/);
-  assert.match(page.formatStatus({ dashboardGeneratedAt: iso, modelPath: false }, now), /model answers off$/);
-  assert.match(page.formatStatus({ dashboardGeneratedAt: null, modelPath: true }, now), /^Dashboard not generated yet; model answers on$/);
-  assert.match(page.formatStatus(null, now), /not available/);
+  const now = new Date("2026-12-20T13:04:00.000Z");
+  const clock = new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  assert.equal(page.formatGenerated({ dashboardGeneratedAt: iso, modelPath: true }, now), `generated ${clock}, 4 min ago`);
+  assert.equal(page.formatGenerated({ dashboardGeneratedAt: null }, now), "not generated yet");
+  assert.match(page.formatGenerated(null, now), /not available/);
+  assert.equal(page.formatModelNote({ modelPath: true }), "Model answers on.");
+  assert.equal(page.formatModelNote({ modelPath: false }), "Model answers off.");
+  assert.match(page.formatModelNote(null), /not available/);
+});
+
+test("splitReply keeps the text and a note only when it is a non-empty string", () => {
+  assert.deepEqual({ ...page.splitReply({ text: "Answer.", note: "Window: last 7 days.", speech: "x" }) }, { text: "Answer.", note: "Window: last 7 days." });
+  assert.deepEqual({ ...page.splitReply({ text: "Answer.", note: null }) }, { text: "Answer.", note: null });
+  assert.deepEqual({ ...page.splitReply({ text: "Answer.", note: "  " }) }, { text: "Answer.", note: null });
+  assert.deepEqual({ ...page.splitReply({ text: "Answer." }) }, { text: "Answer.", note: null });
+  assert.deepEqual({ ...page.splitReply({ note: 5 }) }, { text: "", note: null });
+  assert.deepEqual({ ...page.splitReply(null) }, { text: "", note: null });
+});
+
+test("fitFrameHeight follows the content and never goes under the floor", () => {
+  assert.equal(page.fitFrameHeight(1800.2, 320), 1801);
+  assert.equal(page.fitFrameHeight(100, 320), 320);
+  assert.equal(page.fitFrameHeight(undefined, 320), 320);
+  assert.equal(page.fitFrameHeight(NaN, 320), 320);
+});
+
+test("phone layout rules are present in the files", () => {
+  // Open full screen is hidden by a max-width query.
+  assert.match(html, /<a class="button open-full"[^>]*>Open full screen</);
+  assert.match(css, /@media \(max-width: \d+px\)\s*\{[^@]*\.open-full\s*\{\s*display:\s*none/);
+  // Stop reading, never the bare Stop.
+  assert.match(html, />Stop reading<\/button>/);
+  assert.doesNotMatch(html, />Stop<\/button>/);
+  assert.doesNotMatch(js, /"Stop"/);
+  // Two suggestion buttons with exact texts.
+  const suggestions = [...html.matchAll(/<button[^>]*class="suggest"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
+  assert.deepEqual(suggestions, ["What happened last night?", "Did the chain verify?"]);
+  assert.doesNotMatch(html, /Try:/);
+  // Replies carry no "Nightshift" label; the user's lines say You.
+  assert.doesNotMatch(js, /["']Nightshift["']/);
+  assert.match(js, /textContent = "You"/);
+  assert.match(js, /setAttribute\("aria-label", "Reply"\)/);
+  // The composer is a fixed bar at the bottom with the safe area.
+  const composer = css.match(/\.composer\s*\{([^}]*)\}/)[1];
+  assert.match(composer, /position:\s*(?:fixed|sticky)/);
+  assert.match(composer, /bottom:\s*0/);
+  assert.match(composer, /safe-area-inset-bottom/);
+  assert.match(html, /<form id="chat-form" class="composer"/);
+  assert.match(html, /<form[\s\S]*id="stop"[\s\S]*<\/form>/);
+  assert.match(js, /scrollIntoView\(\{ block: "nearest" \}\)/);
+  // One scroll: the frame has scrolling=no and the script sets its height through the style property.
+  assert.match(html, /<iframe[^>]*scrolling="no"/);
+  assert.match(js, /frame\.style\.height\s*=/);
+  assert.match(js, /ResizeObserver/);
+  assert.match(js, /addEventListener\("load"/);
+  assert.doesNotMatch(css, /height:\s*60vh/);
+  for (const [, body] of css.matchAll(/iframe[^{]*\{([^}]*)\}/g)) {
+    assert.doesNotMatch(body.replace(/min-height:[^;]*;/g, ""), /height:/);
+  }
+  // Note beneath the text, small and muted; header wording.
+  assert.match(css, /\.note\s*\{[^}]*font-size:\s*12px[^}]*color:\s*var\(--muted\)/);
+  assert.match(html, /What the overnight repository agent did, and whether the gate let it through\./);
+  assert.doesNotMatch(html, /Dashboard generated|model answers on/);
+  assert.match(html, /id="generated"/);
+  assert.match(html, /id="model-note"/);
+  assert.doesNotMatch(css, /@import|url\(/);
 });
 
 test("appendCapped never exceeds max and keeps the newest", () => {

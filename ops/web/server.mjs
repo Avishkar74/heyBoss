@@ -264,9 +264,14 @@ export function createWebServer({
     try {
       const report = await currentReport({ runs, now, env });
       const answer = await respond({ text: question, report, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
-      const text = clean(answer.text);
+      // The window note closes the answer; the page shows it as small print and it is not read aloud.
+      const whole = clean(answer.text);
+      const noted = typeof report?.note === "string" ? clean(report.note) : "";
+      const hasNote = noted !== "" && whole.endsWith(`\n\n${noted}`);
+      const text = hasNote ? whole.slice(0, whole.length - noted.length - 2) : whole;
+      const note = hasNote ? noted : null;
       log(`web: chat topic ${clean(answer.topic)}${answer.model === undefined ? "" : ` model ${clean(answer.model)}`}`);
-      return json(res, 200, { topic: answer.topic, text, speech: toSpeech(text), model: answer.model });
+      return json(res, 200, { topic: answer.topic, text, note, speech: toSpeech(text), model: answer.model });
     } catch {
       return json(res, 500, { error: "The assistant could not answer right now." });
     } finally {

@@ -73,28 +73,33 @@ test("a window with runs has no note and answers as before", () => {
   for (const question of QUESTIONS) assert.equal(answerQuestion(question, report), answerQuestion(question, plain));
 });
 
-test("an empty window answers from the latest completed session and says so first", () => {
+test("an empty window answers from the latest completed session and says so last", () => {
   const report = recent(night(), NOW);
   const note = `${NOTE_START}session, s1, 2026-12-19 22:00 to 2026-12-19 23:30 UTC.`;
   assert.equal(report.note, note);
   assert.equal(report.counts.runs, 2);
   for (const question of QUESTIONS) {
     const answer = answerQuestion(question, report);
-    assert.ok(answer.startsWith(`${note}\n`), question);
+    assert.ok(answer.endsWith(`\n\n${note}`), question);
+    assert.equal(answer.indexOf(note), answer.lastIndexOf(note), question);
+    assert.ok(!answer.split("\n")[0].startsWith("Nothing ran in the last overnight window"), question);
     assert.doesNotMatch(answer, /no runs recorded|Nothing ran in this window/);
     if (question !== "status") assert.ok(answer.length <= MAX_ANSWER, question);
   }
-  assert.match(answerQuestion("what was rejected", report), /\n2 rejected/);
-  assert.ok(renderPlainText(report).startsWith(`${note}\n`));
+  assert.match(answerQuestion("what was rejected", report), /^2 rejected/);
+  const plain = renderPlainText(report);
+  assert.ok(plain.endsWith(`\n\n${note}`));
+  assert.ok(!plain.startsWith("Nothing ran in the last overnight window"));
+  assert.equal(plain.indexOf(note), plain.lastIndexOf(note));
 });
 
 test("a long answer keeps the whole note within the cap", () => {
   const report = recent(night(), NOW);
   report.sections.wentWrong = Array.from({ length: 60 }, (_, i) => ({ chore: "lint", text: `step ${i} ${"word ".repeat(10)}` }));
   const answer = answerQuestion("what went wrong", report);
-  assert.ok(answer.startsWith(`${report.note}\n`));
+  assert.ok(answer.endsWith(`\n\n${report.note}`));
   assert.ok(answer.length <= MAX_ANSWER);
-  assert.match(answer, /And \d+ more\.$/);
+  assert.match(answer.slice(0, -report.note.length - 2), /And \d+ more\.$/);
 });
 
 test("with no session the latest attested run is used", () => {
@@ -104,7 +109,7 @@ test("with no session the latest attested run is used", () => {
   const report = recent(ws, NOW);
   assert.equal(report.note, `${NOTE_START}run, r2, at 2026-12-19 02:15 UTC.`);
   assert.equal(report.counts.runs, 1);
-  assert.ok(answerQuestion("why", report).startsWith(report.note));
+  assert.ok(answerQuestion("why", report).endsWith(`\n\n${report.note}`));
 });
 
 test("with no runs anywhere nothing changes", () => {
@@ -114,10 +119,10 @@ test("with no runs anywhere nothing changes", () => {
   assert.match(renderPlainText(report), /^Nothing ran in this window\./);
 });
 
-test("the model gets the note, and its reply opens with it inside the reply cap", async () => {
+test("the model gets the note last, and its reply closes with it inside the reply cap", async () => {
   const report = recent(night(), NOW);
   const reportText = renderPlainText(report);
-  assert.ok(reportText.startsWith(`${report.note}\n`));
+  assert.ok(reportText.endsWith(`\n\n${report.note}`));
   let prompt;
   const ask = async (reply) => {
     const fetch = async (_url, init) => {
@@ -128,8 +133,9 @@ test("the model gets the note, and its reply opens with it inside the reply cap"
   };
   for (const reply of ["Nothing was kept.", `${report.note} Nothing was kept.`, `Nothing was kept on 2026-12-19. ${"Nothing was kept. ".repeat(18)}`.trim()]) {
     const { text } = await ask(reply);
-    assert.ok(prompt.startsWith(`REPORT:\n${report.note}\n`));
-    assert.ok(text.startsWith(`${report.note}\nNothing was kept`), text);
+    assert.ok(prompt.includes(`\n\n${report.note}\n\nQUESTION:`));
+    assert.ok(text.startsWith("Nothing was kept"), text);
+    assert.ok(text.endsWith(`\n\n${report.note}`), text);
     assert.ok(text.length <= MAX_REPLY);
     assert.equal(text.indexOf(report.note), text.lastIndexOf(report.note));
     assert.deepEqual(checkGrounding(text, reportText), { ok: true });
@@ -164,7 +170,8 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
     },
   );
   assert.equal(code, 0);
-  assert.ok(sends[0].startsWith(`${NOTE_START}run, r1, at ${ran.slice(0, 16).replace("T", " ")} UTC.\n1 rejected`), sends[0]);
+  assert.ok(sends[0].startsWith("1 rejected"), sends[0]);
+  assert.ok(sends[0].endsWith(`\n\n${NOTE_START}run, r1, at ${ran.slice(0, 16).replace("T", " ")} UTC.`), sends[0]);
   const journal = fs.readFileSync(path.join(ws.runsDir, "assistant", "journal.jsonl"), "utf8");
   assert.doesNotMatch(journal, /Nothing ran|rejected\?|most recent/);
 });

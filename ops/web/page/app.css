@@ -32,7 +32,7 @@ body {
   margin: 0;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--bg);
   color: var(--ink);
   font: 400 16px/1.5 var(--sans);
@@ -44,15 +44,18 @@ h1 { font-size: 24px; line-height: 1.25; }
 h2 { font-size: 18px; line-height: 1.3; }
 
 .top { padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.lede { color: var(--ink); }
 .muted { color: var(--muted); }
-.small { font-size: 16px; }
+.fine { font-size: 12px; font-weight: 400; line-height: 1.4; }
+p.fine:empty { display: none; }
 
-main { display: block; padding: 0 16px 16px; }
+/* Phone: one page scroll; the composer bar is fixed, so the page keeps room under it. */
+main { display: block; padding: 0 16px 220px; }
 
 .panel { padding-top: 16px; min-width: 0; }
 .panel > * + * { margin-top: 10px; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 a { color: var(--accent); }
 a:focus-visible, button:focus-visible, input:focus-visible {
@@ -78,12 +81,16 @@ button, .button {
   cursor: pointer;
 }
 
+button.quiet { min-height: 32px; padding: 2px 10px; border-color: var(--rule); background: none; font-size: 14px; }
+button.suggest { min-height: 44px; }
+.suggest-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
 button[type="submit"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 button:disabled { opacity: 1; border-style: dashed; color: var(--muted); border-color: var(--muted); background: var(--bg); cursor: not-allowed; }
 
 input[type="text"] {
-  flex: 1 1 12em;
+  flex: 1 1 8em;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--muted);
@@ -92,49 +99,72 @@ input[type="text"] {
   color: var(--ink);
 }
 
+/* The script sets the height from the frame's content; this is only the floor. */
 iframe {
   display: block;
   width: 100%;
   max-width: 100%;
-  height: 60vh;
+  min-height: 320px;
   border: 1px solid var(--rule);
   background: var(--bg);
 }
 
-.log {
-  min-height: 120px;
-  max-height: 40vh;
-  overflow-y: auto;
-  padding: 8px;
-  border: 1px solid var(--rule);
-  background: var(--raised);
-}
+.log { min-height: 60px; padding: 8px; border: 1px solid var(--rule); background: var(--raised); }
 
-.msg { padding: 6px 0; overflow-wrap: anywhere; }
+.msg { padding: 6px 0; overflow-wrap: anywhere; scroll-margin-bottom: 200px; }
 .msg + .msg { border-top: 1px solid var(--rule); }
-.who { display: block; font-weight: 600; font-size: 16px; color: var(--muted); }
-.msg.you .who { color: var(--accent); }
+.who { display: block; font-weight: 600; font-size: 16px; color: var(--accent); }
 .body { white-space: pre-wrap; }
+.msg.bot { border-left: 3px solid var(--accent); padding-left: 8px; }
+.msg.you { text-align: right; }
 .msg.error .body { color: var(--error); }
+.note { margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: pre-wrap; }
 
-.chat-form { display: flex; flex-wrap: wrap; gap: 8px; }
-.voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.composer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+  background: var(--bg);
+}
+.composer > * + * { margin-top: 4px; }
+.compose-row { display: flex; gap: 8px; }
+.compose-row button { flex: none; padding: 8px 10px; }
+.voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; }
 .check input { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); }
 
+@media (max-width: 699px) {
+  .open-full { display: none; }
+}
+
 @media (min-width: 900px) {
-  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   main {
     display: grid;
-    flex: 1 1 auto;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 24px;
-    min-height: 0;
     width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding-bottom: 16px;
   }
-  .panel { display: flex; flex-direction: column; min-height: 0; }
-  .panel > iframe { flex: 1 1 auto; height: auto; min-height: 320px; }
-  .log { flex: 1 1 auto; max-height: none; }
+  /* The chat column stays on screen while the page scrolls; its log scrolls inside it. */
+  .panel.chat {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    max-height: 100vh;
+    max-height: 100dvh;
+    padding-bottom: 16px;
+  }
+  .log { flex: 1 1 auto; overflow-y: auto; min-height: 120px; }
+  .composer { position: static; padding: 0; border-top: 0; }
+  .msg { scroll-margin-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
