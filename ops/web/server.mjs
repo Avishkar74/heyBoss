@@ -18,7 +18,9 @@ import { generate } from "../dashboard/generate.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { stripControls } from "../report/morning.mjs";
 import { loadEnvFile } from "../report/envfile.mjs";
-import { currentReport } from "../report/window.mjs";
+import { currentReport, overnightSince } from "../report/window.mjs";
+import { buildBriefing } from "../report/briefing.mjs";
+import { createOvernightCollector } from "../report/overnight.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = path.resolve(here, "..", "..");
@@ -125,6 +127,7 @@ export function createWebServer({
   outDir,
   timeoutMs,
   clock = Date.now,
+  overnight,
 } = {}) {
   if (typeof token !== "string" || token === "") throw new Error("an access token is required");
   const attestationsFile = path.join(runs, "attestations.jsonl");
@@ -136,6 +139,29 @@ export function createWebServer({
   const dash = { dir: null, previous: null, sig: null, generatedAt: null, lastAttempt: null, failed: false };
 
   const clean = (text) => stripControls(redactText(text, { env })).split(token).join("[redacted]");
+  const reportConfig = path.join(repo, "ops", "nightshift.report.json");
+  const collector = overnight ?? createOvernightCollector({ configFile: reportConfig, env, fetch, now: clock });
+
+  // A copy of a value with every string in it cleaned.
+  const cleanDeep = (value) => {
+    if (typeof value === "string") return clean(value);
+    if (Array.isArray(value)) return value.map(cleanDeep);
+    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanDeep(item)]));
+    return value;
+  };
+
+  const zoneOf = (query) => {
+    const given = new URLSearchParams(query).get("tz");
+    if (given !== null && /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(given)) {
+      try {
+        new Intl.DateTimeFormat(undefined, { timeZone: given });
+        return given;
+      } catch {
+        // Not a zone this runtime knows: the server's own.
+      }
+    }
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  };
 
   // ---- responses -----------------------------------------------------------
   function send(res, status, body, headers = {}) {
@@ -279,6 +305,21 @@ export function createWebServer({
     }
   }
 
+  // ---- briefing --------------------------------------------------------------
+  async function briefing(res, query) {
+    try {
+      const report = await currentReport({ runs, now, env });
+      const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
+      const sources = await collector.collect({ since, until: now() });
+      const built = buildBriefing({ report, sources, timeZone: zoneOf(query) });
+      const ids = built.sections.map((section) => section.id);
+      log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}`);
+      return json(res, 200, cleanDeep(built));
+    } catch {
+      return json(res, 500, { error: "The briefing could not be built right now." });
+    }
+  }
+
   // ---- routing ---------------------------------------------------------------
   function isAuthorized(req) {
     return sameToken(cookieValue(req.headers.cookie, COOKIE), token);
@@ -320,6 +361,10 @@ export function createWebServer({
     if (rawPath === "/api/status") {
       if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
       return json(res, 200, { dashboardGeneratedAt: dash.generatedAt, modelPath: modelKeyPresent(env), serverStartedAt });
+    }
+    if (rawPath === "/api/briefing") {
+      if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
+      return briefing(res, query);
     }
     if (rawPath === "/api/chat") {
       if (method !== "POST") return plain(res, 405, "Method not allowed.", { Allow: "POST" });

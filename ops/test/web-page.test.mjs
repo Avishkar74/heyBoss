@@ -26,7 +26,7 @@ const count = (text, pattern) => (text.match(pattern) ?? []).length;
 test("the HTML has the viewport, the controls and the frame", () => {
   assert.match(html, /<meta name="viewport" content="[^"]*width=device-width[^"]*initial-scale=1[^"]*viewport-fit=cover/);
   assert.equal(count(html, /<input[^>]*type="text"/g), 1);
-  assert.match(html, /<input[^>]*type="text"[^>]*enterkeyhint="send"[^>]*autocomplete="off"[^>]*aria-label="Ask about the last report"/);
+  assert.match(html, /<input[^>]*type="text"[^>]*enterkeyhint="send"[^>]*autocomplete="off"[^>]*aria-label="Ask about this morning"/);
   assert.equal(count(html, />Send<\/button>/g), 1);
   assert.equal(count(html, /id="mic"/g), 1);
   assert.equal(count(html, /<iframe/g), 1);
@@ -41,9 +41,12 @@ test("no external resource and no forbidden constructs", () => {
   for (const [name, text] of [["index.html", html], ["app.js", js], ["app.css", css]]) {
     assert.doesNotMatch(text, /https?:\/\//i, name);
   }
-  for (const word of ["innerHTML", "localStorage", "sessionStorage", "document.cookie", "NOSONAR"]) {
+  for (const word of ["innerHTML", "sessionStorage", "document.cookie", "NOSONAR"]) {
     for (const text of [js, html, css]) assert.ok(!text.includes(word), word);
   }
+  // The one allowed storage: the theme choice, under the single key devpal-theme.
+  assert.ok(!html.includes("localStorage") && !css.includes("localStorage"));
+  for (const [, use] of js.matchAll(/localStorage(.{0,40})/g)) assert.match(use, /^\.(?:get|set)Item\("devpal-theme"[,)]/, use);
   assert.doesNotMatch(js, /\beval\s*\(/);
   assert.doesNotMatch(js, /new Function/);
   assert.doesNotMatch(html, /\sstyle\s*=/i);
@@ -160,19 +163,19 @@ test("phone layout rules are present in the files", () => {
   assert.match(html, />Stop reading<\/button>/);
   assert.doesNotMatch(html, />Stop<\/button>/);
   assert.doesNotMatch(js, /"Stop"/);
-  // Two suggestion buttons with exact texts.
+  // Four suggestion buttons with exact texts, outside the log.
   const suggestions = [...html.matchAll(/<button[^>]*class="suggest"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
-  assert.deepEqual(suggestions, ["What happened last night?", "Did the chain verify?"]);
+  assert.deepEqual(suggestions, ["What happened last night?", "Did the chain verify?", "What needs a human?", "What went wrong?"]);
   assert.doesNotMatch(html, /Try:/);
   // Replies carry no "Nightshift" or "DevPal" label; the user's lines say You.
   assert.doesNotMatch(js, /["'](?:Nightshift|DevPal)["']/);
   assert.match(js, /textContent = "You"/);
   assert.match(js, /setAttribute\("aria-label", "Reply"\)/);
-  // The dock (answer panel and composer) is a fixed bar at the bottom; the composer keeps the safe area.
+  // The dock (answer panel and composer) is a fixed bar above the bottom tab bar, which keeps the safe area.
   const dockRule = css.match(/\.dock\s*\{([^}]*)\}/)[1];
   assert.match(dockRule, /position:\s*(?:fixed|sticky)/);
-  assert.match(dockRule, /bottom:\s*0/);
-  assert.match(css.match(/\.composer\s*\{([^}]*)\}/)[1], /safe-area-inset-bottom/);
+  assert.match(dockRule, /bottom:\s*var\(--tabbar-h\)/);
+  assert.match(css.match(/\.tabbar\s*\{([^}]*)\}/)[1], /safe-area-inset-bottom/);
   assert.match(html, /<form id="chat-form" class="composer"/);
   assert.match(html, /<form[\s\S]*id="stop"[\s\S]*<\/form>/);
   assert.doesNotMatch(js, /scrollIntoView/);
@@ -187,7 +190,7 @@ test("phone layout rules are present in the files", () => {
   }
   // Note beneath the text, small and muted; header wording.
   assert.match(css, /\.note\s*\{[^}]*font-size:\s*12px[^}]*color:\s*var\(--muted\)/);
-  assert.match(html, /What the overnight repository agent did, and whether the gate let it through\./);
+  assert.match(html, /<h2 id="chat-title">Ask about this morning<\/h2>/);
   assert.doesNotMatch(html, /Dashboard generated|model answers on/);
   assert.match(html, /id="generated"/);
   assert.match(html, /id="model-note"/);

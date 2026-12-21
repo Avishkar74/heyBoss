@@ -1,7 +1,7 @@
 // The shared answering path: a question and the briefing in, a reply out. The Telegram listener and any
 // other front end call this, so every one of them answers the same way. Commands and message kinds stay
 // with the transport. A question no topic matches may go to a model, with the briefing as its only context.
-import { renderPlainText } from "../report/morning.mjs";
+import { renderOvernightText } from "../report/morning.mjs";
 import { answerQuestion, topicOf } from "./answers.mjs";
 import { askModel, checkGrounding } from "./model-answer.mjs";
 
@@ -34,7 +34,7 @@ export async function respond({ text, report, env, fetch, timeoutMs, log = () =>
 
 // The model's reply when it is grounded in the briefing, otherwise the help list.
 async function modelAnswer({ question, report, env, fetch, timeoutMs, log, clean, logged }) {
-  const reportText = renderPlainText(report);
+  const reportText = renderOvernightText(report);
   const answer = await askModel({ question, reportText, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
   const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
   if (answer.status === "absent") return { ...help, model: "absent" };

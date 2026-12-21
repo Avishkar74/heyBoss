@@ -77,6 +77,12 @@ function request(port, { method = "GET", target = "/", headers = {}, body } = {}
 const ask = (port, question, headers = COOKIE) =>
   request(port, { method: "POST", target: "/api/chat", headers: { ...JSON_TYPE, ...headers }, body: JSON.stringify({ question }) });
 
+// An injected overnight collector: no test of the server reaches Google or the connection store.
+function collectorOf(results) {
+  const calls = [];
+  return { calls, collect: async (window) => (calls.push(window), results) };
+}
+
 async function boot(options = {}) {
   const ctl = { clock: 1_000_000, now: NOW };
   const logs = [];
@@ -92,6 +98,7 @@ async function boot(options = {}) {
     outDir: path.join(tmp("ns-web-out-"), "dashboard"),
     timeoutMs: 2_000,
     clock: () => ctl.clock,
+    overnight: collectorOf([]),
     ...options,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -526,6 +533,138 @@ test("a configured token is used, a short one is not, and two instances run side
   assert.equal((await status(one, two.token)).status, 401);
   assert.equal((await status(two, one.token)).status, 401);
   await assert.rejects(() => startWeb({ port: 0, host: "0.0.0.0", repo: ROOT, runs: runsDir(), env: {}, log: () => {}, signals: false }), /loopback/);
+});
+
+// ---- /api/briefing -----------------------------------------------------------------------------------
+
+const briefingGet = (port, query = "", headers = COOKIE) => request(port, { target: `/api/briefing${query}`, headers });
+const sourceResult = (source, items, status = "ok", reason = null) => ({ source, status, reason, items });
+
+// One attested rejected run, a minute before NOW, with a pull request and an unavailable check.
+function nightRuns() {
+  const runs = path.join(tmp("ns-web-night-"), "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  const chain = path.join(runs, "attestations.jsonl");
+  const runId = "night-20261220-r1-c1";
+  const at = "2026-12-20T12:59:00.000Z";
+  const stages = [{ name: "scope", status: "passed", detail: "ok" }, { name: "static-analysis", status: "unavailable", detail: "none" }];
+  const entry = appendAttestation(
+    chain,
+    { runId, chore: "fake-chore", candidate: { title: "Tidy notes" }, commit: "ab".repeat(20), branch: `nightshift/${runId}`, gate: { stages }, decision: "reject", reason: "gate red", proposal: { number: 7, url: "https://github.com/o/r/pull/7", closed: false } },
+    () => at,
+  );
+  const done = (result) => ({ status: "done", attempts: 1, result });
+  const steps = { triage: done({ pick: { title: "Tidy notes" } }), build: done({ ok: true, attempts: [{ attempt: 1, code: 0 }] }), gate: done({ stages }), attest: done({ ...entry }) };
+  fs.mkdirSync(path.join(runs, runId));
+  fs.writeFileSync(path.join(runs, runId, "state.json"), JSON.stringify({ runId, chore: "fake-chore", status: "done", createdAt: at, steps, summary: { decision: "reject" } }));
+  return runs;
+}
+
+const MAIL_ITEM = (text, ref = "gmail:m1") => ({ at: "2026-12-20T05:00:00.000Z", who: "Ann <ann@x.org>", text, ref });
+const EVENT_ITEM = { at: "2026-12-20T09:00:00.000Z", who: "boss@x.org", text: "Standup", ref: "calendar:e1" };
+const emptyRuns = () => {
+  const dir = path.join(tmp("ns-web-bare-"), "runs");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "attestations.jsonl"), "");
+  return dir;
+};
+
+test("/api/briefing needs the cookie, and the body is the briefing itself with the sections in order", async () => {
+  const overnight = collectorOf([sourceResult("gmail", [MAIL_ITEM("Urgent \u2014 call me")]), sourceResult("calendar", [EVENT_ITEM])]);
+  const { port, logs } = await boot({ runs: nightRuns(), overnight });
+  const denied = await briefingGet(port, "", {});
+  assert.equal(denied.status, 401);
+  assert.equal(overnight.calls.length, 0);
+
+  const res = await briefingGet(port, "?tz=UTC");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers["cache-control"], "no-store");
+  const body = JSON.parse(res.text);
+  assert.deepEqual(Object.keys(body).sort(), ["generatedAt", "note", "sections", "unavailable", "verdict", "window"]);
+  assert.deepEqual(body.sections.map((s) => s.id), ["yourDay", "whileYouSlept", "highlights", "overnight"]);
+  assert.equal(body.sections[0].lines[0].text, "09:00 Standup");
+  const card = body.sections[3].card;
+  assert.equal(card.pullRequest.label, "Pull request #7 open");
+  assert.equal(card.checks.total, 2);
+  assert.equal(card.notComputed.text, "1 check not computed");
+  assert.equal(overnight.calls.length, 1);
+  assert.ok(typeof overnight.calls[0].since === "string" && overnight.calls[0].until === NOW);
+  assert.ok(logs.includes("web: briefing sections yourDay,whileYouSlept,highlights,overnight"));
+  assert.ok(logs.every((line) => !line.includes("call me") && !line.includes("Standup")));
+});
+
+test("/api/briefing: mail only has no your day; skipped gives no section; failed is only in unavailable", async () => {
+  const mailOnly = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [MAIL_ITEM("Hello \u2014 hi")]), sourceResult("calendar", [], "skipped", "not configured")]) });
+  const mail = JSON.parse((await briefingGet(mailOnly.port)).text);
+  assert.deepEqual(mail.sections.map((s) => s.id), ["whileYouSlept"]);
+  assert.deepEqual(mail.unavailable, []);
+
+  const skipped = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [], "skipped", "not configured"), sourceResult("calendar", [], "skipped", "not configured")]) });
+  const none = JSON.parse((await briefingGet(skipped.port)).text);
+  assert.deepEqual(none.sections, []);
+  assert.match(none.verdict.text, /^Nothing was recorded for /);
+  assert.ok(skipped.logs.includes("web: briefing sections none"));
+
+  const failing = await boot({ runs: nightRuns(), overnight: collectorOf([sourceResult("gmail", [], "failed", "gmail request failed"), sourceResult("calendar", [], "ok")]) });
+  const failed = JSON.parse((await briefingGet(failing.port)).text);
+  assert.deepEqual(failed.sections.map((s) => s.id), ["overnight"]);
+  assert.deepEqual(failed.unavailable, [{ kind: "mail", reason: "gmail request failed" }]);
+});
+
+test("/api/briefing: the access token and secrets in mail text never reach the response", async () => {
+  const hostile = `Urgent \u2014 open ${TOKEN} and ${KEY}`;
+  const { port } = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [MAIL_ITEM(hostile)])]) });
+  const res = await briefingGet(port);
+  assert.equal(res.status, 200);
+  assert.ok(!res.text.includes(TOKEN));
+  assert.ok(!res.text.includes(KEY));
+  assert.ok(res.text.includes("[redacted]") || !res.text.includes("open"));
+});
+
+test("/api/briefing: only GET is allowed", async () => {
+  const { port } = await boot();
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const res = await request(port, { method, target: "/api/briefing", headers: COOKIE });
+    assert.equal(res.status, 405, method);
+    assert.equal(res.headers.allow, "GET");
+  }
+});
+
+test("/api/briefing: the tz parameter sets calendar clock times and a bad one falls back without an error", async () => {
+  const overnight = collectorOf([sourceResult("calendar", [EVENT_ITEM])]);
+  const { port } = await boot({ runs: emptyRuns(), overnight });
+  const line = async (query) => {
+    const res = await briefingGet(port, query);
+    assert.equal(res.status, 200, query);
+    return JSON.parse(res.text).sections[0].lines[0].text;
+  };
+  assert.equal(await line("?tz=UTC"), "09:00 Standup");
+  assert.equal(await line("?tz=Asia/Kolkata"), "14:30 Standup");
+  const own = new Intl.DateTimeFormat("en-GB", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(EVENT_ITEM.at));
+  for (const bad of ["?tz=Not/AZone", "?tz=..%2F..%2Fx", "?tz=", "?tz=%00", "?tz=A/B/C/D"]) {
+    assert.equal(await line(bad), `${own} Standup`, bad);
+  }
+  assert.equal(await line(""), `${own} Standup`);
+});
+
+test("/api/briefing: a collector that throws gives the fixed 500", async () => {
+  const { port } = await boot({ overnight: { collect: async () => { throw new Error(`boom ${TOKEN}`); } } });
+  const res = await briefingGet(port);
+  assert.equal(res.status, 500);
+  assert.deepEqual(JSON.parse(res.text), { error: "The briefing could not be built right now." });
+});
+
+test("/api/briefing without an injected collector and a config without userId fetches nothing", async () => {
+  const repo = tmp("ns-web-repo-");
+  fs.mkdirSync(path.join(repo, "ops"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "ops", "nightshift.report.json"), JSON.stringify({ window: { overnightFromHour: 18 } }));
+  const { fetch, calls } = gemini();
+  const { port } = await boot({ repo, runs: nightRuns(), overnight: undefined, fetch, env: { ...KEY_ENV, NIGHTSHIFT_CONNECTIONS_FILE: path.join(repo, "must-not-exist.json") } });
+  const res = await briefingGet(port);
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.text).sections.map((s) => s.id), ["overnight"]);
+  assert.equal(calls.length, 0);
+  assert.equal(fs.existsSync(path.join(repo, "must-not-exist.json")), false);
 });
 
 test("nothing is written under runs/assistant and the Telegram files are not imported", async () => {
