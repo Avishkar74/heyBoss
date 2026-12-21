@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { HELP_TEXT, NOT_FOLLOWED } from "../assistant/respond.mjs";
 import { answerQuestion, toSpeech } from "../assistant/answers.mjs";
 import { currentReport } from "../report/window.mjs";
+import { appendAttestation } from "../harness/attest.mjs";
 import { createWebServer, startWeb } from "../web/server.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -47,7 +48,7 @@ function runsDir() {
 }
 
 const reply = (status, body) => ({ status, json: async () => body });
-const LIST = { models: [{ name: "models/gemini-flash-latest", supportedGenerationMethods: ["generateContent"] }] };
+const LIST = { models: [{ name: "models/gemini-2.5-flash", supportedGenerationMethods: ["generateContent"] }] };
 const says = (text) => async () => reply(200, { candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] });
 
 // A Gemini fake: the model list is answered, `generate` answers the generateContent call.
@@ -216,11 +217,43 @@ test("a model that never answers fails within the timeout, with the help text", 
   assert.equal(body.text, FALLBACK);
 });
 
-test("an empty window names the run or session it reads", async () => {
-  const { port } = await boot();
+// A runs directory with one finished session and its attested runs, all days before the window.
+function sessionRuns() {
+  const runs = path.join(tmp("ns-web-old-"), "runs");
+  fs.mkdirSync(runs, { recursive: true });
+  const write = (name, state, events = []) => {
+    fs.mkdirSync(path.join(runs, name), { recursive: true });
+    fs.writeFileSync(path.join(runs, name, "state.json"), JSON.stringify(state));
+    if (events.length) fs.writeFileSync(path.join(runs, name, "log.ndjson"), events.map((e) => JSON.stringify(e)).join("\n"));
+  };
+  const started = "2026-12-10T22:00:00.000Z";
+  const ended = "2026-12-10T23:30:00.000Z";
+  write("s1", { runId: "s1", chore: "schedule", status: "done", createdAt: started, steps: {} }, [{ ts: ended, event: "session_end", endedAt: ended }]);
+  const chain = path.join(runs, "attestations.jsonl");
+  for (const [id, at] of [["s1-c1", started], ["s1-c2", ended]]) {
+    const entry = appendAttestation(
+      chain,
+      { runId: id, chore: "fake-chore", candidate: { id: "c1", key: "k1", family: "f", title: "Bump" }, commit: "c".repeat(40), branch: null, gate: { pass: false, digest: "0".repeat(64), stages: [] }, decision: "reject", reason: "tests got worse" },
+      () => at,
+    );
+    write(id, { runId: id, chore: "fake-chore", status: "done", createdAt: at, steps: { attest: { status: "done", result: { ...entry, decision: "reject" } } }, summary: { decision: "reject", reason: "tests got worse" } });
+  }
+  return runs;
+}
+
+test("an empty window names the session it reads, or says nothing ran when there is none", async () => {
+  const { port } = await boot({ runs: sessionRuns() });
   const body = JSON.parse((await ask(port, "status")).text);
-  assert.ok(body.text.startsWith(NOTE_START), body.text);
-  assert.match(body.text.split("\n")[0], /most recent (run|session), /);
+  assert.equal(
+    body.text.split("\n")[0],
+    `${NOTE_START} This is the most recent session, s1, 2026-12-10 22:00 to 2026-12-10 23:30 UTC.`,
+  );
+
+  const bare = path.join(tmp("ns-web-none-"), "runs");
+  fs.mkdirSync(bare, { recursive: true });
+  const nothing = await boot({ runs: bare });
+  const none = JSON.parse((await ask(nothing.port, "status")).text);
+  assert.match(none.text, /^Nothing ran in this window\./);
 });
 
 test("bad requests are refused with fixed sentences", async () => {
