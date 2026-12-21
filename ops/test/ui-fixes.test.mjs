@@ -239,3 +239,16 @@ test("copy: an empty section is a sentence a person wrote, never the section tit
   const none = nodesWith(drawBriefing(briefing([], { verdict: { text: "Nothing was recorded for the last night.", tone: "neutral" } })), "empty-detail").map((n) => n.own);
   assert.deepEqual(none, ["No run, message or event is recorded in it."]);
 });
+
+test("copy: records that name the same change are separate attempts, each says which one it is, none is hidden", () => {
+  const row = (seq, title) => ({ seq, key: "DOC", title, outcome: "discarded", summary: "Discarded.", reason: "r", size: "1 file · +2 −7" });
+  const same = [row(15, "Fix docs"), row(16, "Fix docs"), row(17, "Fix docs"), row(18, "Other")];
+  assert.deepEqual(page.detailView(detail({ changes: same })).changes.map((c) => c.attempt), ["Attempt 1 of 3 at this change", "Attempt 2 of 3 at this change", "Attempt 3 of 3 at this change", ""]);
+  const root = drawDetail(detail({ changes: same }));
+  assert.equal(nodesWith(root, "change").length, 4, "no record is merged away");
+  assert.deepEqual(nodesWith(root, "change-attempt").map((n) => n.own), ["Attempt 1 of 3 at this change", "Attempt 2 of 3 at this change", "Attempt 3 of 3 at this change"]);
+  // Distinct titles carry no label, and no row says it is an attempt.
+  const distinct = drawDetail(detail({ changes: [row(1, "A"), row(2, "B")] }));
+  assert.equal(nodesWith(distinct, "change").length, 2);
+  assert.equal(nodesWith(distinct, "change-attempt").length, 0);
+});

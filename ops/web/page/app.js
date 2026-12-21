@@ -508,7 +508,7 @@
       ],
       pullRequest: pr === null ? null : { text: asText(pr.text), url: secureLink(pr.url) },
       noPullRequest: Number(tiles.kept) === 0 ? NO_PR_NOTHING_KEPT : NO_PR_RECORDED,
-      changes: (Array.isArray(d.changes) ? d.changes : []).filter(isPlain).map(function (change) {
+      changes: withAttempts((Array.isArray(d.changes) ? d.changes : []).filter(isPlain).map(function (change) {
         var outcome = has(OUTCOMES, change.outcome) ? OUTCOMES[change.outcome] : OUTCOMES.skipped;
         return {
           key: asText(change.key),
@@ -518,8 +518,9 @@
           summary: asText(change.summary) !== "" ? asText(change.summary) : asText(change.reason),
           reason: asText(change.summary) !== "" ? asText(change.reason) : "",
           size: typeof change.size === "string" ? change.size : "",
+          attempt: "",
         };
-      }),
+      })),
       pills: pills,
       attention: (Array.isArray(checks.attention) ? checks.attention : []).filter(isPlain).map(function (item) {
         return {
@@ -585,6 +586,20 @@
     return link;
   }
 
+  // Several records can name the same change: the harness tried it again. They are separate records (own sequence
+  // number, own verdict), so none is merged or hidden; each says which attempt it is, in the order they are listed.
+  function withAttempts(changes) {
+    var total = {};
+    changes.forEach(function (change) { total[change.title] = (total[change.title] || 0) + 1; });
+    var seen = {};
+    changes.forEach(function (change) {
+      if (total[change.title] < 2) return;
+      seen[change.title] = (seen[change.title] || 0) + 1;
+      change.attempt = "Attempt " + seen[change.title] + " of " + total[change.title] + " at this change";
+    });
+    return changes;
+  }
+
   function renderChanges(doc, v) {
     var box = region(doc, "changes", "What changed");
     if (v.changes[0] === undefined) {
@@ -597,6 +612,7 @@
       row.appendChild(make(doc, "span", "key", change.key));
       var body = make(doc, "div", "change-body");
       body.appendChild(make(doc, "p", "change-title", change.title));
+      if (change.attempt !== "") body.appendChild(make(doc, "p", "change-attempt fine muted", change.attempt));
       var outcome = make(doc, "p", "change-outcome");
       var mark = make(doc, "span", "mark", change.mark);
       mark.setAttribute("aria-hidden", "true");
