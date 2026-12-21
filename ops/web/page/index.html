@@ -32,8 +32,17 @@
 <button type="button" class="suggest">What happened last night?</button>
 <button type="button" class="suggest">Did the chain verify?</button>
 </div>
-<div id="log" class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
+<div id="log" class="log" role="log" aria-live="off" aria-label="Conversation"></div>
 <p class="muted fine">Voice uses your browser's own speech service; on many phones the audio is processed by the browser vendor. Text works without it.</p>
+<div class="dock">
+<section id="answer" class="answer" aria-live="polite" hidden>
+<div class="answer-head">
+<p id="answer-q" class="muted fine"></p>
+<button type="button" id="answer-close" class="quiet">Close</button>
+</div>
+<div id="answer-body" class="answer-body"></div>
+<p id="answer-note" class="note"></p>
+</section>
 <form id="chat-form" class="composer" autocomplete="off">
 <div class="compose-row">
 <input id="question" type="text" enterkeyhint="send" autocomplete="off" aria-label="Ask about the last report" maxlength="500">
@@ -47,6 +56,7 @@
 <p id="mic-note" class="fine" role="status"></p>
 <p id="speak-note" class="fine" role="status"></p>
 </form>
+</div>
 </section>
 </main>
 </body>
