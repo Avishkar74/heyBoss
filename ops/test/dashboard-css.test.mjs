@@ -26,6 +26,12 @@ test("the diff sits in a fixed-height box that scrolls both ways, with a pre tha
   assert.match(rule(".diff-head"), /overflow-wrap: anywhere/);
 });
 
+test("the change-card size text never wraps and has no max-width", () => {
+  const size = rule(".row-size");
+  assert.match(size, /white-space: nowrap/);
+  assert.doesNotMatch(size, /max-width/);
+});
+
 test("grid children and long tokens cannot widen the page", () => {
   assert.match(css, /\.layout > \* \{ min-width: 0; \}/);
   assert.match(css, /\.mono, \.hash \{ overflow-wrap: anywhere; \}/);

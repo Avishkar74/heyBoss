@@ -154,7 +154,7 @@ h1 { margin: 10px 0 8px; font-size: 28px; font-weight: 600; line-height: 1.25; m
   overflow-wrap: anywhere;
 }
 .row-reason { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
-.row-size { max-width: 90px; text-align: right; color: var(--muted); }
+.row-size { white-space: nowrap; text-align: right; color: var(--muted); }
 .row-record { text-align: right; }
 .glyph { width: 16px; height: 16px; flex: none; vertical-align: -2px; }
 .stamp { display: none; font: 400 12px var(--mono); color: var(--muted); }
