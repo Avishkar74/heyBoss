@@ -101,7 +101,24 @@
     return next.length > cap ? next.slice(next.length - cap) : next;
   }
 
+  // What the answer panel shows: state is "thinking", "answered" or "failed"; the note only when it is a non-empty string.
+  function answerView(state) {
+    var s = state && typeof state === "object" ? state : {};
+    var question = typeof s.question === "string" ? s.question : "";
+    var head = question === "" ? "" : "You: " + question;
+    if (s.status === "answered") {
+      var text = typeof s.text === "string" ? s.text : "";
+      var note = typeof s.note === "string" && s.note.trim() !== "" ? s.note : null;
+      return { head: head, body: text, note: note, failed: false };
+    }
+    if (s.status === "failed") {
+      return { head: head, body: typeof s.error === "string" ? s.error : "", note: null, failed: true };
+    }
+    return { head: head, body: "Thinking", note: null, failed: false };
+  }
+
   var api = {
+    answerView: answerView,
     speechSupport: speechSupport,
     recognitionErrorMessage: recognitionErrorMessage,
     httpErrorMessage: httpErrorMessage,
@@ -180,8 +197,34 @@
       nodes.push(wait);
     }
     log.replaceChildren.apply(log, nodes);
-    if (nodes.length > 0) nodes[nodes.length - 1].scrollIntoView({ block: "nearest" });
   }
+
+  // ---- answer panel (inside the dock, always in view) ----
+  var dock = document.querySelector(".dock");
+  var answerPanel = $("answer");
+  var answerQ = $("answer-q");
+  var answerBody = $("answer-body");
+  var answerNote = $("answer-note");
+
+  function showAnswer(state) {
+    var view = answerView(state);
+    answerQ.textContent = view.head;
+    answerBody.textContent = view.body;
+    answerBody.className = view.failed ? "answer-body error" : "answer-body";
+    answerNote.textContent = view.note === null ? "" : view.note;
+    answerPanel.hidden = false;
+  }
+
+  $("answer-close").addEventListener("click", function () {
+    answerPanel.hidden = true;
+  });
+
+  // The dock's height changes with the panel; keep room under the page content.
+  function measureDock() {
+    document.documentElement.style.setProperty("--dock-h", Math.ceil(dock.getBoundingClientRect().height) + "px");
+  }
+  if (typeof ResizeObserver === "function") new ResizeObserver(measureDock).observe(dock);
+  measureDock();
 
   function addMessage(kind, text, note) {
     messages = appendCapped(messages, { kind: kind, text: text, note: note || null }, MAX_MESSAGES);
@@ -227,6 +270,7 @@
     if (text === "") return;
     if (speakBox.checked) warmUp();
     addMessage("you", text);
+    showAnswer({ status: "thinking", question: text });
     setBusy(true);
     var failure = null;
     var reply = null;
@@ -249,11 +293,13 @@
     setBusy(false);
     if (failure !== null) {
       addMessage("error", failure);
+      showAnswer({ status: "failed", question: text, error: failure });
       return;
     }
     input.value = "";
     var parts = splitReply(reply);
     addMessage("bot", parts.text, parts.note);
+    showAnswer({ status: "answered", question: text, text: parts.text, note: parts.note });
     if (viaVoice && !autoEnabled && support.synthesis) {
       autoEnabled = true;
       speakBox.checked = true;

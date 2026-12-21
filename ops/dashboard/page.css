@@ -154,7 +154,7 @@ h1 { margin: 10px 0 8px; font-size: 28px; font-weight: 600; line-height: 1.25; m
   overflow-wrap: anywhere;
 }
 .row-reason { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
-.row-size { max-width: 90px; text-align: right; color: var(--muted); }
+.row-size { white-space: nowrap; text-align: right; color: var(--muted); }
 .row-record { text-align: right; }
 .glyph { width: 16px; height: 16px; flex: none; vertical-align: -2px; }
 .stamp { display: none; font: 400 12px var(--mono); color: var(--muted); }
@@ -211,7 +211,20 @@ h1 { margin: 10px 0 8px; font-size: 28px; font-weight: 600; line-height: 1.25; m
 .unproven { font-weight: 600; }
 
 .diff { min-width: 0; max-width: 100%; }
-.diff-scroll { height: 320px; max-width: 100%; min-width: 0; overflow: auto; border: 1px solid var(--rule); }
+.diff-scroll {
+  height: 320px; max-width: 100%; min-width: 0; overflow: auto; border: 1px solid var(--rule);
+  /* Scroll shadows: the covers (local) hide each shadow (scroll) once that edge is reached. */
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(to right, var(--surface) 30%, transparent),
+    linear-gradient(to left, var(--surface) 30%, transparent),
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 35%, transparent), transparent),
+    linear-gradient(to left, color-mix(in srgb, var(--ink) 35%, transparent), transparent);
+  background-position: left center, right center, left center, right center;
+  background-size: 32px 100%, 32px 100%, 14px 100%, 14px 100%;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}
 .diff-head { position: sticky; top: 0; left: 0; padding: 4px 8px; background: var(--raised); overflow-wrap: anywhere; }
 .diff pre { width: max-content; min-width: 60ch; margin: 0; font: 12px/1.5 var(--mono); white-space: pre; }
 .line { display: block; padding: 0 8px; border-left: 4px solid transparent; }
@@ -237,6 +250,10 @@ footer { padding: 12px 0 24px; border-top: 1px solid var(--rule); font-size: 12p
 @media (max-width: 1180px) {
   .layout { grid-template-columns: 380px minmax(0, 1fr); }
   .gate th:first-child { width: 110px; }
+}
+
+@media (max-width: 700px) {
+  .diff h3::after { content: " · swipe sideways to read"; font-weight: 400; font-size: 12px; color: var(--muted); }
 }
 
 @media (max-width: 959px) {

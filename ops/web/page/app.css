@@ -50,7 +50,7 @@ h2 { font-size: 18px; line-height: 1.3; }
 p.fine:empty { display: none; }
 
 /* Phone: one page scroll; the composer bar is fixed, so the page keeps room under it. */
-main { display: block; padding: 0 16px 220px; }
+main { display: block; padding: 0 16px calc(var(--dock-h, 200px) + 16px); }
 
 .panel { padding-top: 16px; min-width: 0; }
 .panel > * + * { margin-top: 10px; }
@@ -120,12 +120,30 @@ iframe {
 .msg.error .body { color: var(--error); }
 .note { margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: pre-wrap; }
 
-.composer {
+.dock {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 10;
+  background: var(--bg);
+}
+
+.answer {
+  max-height: 40dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 16px;
+  border-top: 1px solid var(--rule);
+  background: var(--bg);
+}
+.answer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.answer-head p { flex: 1 1 auto; min-width: 0; }
+.answer-head button { flex: none; min-height: 44px; min-width: 44px; }
+.answer-body { white-space: pre-wrap; }
+.answer-body.error { color: var(--error); }
+
+.composer {
   padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--rule);
   background: var(--bg);
@@ -163,7 +181,9 @@ iframe {
     padding-bottom: 16px;
   }
   .log { flex: 1 1 auto; overflow-y: auto; min-height: 120px; }
-  .composer { position: static; padding: 0; border-top: 0; }
+  .dock { position: static; background: none; }
+  .answer { padding: 8px 0; max-height: 30dvh; }
+  .composer { padding: 0; border-top: 0; }
   .msg { scroll-margin-bottom: 0; }
 }
 

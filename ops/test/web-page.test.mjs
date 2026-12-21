@@ -33,7 +33,7 @@ test("the HTML has the viewport, the controls and the frame", () => {
   assert.match(html, /<iframe[^>]*src="\/dashboard\/"[^>]*title="Nightshift dashboard"/);
   assert.match(html, /<a[^>]*href="\/dashboard\/"[^>]*target="_blank"[^>]*rel="noopener"[^>]*>Open full screen</);
   assert.match(html, />Refresh<\/button>/);
-  assert.match(html, /role="log"[^>]*aria-live="polite"/);
+  assert.match(html, /role="log"[^>]*aria-live="off"/);
   assert.match(html, /<main>/);
 });
 
@@ -168,14 +168,14 @@ test("phone layout rules are present in the files", () => {
   assert.doesNotMatch(js, /["']Nightshift["']/);
   assert.match(js, /textContent = "You"/);
   assert.match(js, /setAttribute\("aria-label", "Reply"\)/);
-  // The composer is a fixed bar at the bottom with the safe area.
-  const composer = css.match(/\.composer\s*\{([^}]*)\}/)[1];
-  assert.match(composer, /position:\s*(?:fixed|sticky)/);
-  assert.match(composer, /bottom:\s*0/);
-  assert.match(composer, /safe-area-inset-bottom/);
+  // The dock (answer panel and composer) is a fixed bar at the bottom; the composer keeps the safe area.
+  const dockRule = css.match(/\.dock\s*\{([^}]*)\}/)[1];
+  assert.match(dockRule, /position:\s*(?:fixed|sticky)/);
+  assert.match(dockRule, /bottom:\s*0/);
+  assert.match(css.match(/\.composer\s*\{([^}]*)\}/)[1], /safe-area-inset-bottom/);
   assert.match(html, /<form id="chat-form" class="composer"/);
   assert.match(html, /<form[\s\S]*id="stop"[\s\S]*<\/form>/);
-  assert.match(js, /scrollIntoView\(\{ block: "nearest" \}\)/);
+  assert.doesNotMatch(js, /scrollIntoView/);
   // One scroll: the frame has scrolling=no and the script sets its height through the style property.
   assert.match(html, /<iframe[^>]*scrolling="no"/);
   assert.match(js, /frame\.style\.height\s*=/);
@@ -192,6 +192,49 @@ test("phone layout rules are present in the files", () => {
   assert.match(html, /id="generated"/);
   assert.match(html, /id="model-note"/);
   assert.doesNotMatch(css, /@import|url\(/);
+});
+
+test("the answer panel sits in the dock above the form, starts hidden and is the live region", () => {
+  const dock = html.match(/<div class="dock">([\s\S]*?)<\/form>\s*<\/div>/);
+  assert.ok(dock, "dock contains the form");
+  assert.match(dock[1], /<section id="answer" class="answer" aria-live="polite" hidden>/);
+  assert.ok(dock[1].indexOf('id="answer"') < dock[1].indexOf('id="chat-form"'));
+  assert.equal(count(html, /id="answer"/g), 1);
+  assert.match(html, /id="answer-close"[^>]*>Close<\/button>/);
+  assert.equal(count(html, /aria-live="polite"/g), 1);
+});
+
+test("the script shows Thinking before the fetch, then the reply, note or error, and has Close", () => {
+  const ask = js.slice(js.indexOf("async function ask"));
+  const thinking = ask.indexOf('showAnswer({ status: "thinking"');
+  assert.ok(thinking > 0 && thinking < ask.indexOf('await fetch("/api/chat"'));
+  assert.match(ask, /showAnswer\(\{ status: "answered", question: text, text: parts\.text, note: parts\.note \}\)/);
+  assert.match(ask, /showAnswer\(\{ status: "failed", question: text, error: failure \}\)/);
+  assert.match(js, /\$\("answer-close"\)\.addEventListener\("click"/);
+  assert.match(js, /answerPanel\.hidden = true/);
+  assert.match(js, /style\.setProperty\("--dock-h"/);
+  assert.match(js, /new ResizeObserver\(measureDock\)/);
+  assert.doesNotMatch(js, /\.focus\(/);
+});
+
+test("the CSS sizes the page from --dock-h and bounds the answer panel", () => {
+  assert.match(css, /var\(--dock-h/);
+  const answer = css.match(/\.answer\s*\{([^}]*)\}/)[1];
+  assert.match(answer, /max-height:\s*\d+dvh/);
+  assert.match(answer, /overflow-y:\s*auto/);
+  assert.match(answer, /overflow-wrap:\s*anywhere/);
+  assert.match(answer, /border-top/);
+  assert.match(css, /\.answer-head button\s*\{[^}]*min-height:\s*44px/);
+});
+
+test("answerView covers thinking, answered, failed and a null note", () => {
+  const view = (state) => ({ ...page.answerView(state) });
+  assert.deepEqual(view({ status: "thinking", question: "Why?" }), { head: "You: Why?", body: "Thinking", note: null, failed: false });
+  assert.deepEqual(view({ status: "answered", question: "Why?", text: "Because.", note: "Window: 7 days." }), { head: "You: Why?", body: "Because.", note: "Window: 7 days.", failed: false });
+  assert.equal(view({ status: "answered", question: "Why?", text: "Because.", note: null }).note, null);
+  assert.equal(view({ status: "answered", question: "Why?", text: "Because.", note: "  " }).note, null);
+  assert.deepEqual(view({ status: "failed", question: "Why?", error: "The server could not answer; try again" }), { head: "You: Why?", body: "The server could not answer; try again", note: null, failed: true });
+  assert.deepEqual(view(null), { head: "", body: "Thinking", note: null, failed: false });
 });
 
 test("appendCapped never exceeds max and keeps the newest", () => {

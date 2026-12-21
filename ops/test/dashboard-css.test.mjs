@@ -26,6 +26,22 @@ test("the diff sits in a fixed-height box that scrolls both ways, with a pre tha
   assert.match(rule(".diff-head"), /overflow-wrap: anywhere/);
 });
 
+test("the diff box has a scroll shadow that works in both themes and a swipe hint at narrow widths", () => {
+  const scroll = rule(".diff-scroll");
+  assert.match(scroll, /background-attachment:[^;]*\blocal\b/);
+  assert.match(scroll, /background-attachment:[^;]*\bscroll\b/);
+  assert.match(scroll, /var\(--surface\)/);
+  assert.doesNotMatch(scroll, /#[0-9a-fA-F]{3,8}\b/);
+  assert.match(css, /@media \(max-width: 700px\) \{[^@]*swipe sideways to read/);
+  assert.match(css, /\.diff h3::after \{ content: " · swipe sideways to read"/);
+});
+
+test("the change-card size text never wraps and has no max-width", () => {
+  const size = rule(".row-size");
+  assert.match(size, /white-space: nowrap/);
+  assert.doesNotMatch(size, /max-width/);
+});
+
 test("grid children and long tokens cannot widen the page", () => {
   assert.match(css, /\.layout > \* \{ min-width: 0; \}/);
   assert.match(css, /\.mono, \.hash \{ overflow-wrap: anywhere; \}/);
