@@ -137,8 +137,8 @@ test("formatGenerated and formatModelNote speak in words, including when status 
   assert.equal(page.formatGenerated({ dashboardGeneratedAt: iso, modelPath: true }, now), `generated ${clock}, 4 min ago`);
   assert.equal(page.formatGenerated({ dashboardGeneratedAt: null }, now), "not generated yet");
   assert.match(page.formatGenerated(null, now), /not available/);
-  assert.equal(page.formatModelNote({ modelPath: true }), "Model answers on.");
-  assert.equal(page.formatModelNote({ modelPath: false }), "Model answers off.");
+  assert.equal(page.formatModelNote({ modelPath: true }), "", "model answers on is not a sentence the page prints");
+  assert.match(page.formatModelNote({ modelPath: false }), /Model answers are off/);
   assert.match(page.formatModelNote(null), /not available/);
 });
 

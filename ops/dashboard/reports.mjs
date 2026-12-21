@@ -35,10 +35,25 @@ function durationOf(night) {
   return from !== null && Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
+// "bad" is a check that ran and failed. Not computed and unfinished are refusals, not failures: "warn" (amber on the page).
 function toneOf(night) {
   const c = night.counts;
-  if (c.notComputed > 0 || night.unfinished) return "bad";
+  if (allEntries(night).some((e) => e.conditions.some((cond) => cond.result === "FAIL"))) return "bad";
+  if (c.notComputed > 0 || night.unfinished) return "warn";
   return c.kept > 0 && c.notProven === 0 ? "good" : "neutral";
+}
+
+// What kind of run a night was, from the run's own record. A run that never reached "done" was interrupted; one that
+// finished within NIGHT_RUN_MS of its start is a test run (a compressed or short trial), a longer one is a night run;
+// a night with no run record is a manual run.
+export const NIGHT_RUN_MS = 3600000;
+const KIND_LABELS = { night: "Night run", test: "Test run", interrupted: "Interrupted", manual: "Manual run" };
+function kindOf(night) {
+  const record = night.sessionRecord;
+  if (!isRecorded(record)) return "manual";
+  if (record.status !== "done") return "interrupted";
+  const span = Date.parse(record.finishedAt) - Date.parse(record.createdAt);
+  return Number.isFinite(span) && span >= NIGHT_RUN_MS ? "night" : "test";
 }
 
 // ---- pull request ------------------------------------------------------------------------------------
@@ -92,11 +107,36 @@ export function changeKey(row) {
   return file === "" ? "CHANGE" : keyOfFile(file);
 }
 
+// One plain sentence per change, in the product's voice. The recorded reason stays in `reason` for the disclosure.
+function summaryOf(row) {
+  if (row.kind === "skipped") return `Looked at ${plural(row.candidates.length, "candidate")} and attempted none.`;
+  const entry = row.entries[0];
+  const bad = (result) => [...new Set(entry.conditions.filter((c) => c.result === result).map((c) => c.name))];
+  const notComputed = entry.conditions.filter((c) => c.result === "NOT COMPUTED");
+  const evidence = notComputed.map((c) => (isRecorded(c.evidence) ? c.evidence : "")).join(" ");
+  const names = (list) => list.join(" and ");
+  if (row.kind === "kept") {
+    return notComputed.length === 0 ? "Kept: every check ran and passed." : `Kept, but ${names(bad("NOT COMPUTED"))} could not be computed, so it is not proven.`;
+  }
+  const failed = bad("FAIL");
+  if (failed.length > 0) return `Discarded: ${names(failed)} failed.`;
+  if (notComputed.length > 0) {
+    if (/pull request/i.test(evidence)) return "No pull request was opened, so Sonar could not analyse this change, and a missing analysis counts as a refusal.";
+    if (/token/i.test(evidence)) return "Sonar could not be reached because no access token is set, and a check that is not computed counts as a refusal.";
+    return `Discarded: ${names(bad("NOT COMPUTED"))} could not be computed, and a check that is not computed counts as a refusal.`;
+  }
+  const reason = String(entry.reason ?? "");
+  if (/build-failed/i.test(reason)) return "Discarded: the change did not build.";
+  if (/changed nothing/i.test(reason)) return "Discarded: the builder changed nothing, so there was nothing to keep.";
+  return "Discarded. The recorded reason is below.";
+}
+
 const changeOf = (row) => ({
   seq: row.entries[0].seq,
   key: changeKey(row),
   title: unesc(rowTitle(row)),
   outcome: row.kind,
+  summary: summaryOf(row),
   reason: unesc(rowReason(row)),
   size: row.kind === "skipped" ? null : sizeText(row.entries[0]),
 });
@@ -183,6 +223,9 @@ export function reportList(model, { now } = {}) {
     return {
       id: night.id,
       date: night.date,
+      start: night.start,
+      kind: kindOf(night),
+      kindLabel: KIND_LABELS[kindOf(night)],
       durationMs: durationOf(night),
       verdict: verdictSentence(night),
       kept: night.counts.kept,
@@ -207,6 +250,8 @@ export function reportDetail(model, id) {
     date: night.date,
     start: night.start,
     end: night.end,
+    kind: kindOf(night),
+    kindLabel: KIND_LABELS[kindOf(night)],
     durationMs: durationOf(night),
     chain: chainOf(model),
     verdict: { text: verdictSentence(night), tone: toneOf(night) },

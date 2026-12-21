@@ -77,7 +77,7 @@
   // Small print under the chat heading.
   function formatModelNote(status) {
     if (!status || typeof status !== "object") return "Status is not available: the server did not report its state, so it is not known whether model answers are on.";
-    return status.modelPath ? "Model answers on." : "Model answers off.";
+    return status.modelPath ? "" : "Model answers are off, so replies come straight from the night report.";
   }
 
   // The chat reply is { topic, text, note, speech, model }; the note is shown beneath the text, only when it is a non-empty string.
@@ -405,6 +405,13 @@
     return DAYS[d.getUTCDay()] + " " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()];
   }
 
+  // The run's own start, in the reader's time zone: "Sat 19 Dec". The night's recorded date is only the fallback.
+  function ownDate(start, date) {
+    var d = typeof start === "string" ? toDate(start) : null;
+    if (d === null) return formatNightDate(date);
+    return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
+  }
+
   // Local "HH:MM"; "" when the value is not a time.
   function formatClock(value) {
     var d = typeof value === "string" ? toDate(value) : null;
@@ -434,7 +441,9 @@
     return {
       id: String(i.id),
       href: "#reports/" + String(i.id),
-      date: formatNightDate(i.date),
+      date: ownDate(i.start, i.date),
+      time: formatClock(i.start),
+      kind: asText(i.kindLabel),
       duration: formatDuration(i.durationMs),
       verdict: asText(i.verdict),
       notComputed: Number(i.notComputed) > 0 ? Number(i.notComputed) : 0,
@@ -463,7 +472,7 @@
     var pr = isPlain(d.pullRequest) ? d.pullRequest : null;
     var nc = isPlain(d.notComputed) ? d.notComputed : null;
     var state = has(CHAIN_MARKS, chain.state) ? chain.state : "unanchored";
-    var tone = verdict.tone === "good" || verdict.tone === "bad" ? verdict.tone : "neutral";
+    var tone = verdict.tone === "good" || verdict.tone === "bad" || verdict.tone === "warn" ? verdict.tone : "neutral";
     var pills = [{ text: String(checks.passed) + " passed" }];
     if (Number(checks.failed) > 0) pills.push({ text: String(checks.failed) + " failed" });
     if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed" });
@@ -471,8 +480,9 @@
     return {
       id: String(d.id),
       chain: { state: state, mark: CHAIN_MARKS[state], text: asText(chain.text) },
-      date: formatNightDate(d.date),
+      date: ownDate(d.start, d.date),
       time: formatClock(d.start),
+      kind: asText(d.kindLabel),
       duration: formatDuration(d.durationMs),
       verdict: { text: asText(verdict.text), tone: tone },
       empty: d.empty === true,
@@ -491,7 +501,8 @@
           title: asText(change.title),
           outcome: outcome.word,
           mark: outcome.mark,
-          reason: asText(change.reason),
+          summary: asText(change.summary) !== "" ? asText(change.summary) : asText(change.reason),
+          reason: asText(change.summary) !== "" ? asText(change.reason) : "",
           size: typeof change.size === "string" ? change.size : "",
         };
       }),
@@ -532,6 +543,8 @@
       head.appendChild(make(doc, "span", "night-date", c.date));
       if (c.duration !== "") head.appendChild(make(doc, "span", "night-duration", c.duration));
       card.appendChild(head);
+      var when = make(doc, "span", "night-kind", c.time === "" ? c.kind : c.time + (c.kind === "" ? "" : " \u00b7 " + c.kind));
+      card.appendChild(when);
       var verdictLine = make(doc, "span", "night-verdict", c.verdict);
       verdictLine.setAttribute("title", c.verdict);
       card.appendChild(verdictLine);
@@ -576,7 +589,13 @@
       outcome.appendChild(mark);
       outcome.appendChild(make(doc, "span", "word", change.outcome));
       body.appendChild(outcome);
-      body.appendChild(make(doc, "p", "change-reason", change.reason));
+      body.appendChild(make(doc, "p", "change-summary", change.summary));
+      if (change.reason !== "" && change.reason !== change.summary) {
+        var raw = make(doc, "details", "raw");
+        raw.appendChild(make(doc, "summary", "", "The checker's own words"));
+        raw.appendChild(make(doc, "p", "change-reason fine muted", change.reason));
+        body.appendChild(raw);
+      }
       if (change.size !== "") body.appendChild(make(doc, "p", "change-size fine muted", change.size));
       row.appendChild(body);
       grid.appendChild(row);
@@ -666,6 +685,7 @@
     head.appendChild(make(doc, "span", "when-date", v.date));
     if (v.time !== "") head.appendChild(make(doc, "span", "when-time", v.time));
     if (v.duration !== "") head.appendChild(make(doc, "span", "when-duration", v.duration));
+    if (v.kind !== "") head.appendChild(make(doc, "span", "kind-label", v.kind));
     var verdict = make(doc, "h2", "verdict", v.verdict.text);
     verdict.setAttribute("title", v.verdict.text);
     verdict.dataset.tone = v.verdict.tone;

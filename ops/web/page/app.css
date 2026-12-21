@@ -8,8 +8,8 @@
   --accent: #0b5cad;
   --on-accent: #ffffff;
   --error: #b42318;
-  --alarm: #b42318;
-  --on-alarm: #ffffff;
+  --warn: #8a5a00;
+  --on-warn: #ffffff;
   --good: #1a6b3a;
   --bad: #b42318;
 }
@@ -25,8 +25,8 @@
     --accent: #7ab7ff;
     --on-accent: #0f1115;
     --error: #ff8a80;
-    --alarm: #ff8a80;
-    --on-alarm: #1a0705;
+    --warn: #e0a526;
+    --on-warn: #1a1100;
     --good: #6fd391;
     --bad: #ff8a80;
   }
@@ -44,8 +44,8 @@
   --accent: #7ab7ff;
   --on-accent: #0f1115;
   --error: #ff8a80;
-  --alarm: #ff8a80;
-  --on-alarm: #1a0705;
+  --warn: #e0a526;
+  --on-warn: #1a1100;
   --good: #6fd391;
   --bad: #ff8a80;
 }
@@ -187,12 +187,9 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-date { font-size: 14px; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .greeting { font-size: 24px; line-height: 1.25; }
-.headline { padding-left: 10px; border-left: 4px solid var(--muted); font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
-.headline::before { content: "\2022\00a0"; font-weight: 700; }
-.headline[data-tone="good"] { border-left-color: var(--good); }
-.headline[data-tone="good"]::before { content: "\2713\00a0"; color: var(--good); }
-.headline[data-tone="bad"] { border-left-color: var(--bad); }
-.headline[data-tone="bad"]::before { content: "\2715\00a0"; color: var(--bad); }
+.headline { font-size: 20px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.headline[data-tone="good"] { color: var(--good); }
+.headline[data-tone="bad"] { color: var(--bad); }
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .state-line { overflow-wrap: anywhere; }
 
@@ -204,23 +201,17 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
   width: 100%;
   padding: 16px;
   border-radius: 10px;
-  background: var(--alarm);
-  color: var(--on-alarm);
+  background: var(--warn);
+  color: var(--on-warn);
 }
 .not-computed .count { font-size: 56px; font-weight: 700; line-height: 1; }
 .not-computed .words { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
 .not-computed .detail { flex: 1 1 100%; font-size: 14px; overflow-wrap: anywhere; }
 
-/* A deliberate empty state: dashed, quiet, in plain words. Never a box with nothing in it. */
-.empty-state {
-  padding: 12px 16px;
-  border: 2px dashed var(--muted);
-  border-radius: 10px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
+/* A deliberate empty state: one quiet line in plain words. Never a box with nothing in it. */
+.empty-state { color: var(--muted); overflow-wrap: anywhere; }
 .empty-state > * + * { margin-top: 4px; }
-.empty-title { font-weight: 600; color: var(--ink); }
+.empty-title { font-weight: 400; }
 .empty-detail { font-size: 14px; }
 
 /* One grid for every section: the key column (time) is sized to its content, the text column starts at one left edge. */
@@ -292,7 +283,7 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
   scrollbar-width: none;
 }
 .chips::-webkit-scrollbar { display: none; }
-.chips button.suggest { flex: none; min-height: 44px; white-space: nowrap; }
+.chips button.suggest { flex: none; min-height: 44px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; }
 .chips-wrap::after {
   content: "";
   position: absolute;
@@ -364,8 +355,12 @@ h4 { margin: 0; font-size: 15px; line-height: 1.3; }
 .night-duration { font-weight: 400; color: var(--muted); }
 .night-verdict { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; }
 .card-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A night with checks that were not computed carries the same solid colour as the block, so it is seen in the list. */
-.night-card .nc-badge { display: inline-block; align-self: flex-start; padding: 4px 10px; border-radius: 6px; background: var(--alarm); color: var(--on-alarm); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.night-kind, .kind-label { font-size: 13px; color: var(--muted); }
+.change-summary { overflow-wrap: anywhere; }
+.raw summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; font-size: 13px; color: var(--muted); }
+.raw .change-reason { overflow-wrap: anywhere; }
+/* A night with checks that were not computed carries the same amber as the block, so it is seen in the list. */
+.night-card .nc-badge { display: inline-block; align-self: flex-start; padding: 4px 10px; border-radius: 6px; background: var(--warn); color: var(--on-warn); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
 
 .back { align-self: flex-start; min-height: 44px; min-width: 44px; gap: 6px; }
 
@@ -387,6 +382,7 @@ h4 { margin: 0; font-size: 15px; line-height: 1.3; }
 }
 .verdict[data-tone="bad"] { color: var(--bad); }
 .verdict[data-tone="good"] { color: var(--good); }
+.verdict[data-tone="warn"] { color: var(--warn); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--raised); overflow-wrap: anywhere; }
@@ -450,10 +446,10 @@ h4 { margin: 0; font-size: 15px; line-height: 1.3; }
     border-left: 1px solid var(--rule);
   }
   .pane h2 { display: block; }
-  .log { flex: 1 1 auto; overflow-y: auto; min-height: 120px; }
-  .log:empty { display: block; }
+  .log { flex: 0 1 auto; overflow-y: auto; min-height: 0; }
+  .dock { margin-top: auto; }
   .chips { flex-wrap: wrap; overflow-x: visible; }
-  .chips button.suggest { white-space: normal; }
+  .chips button.suggest { white-space: normal; text-align: left; }
   .chips-wrap::after { display: none; }
   .dock { position: static; background: none; }
   .answer { padding: 8px 0; max-height: 30dvh; }
