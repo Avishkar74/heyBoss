@@ -147,6 +147,20 @@
     }
   }
 
+  // The sections the briefing can have. A section with no line is not drawn as a box; the page says so once, in one line.
+  var NOTHING_RECORDED = "Nothing recorded for this window.";
+  var EXPECTED_SECTIONS = [
+    { id: "yourDay", title: "Your day" },
+    { id: "whileYouSlept", title: "While you slept" },
+    { id: "highlights", title: "Highlights" },
+    { id: "overnight", title: "Overnight" },
+  ];
+
+  function joinTitles(titles) {
+    if (titles.length < 2) return titles.join("");
+    return titles.slice(0, -1).join(", ") + " and " + titles[titles.length - 1];
+  }
+
   var SOURCE_WHAT = { run: "run", attestation: "attestation", chain: "chain head", calendar: "event", mail: "message" };
 
   // The line printed under a line: "<label> \u00b7 <what> <ref>". A chain ref that is the file name is printed as the file name alone.
@@ -227,11 +241,15 @@
       if (card !== null && isPlain(card.notComputed) && overnight === null) overnight = card.notComputed;
       sections.push({ id: String(section.id), title: typeof section.title === "string" ? section.title : "", lines: lines, card: cardView(card) });
     });
+    var present = {};
+    sections.forEach(function (section) { present[section.id] = true; });
+    var emptyTitles = EXPECTED_SECTIONS.filter(function (entry) { return present[entry.id] !== true; }).map(function (entry) { return entry.title; });
     return {
       greeting: greetingFor(now),
       day: formatDay(b.generatedAt),
       headline: { text: typeof verdict.text === "string" ? verdict.text : "", tone: tone },
       empty: rawSections[0] === undefined,
+      emptyNote: emptyTitles[0] === undefined ? "" : joinTitles(emptyTitles) + ": " + NOTHING_RECORDED.charAt(0).toLowerCase() + NOTHING_RECORDED.slice(1),
       notComputed: overnight === null ? null : { count: overnight.count, words: wordsOf(overnight), detail: typeof overnight.detail === "string" ? overnight.detail : "" },
       sections: sections,
       unavailable: (Array.isArray(b.unavailable) ? b.unavailable : []).filter(isPlain).map(unavailableText),
@@ -265,6 +283,24 @@
     var button = make(doc, "button", className, text);
     button.setAttribute("type", "button");
     return button;
+  }
+
+  // A deliberate empty state: a dashed panel that says what is not there, in the page's own words.
+  function emptyState(doc, title, detail) {
+    var box = make(doc, "div", "empty-state");
+    box.dataset.region = "empty";
+    box.appendChild(make(doc, "p", "empty-title", title));
+    if (detail) box.appendChild(make(doc, "p", "empty-detail", detail));
+    return box;
+  }
+
+  // The loudest mark on either screen: a solid block with the count and the words.
+  function notComputedBlock(doc, nc) {
+    var block = make(doc, "div", "not-computed");
+    block.appendChild(make(doc, "span", "count", nc.count));
+    block.appendChild(make(doc, "span", "words", nc.words));
+    block.appendChild(make(doc, "p", "detail", nc.detail));
+    return block;
   }
 
   function renderCardHead(doc, v) {
@@ -321,14 +357,11 @@
     var line = make(doc, "p", "headline", headline.text);
     line.dataset.tone = headline.tone;
     nodes.push(line);
-    if (!v.empty) {
-      if (isPlain(v.notComputed)) {
-        var block = make(doc, "div", "not-computed");
-        block.appendChild(make(doc, "span", "count", v.notComputed.count));
-        block.appendChild(make(doc, "span", "words", v.notComputed.words));
-        block.appendChild(make(doc, "p", "detail", v.notComputed.detail));
-        nodes.push(block);
-      }
+    if (v.empty) {
+      nodes.push(emptyState(doc, NOTHING_RECORDED, "Your day, While you slept, Highlights and Overnight have no lines for it."));
+    } else {
+      if (isPlain(v.notComputed)) nodes.push(notComputedBlock(doc, v.notComputed));
+      if (typeof v.emptyNote === "string" && v.emptyNote !== "") nodes.push(emptyState(doc, v.emptyNote, ""));
       var grid = make(doc, "div", "briefing-grid");
       (Array.isArray(v.sections) ? v.sections : []).forEach(function (section) {
         grid.appendChild(renderSection(doc, section));
@@ -404,6 +437,7 @@
       date: formatNightDate(i.date),
       duration: formatDuration(i.durationMs),
       verdict: asText(i.verdict),
+      notComputed: Number(i.notComputed) > 0 ? Number(i.notComputed) : 0,
       pills: pills,
     };
   }
@@ -487,7 +521,7 @@
     var v = isPlain(view) ? view : {};
     var cards = Array.isArray(v.cards) ? v.cards : [];
     if (v.empty || cards[0] === undefined) {
-      root.replaceChildren(make(doc, "p", "state-line", asText(v.emptyText) || NO_REPORTS));
+      root.replaceChildren(make(doc, "p", "state-line empty-state", asText(v.emptyText) || NO_REPORTS));
       return;
     }
     root.replaceChildren.apply(root, cards.map(function (c) {
@@ -498,7 +532,10 @@
       head.appendChild(make(doc, "span", "night-date", c.date));
       if (c.duration !== "") head.appendChild(make(doc, "span", "night-duration", c.duration));
       card.appendChild(head);
-      card.appendChild(make(doc, "span", "night-verdict", c.verdict));
+      var verdictLine = make(doc, "span", "night-verdict", c.verdict);
+      verdictLine.setAttribute("title", c.verdict);
+      card.appendChild(verdictLine);
+      if (c.notComputed > 0) card.appendChild(make(doc, "span", "nc-badge", String(c.notComputed) + " not computed"));
       var pills = make(doc, "span", "card-pills");
       c.pills.forEach(function (text) { pills.appendChild(make(doc, "span", "pill", text)); });
       card.appendChild(pills);
@@ -523,6 +560,10 @@
 
   function renderChanges(doc, v) {
     var box = region(doc, "changes", "What changed");
+    if (v.changes[0] === undefined) {
+      box.appendChild(make(doc, "p", "empty-state", "No change was recorded for this night."));
+      return box;
+    }
     var grid = make(doc, "div", "changes-grid");
     v.changes.forEach(function (change) {
       var row = make(doc, "div", "change");
@@ -630,13 +671,7 @@
     verdict.dataset.tone = v.verdict.tone;
     var nodes = [head, verdict];
     if (!v.empty) {
-      if (isPlain(v.notComputed)) {
-        var block = make(doc, "div", "not-computed");
-        block.appendChild(make(doc, "span", "count", v.notComputed.count));
-        block.appendChild(make(doc, "span", "words", v.notComputed.words));
-        block.appendChild(make(doc, "p", "detail", v.notComputed.detail));
-        nodes.push(block);
-      }
+      if (isPlain(v.notComputed)) nodes.push(notComputedBlock(doc, v.notComputed));
       var tiles = make(doc, "div", "tiles");
       tiles.dataset.region = "tiles";
       v.tiles.forEach(function (tile) {
@@ -668,6 +703,7 @@
     briefingView: briefingView,
     briefingSpeech: briefingSpeech,
     renderBriefing: renderBriefing,
+    NOTHING_RECORDED: NOTHING_RECORDED,
     answerView: answerView,
     speechSupport: speechSupport,
     recognitionErrorMessage: recognitionErrorMessage,
