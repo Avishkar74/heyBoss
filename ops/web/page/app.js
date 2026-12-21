@@ -48,22 +48,50 @@
     }
   }
 
-  function formatStatus(status, now) {
-    if (!status || typeof status !== "object") {
-      return "Status is not available: the server did not report its state.";
-    }
-    var model = status.modelPath ? "model answers on" : "model answers off";
-    var generated = "Dashboard not generated yet";
-    var at = status.dashboardGeneratedAt ? new Date(status.dashboardGeneratedAt) : null;
-    if (at && !Number.isNaN(at.getTime())) {
-      generated = "Dashboard generated " + at.toLocaleString();
-      var current = now instanceof Date ? now : new Date(now === undefined ? Date.now() : now);
-      var minutes = Math.floor((current.getTime() - at.getTime()) / 60000);
-      if (Number.isFinite(minutes) && minutes >= 1) {
-        generated += minutes < 90 ? " (" + minutes + " min ago)" : " (" + Math.round(minutes / 60) + " h ago)";
-      }
-    }
-    return generated + "; " + model;
+  function toDate(value) {
+    var date = value instanceof Date ? value : new Date(value === undefined ? Date.now() : value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  // "just now", "4 min ago", "2 h ago"; null when either time is not a valid date.
+  function relativeAge(then, now) {
+    var from = toDate(then);
+    var to = toDate(now);
+    if (from === null || to === null) return null;
+    var minutes = Math.floor((to.getTime() - from.getTime()) / 60000);
+    if (!(minutes >= 1)) return "just now";
+    return minutes < 90 ? minutes + " min ago" : Math.round(minutes / 60) + " h ago";
+  }
+
+  // Small print for the Dashboard heading: "generated 5:29 PM, 4 min ago" (local time).
+  function formatGenerated(status, now) {
+    if (!status || typeof status !== "object") return "generated time is not available: the server did not report its state";
+    var at = status.dashboardGeneratedAt ? toDate(status.dashboardGeneratedAt) : null;
+    if (at === null) return "not generated yet";
+    var clock = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    var age = relativeAge(at, now === undefined ? Date.now() : now);
+    return "generated " + clock + (age === null ? "" : ", " + age);
+  }
+
+  // Small print under the chat heading.
+  function formatModelNote(status) {
+    if (!status || typeof status !== "object") return "Status is not available: the server did not report its state, so it is not known whether model answers are on.";
+    return status.modelPath ? "Model answers on." : "Model answers off.";
+  }
+
+  // The chat reply is { topic, text, note, speech, model }; the note is shown beneath the text, only when it is a non-empty string.
+  function splitReply(json) {
+    var source = json && typeof json === "object" ? json : {};
+    var text = typeof source.text === "string" ? source.text : "";
+    var note = typeof source.note === "string" && source.note.trim() !== "" ? source.note : null;
+    return { text: text, note: note };
+  }
+
+  // Height for the frame: its content height, never below the floor.
+  function fitFrameHeight(contentHeight, floor) {
+    var base = Math.max(0, Math.floor(floor) || 0);
+    var height = Math.ceil(Number(contentHeight));
+    return Number.isFinite(height) ? Math.max(base, height) : base;
   }
 
   function appendCapped(list, item, max) {
@@ -77,7 +105,11 @@
     speechSupport: speechSupport,
     recognitionErrorMessage: recognitionErrorMessage,
     httpErrorMessage: httpErrorMessage,
-    formatStatus: formatStatus,
+    relativeAge: relativeAge,
+    formatGenerated: formatGenerated,
+    formatModelNote: formatModelNote,
+    splitReply: splitReply,
+    fitFrameHeight: fitFrameHeight,
     appendCapped: appendCapped,
     MAX_MESSAGES: MAX_MESSAGES,
   };
@@ -89,7 +121,9 @@
 
   // ---- DOM wiring ------------------------------------------------------------
   var $ = function (id) { return document.getElementById(id); };
-  var statusLine = $("status");
+  var generatedLine = $("generated");
+  var modelNote = $("model-note");
+  var frameNote = $("frame-note");
   var frame = $("dashboard");
   var log = $("log");
   var form = $("chat-form");
@@ -113,35 +147,44 @@
     var nodes = messages.map(function (m) {
       var row = document.createElement("div");
       row.className = "msg " + m.kind;
-      var who = document.createElement("span");
-      who.className = "who";
-      who.textContent = m.kind === "you" ? "You" : "Nightshift";
+      if (m.kind === "you") {
+        var who = document.createElement("span");
+        who.className = "who";
+        who.textContent = "You";
+        row.appendChild(who);
+      } else if (m.kind === "bot") {
+        row.setAttribute("role", "group");
+        row.setAttribute("aria-label", "Reply");
+      }
       var body = document.createElement("div");
       body.className = "body";
       body.textContent = m.text;
-      row.appendChild(who);
       row.appendChild(body);
+      if (typeof m.note === "string" && m.note !== "") {
+        var note = document.createElement("div");
+        note.className = "note";
+        note.textContent = m.note;
+        row.appendChild(note);
+      }
       return row;
     });
     if (busy) {
       var wait = document.createElement("div");
       wait.className = "msg bot";
-      var label = document.createElement("span");
-      label.className = "who";
-      label.textContent = "Nightshift";
+      wait.setAttribute("role", "group");
+      wait.setAttribute("aria-label", "Reply");
       var thinking = document.createElement("div");
       thinking.className = "body";
       thinking.textContent = "Thinking";
-      wait.appendChild(label);
       wait.appendChild(thinking);
       nodes.push(wait);
     }
     log.replaceChildren.apply(log, nodes);
-    log.scrollTop = log.scrollHeight;
+    if (nodes.length > 0) nodes[nodes.length - 1].scrollIntoView({ block: "nearest" });
   }
 
-  function addMessage(kind, text) {
-    messages = appendCapped(messages, { kind: kind, text: text }, MAX_MESSAGES);
+  function addMessage(kind, text, note) {
+    messages = appendCapped(messages, { kind: kind, text: text, note: note || null }, MAX_MESSAGES);
     render();
   }
 
@@ -209,7 +252,8 @@
       return;
     }
     input.value = "";
-    addMessage("bot", reply.text);
+    var parts = splitReply(reply);
+    addMessage("bot", parts.text, parts.note);
     if (viaVoice && !autoEnabled && support.synthesis) {
       autoEnabled = true;
       speakBox.checked = true;
@@ -220,6 +264,13 @@
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     ask(input.value, false);
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("button.suggest"), function (button) {
+    button.addEventListener("click", function () {
+      input.value = button.textContent;
+      ask(button.textContent, false);
+    });
   });
 
   // ---- microphone ----------------------------------------------------------------------
@@ -290,15 +341,61 @@
   }
 
   // ---- dashboard and status ----------------------------------------------------------------
+  var FRAME_FLOOR = 320;
+  var lastStatus = null;
+  var frameObserver = null;
+
+  function showStatus() {
+    generatedLine.textContent = formatGenerated(lastStatus, Date.now());
+    modelNote.textContent = formatModelNote(lastStatus);
+  }
+
   async function loadStatus() {
     try {
       var res = await fetch("/api/status", { credentials: "same-origin" });
       if (!res.ok) throw new Error("status " + res.status);
-      statusLine.textContent = formatStatus(await res.json(), Date.now());
+      lastStatus = await res.json();
+      showStatus();
     } catch (error) {
-      statusLine.textContent = "Status is not available: the server did not answer.";
+      lastStatus = null;
+      generatedLine.textContent = "generated time is not available: the status request failed";
+      modelNote.textContent = "Status is not available: the server did not answer, so it is not known whether model answers are on.";
     }
   }
+
+  // Size the frame to its content so the page scrolls once. The frame is same-origin; if it cannot be read, keep a fixed height with its own scroll and say so.
+  function fitFrame() {
+    try {
+      var doc = frame.contentDocument;
+      if (!doc || !doc.documentElement) throw new Error("no frame document");
+      frame.style.height = FRAME_FLOOR + "px";
+      frame.style.height = fitFrameHeight(doc.documentElement.scrollHeight, FRAME_FLOOR) + "px";
+      frameNote.textContent = "";
+    } catch (error) {
+      frame.scrolling = "yes";
+      frame.style.height = "70vh";
+      frameNote.textContent = "The dashboard could not be measured, so it scrolls inside its own box here; use Open full screen.";
+    }
+  }
+
+  function watchFrame() {
+    if (frameObserver) frameObserver.disconnect();
+    frameObserver = null;
+    fitFrame();
+    try {
+      var doc = frame.contentDocument;
+      if (typeof ResizeObserver === "function" && doc && doc.documentElement) {
+        frameObserver = new ResizeObserver(fitFrame);
+        frameObserver.observe(doc.documentElement);
+        if (doc.body) frameObserver.observe(doc.body);
+      }
+    } catch (error) {
+      // fitFrame already reported it.
+    }
+  }
+
+  frame.addEventListener("load", watchFrame);
+  window.addEventListener("resize", fitFrame);
 
   $("refresh").addEventListener("click", function () {
     try {
@@ -307,7 +404,11 @@
       frame.src = "/dashboard/";
     }
     loadStatus();
+    fitFrame();
   });
+
+  setInterval(showStatus, 60000);
+  fitFrame();
 
   setMicState();
   render();

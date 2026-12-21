@@ -11,35 +11,42 @@
 <body>
 <header class="top">
 <h1>Nightshift</h1>
-<p id="status" class="muted" role="status">Loading status.</p>
+<p class="lede">What the overnight repository agent did, and whether the gate let it through.</p>
 </header>
 <main>
 <section class="panel" aria-labelledby="dash-title">
 <div class="panel-head">
-<h2 id="dash-title">Dashboard</h2>
+<h2 id="dash-title">Dashboard <small id="generated" class="muted fine">generated time not known yet</small></h2>
 <div class="actions">
-<a class="button" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
-<button type="button" id="refresh">Refresh</button>
+<a class="button open-full" href="/dashboard/" target="_blank" rel="noopener">Open full screen</a>
+<button type="button" id="refresh" class="quiet">Refresh</button>
 </div>
 </div>
-<iframe id="dashboard" src="/dashboard/" title="Nightshift dashboard"></iframe>
+<p id="frame-note" class="fine" role="status"></p>
+<iframe id="dashboard" src="/dashboard/" title="Nightshift dashboard" scrolling="no"></iframe>
 </section>
-<section class="panel" aria-labelledby="chat-title">
+<section class="panel chat" aria-labelledby="chat-title">
 <h2 id="chat-title">Ask about the last report</h2>
+<p id="model-note" class="muted fine" role="status">Checking whether model answers are on.</p>
+<div class="suggest-row">
+<button type="button" class="suggest">What happened last night?</button>
+<button type="button" class="suggest">Did the chain verify?</button>
+</div>
 <div id="log" class="log" role="log" aria-live="polite" aria-label="Conversation"></div>
-<form id="chat-form" class="chat-form" autocomplete="off">
+<p class="muted fine">Voice uses your browser's own speech service; on many phones the audio is processed by the browser vendor. Text works without it.</p>
+<form id="chat-form" class="composer" autocomplete="off">
+<div class="compose-row">
 <input id="question" type="text" enterkeyhint="send" autocomplete="off" aria-label="Ask about the last report" maxlength="500">
 <button type="submit" id="send">Send</button>
 <button type="button" id="mic" aria-pressed="false">Microphone</button>
-</form>
-<p class="muted small">Try: what happened last night? why was it rejected? did the chain verify?</p>
-<p id="mic-note" class="small" role="status"></p>
+</div>
 <div class="voice-row">
 <label class="check"><input type="checkbox" id="speak"> Read answers aloud</label>
-<button type="button" id="stop">Stop</button>
+<button type="button" id="stop" class="quiet">Stop reading</button>
 </div>
-<p id="speak-note" class="small" role="status"></p>
-<p class="muted small">Voice uses your browser's own speech service; on many phones the audio is processed by the browser vendor. Text works without it.</p>
+<p id="mic-note" class="fine" role="status"></p>
+<p id="speak-note" class="fine" role="status"></p>
+</form>
 </section>
 </main>
 </body>
