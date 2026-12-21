@@ -200,7 +200,10 @@ test("a detail renders its verdict, tiles, changes, checks, passed names and pro
 test("the pull request card: the none line has no buttons; a pull request gives both, the first only for https", () => {
   const none = drawDetail(fixture({ kept: 0 }, { pullRequest: null }));
   const [card] = nodesWith(none, "region").filter((n) => n.dataset.region === "pull-request");
-  assert.deepEqual(textsOf(card), ["Pull request", "No pull request was opened, because nothing was kept."]);
+  const texts = textsOf(card);
+  assert.deepEqual(texts.slice(0, 2), ["Pull request", "No pull request was opened, because nothing was kept."]);
+  assert.equal(texts.length, 3, "the none line, then one read-only line on how a proposal is made");
+  assert.match(texts[2], /--propose/);
   assert.deepEqual(links(card), []);
   const recorded = drawDetail(fixture({ kept: 2 }, { pullRequest: null }));
   assert.ok(textsOf(recorded).includes("No pull request is recorded for this night."));

@@ -381,6 +381,8 @@
   var NO_REPORTS = "No night reports yet. The first one appears after the first overnight run.";
   var NO_PR_NOTHING_KEPT = "No pull request was opened, because nothing was kept.";
   var NO_PR_RECORDED = "No pull request is recorded for this night.";
+  // Read-only: this page shows a proposal when a run made one; it cannot start a run.
+  var PROPOSE_HOW = "A run proposes its change as a pull request only when it is started with --propose and NIGHTSHIFT_PROPOSE_TOKEN is set: node ops/cli.mjs run <chore> --propose. This page shows the result and cannot start a run.";
   var OUTCOMES = {
     kept: { word: "Kept", mark: "\u25cf" },
     discarded: { word: "Discarded", mark: "\u2298" },
@@ -636,6 +638,7 @@
     box.className = "region pr-card";
     if (v.pullRequest === null) {
       box.appendChild(make(doc, "p", "pr-none", v.noPullRequest));
+      box.appendChild(make(doc, "p", "pr-how fine muted", PROPOSE_HOW));
       return box;
     }
     var pills = make(doc, "div", "pills");
