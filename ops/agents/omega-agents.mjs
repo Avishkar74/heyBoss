@@ -115,11 +115,13 @@ export async function startOmega({ rootDir, limits = {}, triageLimits = {}, advi
   // Chooses the next candidate from the outcomes the reporter stored on earlier runs.
   function triage({ chore, candidates }) {
     return asProcess("triage", "pick the next candidate and skip proposals that already failed", async (ctx, mem) => {
-      const rejected = mem
+      const outcomes = mem
         .recall()
         .map((entry) => entry.data)
-        .filter((d) => d.type === "outcome" && d.chore === chore && d.decision === "reject");
-      const { kept, skipped } = partition(candidates, rejected, infraRetryLimit);
+        .filter((d) => d.type === "outcome" && d.chore === chore);
+      const rejected = outcomes.filter((d) => d.decision === "reject");
+      const accepted = new Set(outcomes.filter((d) => d.decision === "accept").map((d) => d.key));
+      const { kept, skipped } = partition(candidates, { rejected, accepted }, infraRetryLimit);
       let order = rank(kept, rejected);
       const rulesPick = order[0]?.id ?? null;
 
@@ -329,11 +331,16 @@ function fallbackFor(answer, parsed, invalidText) {
   return `model answer invalid: ${invalidText}`;
 }
 
-// Splits candidates into those still worth trying and those that earlier rejections rule out.
-function partition(candidates, rejected, infraRetryLimit) {
+// Splits candidates into those still worth trying and those that earlier outcomes rule out. An accepted change waits
+// for a person, and the detector goes on finding the same work until it is merged, so it is not built again.
+function partition(candidates, { rejected, accepted }, infraRetryLimit) {
   const kept = [];
   const skipped = [];
   for (const candidate of candidates) {
+    if (accepted.has(candidate.key)) {
+      skipped.push({ id: candidate.id, reason: "already accepted in an earlier run, awaiting review" });
+      continue;
+    }
     const sameKey = rejected.filter((d) => d.key === candidate.key);
     // Read from the reason text, so entries stored before this rule (retryable false) are classified too.
     const outages = sameKey.filter((d) => isAnalysisOutage(d.reason)).length;
