@@ -174,6 +174,8 @@ test("the reading is made from the facts and the diffs, and one that keeps to th
   assert.deepEqual(await readCommits({ work, diffs, env: ENV, fetch: model.fetch }), { status: "answered", text: GOOD });
   const told = model.bodies[0].systemInstruction.parts[0].text;
   for (const fact of [CART.subject, "23:59 commit", "src/cart.mjs", "- fix/cart-tax: 2 commits", "Last commit: 9 hours", "+export const total = () => 0; // TODO: add tax"]) assert.ok(told.includes(fact), fact);
+  // How the day ended is said last, so that an earlier diff's open list does not outweigh it.
+  assert.ok(model.bodies[0].contents[0].parts[0].text.includes(`${CART.subject}\n23:59 Test the cart total\n`));
 });
 
 test("a reading that names something outside the facts is asked for once more, then never shown", async () => {
