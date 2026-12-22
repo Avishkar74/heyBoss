@@ -1,8 +1,9 @@
 // The shared answering path: a question and the briefing in, a reply out. The Telegram listener and any
 // other front end call this, so every one of them answers the same way. Commands and message kinds stay
-// with the transport. A question no topic matches may go to a model, with the briefing as its only context.
+// with the transport. Every question goes to the model, with the report as its only context: there are no canned
+// answers. A reply that says something the report does not is never shown.
 import { renderOvernightText } from "../report/morning.mjs";
-import { answerQuestion, topicOf } from "./answers.mjs";
+import { reportFacts } from "./answers.mjs";
 import { askModel, checkGrounding } from "./model-answer.mjs";
 
 export const HELP_TEXT = [
@@ -16,39 +17,53 @@ export const HELP_TEXT = [
   "- is the integrity chain verified?",
   "/report sends the whole report. /help shows this list.",
 ].join("\n");
-export const NOT_FOLLOWED = "I did not follow that. ";
+// Said when there is no answer to show: what happened, and nothing about the run.
+export const NO_KEY = "I cannot answer yet: no Gemini key is set up on this machine.";
+export const NO_MODEL = "I could not reach Gemini just now. Please ask again in a moment.";
+export const NO_ANSWER = "I could not give an answer that matches the report. Please ask it another way.";
+
+// What the model is told when its reply failed the check, so that it can try once more.
+const CORRECTIONS = {
+  length: "Your last reply was too long. Answer in at most 3 short sentences.",
+  tone: "Your last reply used praise or a symbol that is not allowed. Use neutral words and plain ASCII text.",
+  commit: "Your last reply named a commit that is not in the REPORT. Leave commits out unless you copy them exactly.",
+  name: "Your last reply had a file name, or a word with a slash or an inner dot, that is not in the REPORT. Leave it out.",
+  number: "Your last reply had a number that is not in the REPORT. Use only numbers copied from it.",
+};
 
 // Model names already logged, for callers that pass no set of their own.
 const sharedLogged = new Set();
 
 /**
- * Answers one trimmed question from the report. Returns { topic, text } and, for a question the model was
- * offered, model ("answered", "absent", "failed" or "discarded") with modelReason, modelName and modelTried.
+ * Answers one trimmed question from the report. Returns { topic, text, model } with model "answered", "absent",
+ * "failed" or "discarded", and modelReason, modelName and modelTried when they apply.
  * `logged` is the set of model names whose "model <name>" line was already logged; pass one per front end.
  */
 export async function respond({ text, report, env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
-  const topic = topicOf(text);
-  if (topic !== null) return { topic, text: answerQuestion(text, report) };
-  return modelAnswer({ question: text, report, env, fetch, timeoutMs, log, clean, logged });
-}
-
-// The model's reply when it is grounded in the briefing, otherwise the help list.
-async function modelAnswer({ question, report, env, fetch, timeoutMs, log, clean, logged }) {
-  const reportText = renderOvernightText(report);
-  const answer = await askModel({ question, reportText, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
-  const help = { topic: "unknown", text: `${NOT_FOLLOWED}${HELP_TEXT}` };
-  if (answer.status === "absent") return { ...help, model: "absent" };
+  // The facts come first: the report's own closing note has to stay the last paragraph.
+  const reportText = `${reportFacts(report)}\n\n${renderOvernightText(report)}`;
+  const ask = (correction) => askModel({ question: text, reportText, correction, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
+  let answer = await ask("");
+  let grounding = answer.status === "ok" ? checkGrounding(answer.text, reportText) : null;
+  if (grounding?.ok === false) {
+    log(`assistant: model reply refused (${grounding.reason}), asked once more`);
+    const second = await ask(CORRECTIONS[grounding.reason]);
+    if (second.status === "ok") {
+      answer = second;
+      grounding = checkGrounding(answer.text, reportText);
+    }
+  }
+  if (answer.status === "absent") return { topic: "unknown", text: NO_KEY, model: "absent" };
   const named = answer.model === undefined ? {} : { modelName: clean(answer.model) };
   if (answer.tried?.length > 1) named.modelTried = answer.tried.map(clean);
   if (answer.status === "failed") {
     if (answer.tried) log(`assistant: model failed after ${answer.tried.length} attempts (${answer.reason})`);
-    return { ...help, model: "failed", modelReason: answer.reason, ...named };
+    return { topic: "unknown", text: NO_MODEL, model: "failed", modelReason: answer.reason, ...named };
   }
   if (!logged.has(named.modelName)) {
     log(`assistant: model ${named.modelName}`);
     logged.add(named.modelName);
   }
-  const grounding = checkGrounding(answer.text, reportText);
-  if (!grounding.ok) return { ...help, model: "discarded", modelReason: grounding.reason, ...named };
+  if (!grounding.ok) return { topic: "unknown", text: NO_ANSWER, model: "discarded", modelReason: grounding.reason, ...named };
   return { topic: "model", text: answer.text, model: "answered", ...named };
 }

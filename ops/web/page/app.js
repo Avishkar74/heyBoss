@@ -77,7 +77,7 @@
   // Small print under the chat heading.
   function formatModelNote(status) {
     if (!status || typeof status !== "object") return "Status is not available: the server did not report its state, so it is not known whether model answers are on.";
-    return status.modelPath ? "" : "Model answers are off, so replies come straight from the night report.";
+    return status.modelPath ? "" : "Model answers are off: no Gemini key is set up, so questions cannot be answered.";
   }
 
   // The chat reply is { topic, text, note, speech, model }; the note is shown beneath the text, only when it is a non-empty string.

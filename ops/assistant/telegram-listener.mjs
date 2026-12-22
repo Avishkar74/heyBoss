@@ -14,7 +14,7 @@ import { TELEGRAM_HOST, splitMessage } from "../report/adapters/telegram.mjs";
 import { writeFileAtomic } from "../report/envfile.mjs";
 import { renderPlainText, stripControls } from "../report/morning.mjs";
 import { ENV, isSet, redact } from "../report/notify.mjs";
-import { HELP_TEXT, NOT_FOLLOWED, respond } from "./respond.mjs";
+import { HELP_TEXT, respond } from "./respond.mjs";
 
 export const POLL_SECONDS = 25;
 // getUpdates returns at most this many, so a full batch means more may be waiting.
@@ -23,7 +23,7 @@ const SEND_TIMEOUT_MS = 30_000;
 const FIRST_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 
-export { HELP_TEXT, NOT_FOLLOWED };
+export { HELP_TEXT };
 export const NOT_TEXT = "I only read text.";
 
 export class TelegramError extends Error {}

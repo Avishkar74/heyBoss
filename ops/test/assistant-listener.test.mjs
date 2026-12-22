@@ -7,9 +7,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { assistantCommand } from "../cli.mjs";
+import { NO_KEY, NO_MODEL } from "../assistant/respond.mjs";
 import { HELP_TEXT, NOT_TEXT, TelegramError, createAssistant } from "../assistant/telegram-listener.mjs";
-import { MAX_MESSAGE, splitMessage } from "../report/adapters/telegram.mjs";
-import { buildMorningReport, renderPlainText } from "../report/morning.mjs";
+import { MAX_MESSAGE } from "../report/adapters/telegram.mjs";
+import { buildMorningReport } from "../report/morning.mjs";
 import { ENV } from "../report/notify.mjs";
 
 const TOKEN = ["123456", "x".repeat(30)].join(":");
@@ -118,8 +119,7 @@ test("an answered update is not replayed after a restart", async () => {
 test("help, a question and a non-text message are replies with no parse_mode", async () => {
   const t = setup([update(1), update(2, { text: "what was rejected?" }), update(3, { text: undefined, sticker: {} })]);
   await t.assistant.pollOnce();
-  assert.deepEqual(t.sends.map((s) => s.text), [HELP_TEXT, t.sends[1].text, NOT_TEXT]);
-  assert.match(t.sends[1].text, /^There were no runs recorded\. Nothing was rejected\./);
+  assert.deepEqual(t.sends.map((s) => s.text), [HELP_TEXT, NO_KEY, NOT_TEXT]);
   for (const [index, send] of t.sends.entries()) {
     assert.equal(send.reply_to_message_id, 1001 + index);
     assert.equal(send.disable_web_page_preview, true);
@@ -127,43 +127,32 @@ test("help, a question and a non-text message are replies with no parse_mode", a
   }
   assert.deepEqual(t.entries().map((e) => [e.topic, e.messageId, e.outboundIds, e.status]), [
     ["help", 1001, [501], "replied"],
-    ["rejected", 1002, [502], "replied"],
+    ["unknown", 1002, [502], "replied"],
     ["non_text", 1003, [503], "replied"],
   ]);
   assert.doesNotMatch(t.journal(), /what was rejected/);
-  assert.ok(t.entries().every((e) => !("model" in e)));
+  assert.deepEqual(t.entries().map((e) => e.model), [undefined, "absent", undefined]);
 });
 
-test("a greeting or an open question gets the briefing", async () => {
-  const report = emptyReport();
-  const t = setup([update(1, { text: "hi" }), update(2, { text: "what happened?" })], { report: () => report });
+test("a greeting and an open question are answered by the model, never with the briefing text", async () => {
+  const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-"), GEMINI_MODEL: "test-model" };
+  const gemini = async () => respond(200, { candidates: [{ content: { parts: [{ text: "Hello. Nothing ran." }] }, finishReason: "STOP" }] });
+  const t = setup([update(1, { text: "hi" }), update(2, { text: "Tell me in simple words" })], { env, gemini });
   await t.assistant.pollOnce();
-  const briefing = splitMessage(renderPlainText(report));
-  assert.deepEqual(t.sends.map((s) => s.text), [...briefing, ...briefing]);
-  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [
-    ["summary", [501], "replied"],
-    ["summary", [502], "replied"],
-  ]);
+  assert.deepEqual(t.sends.map((s) => s.text), ["Hello. Nothing ran.", "Hello. Nothing ran."]);
+  assert.deepEqual(t.entries().map((e) => [e.topic, e.model, e.status]), [["model", "answered", "replied"], ["model", "answered", "replied"]]);
 });
 
-test("a request to tell it in simple words gets the briefing", async () => {
-  const report = emptyReport();
-  const t = setup([update(1, { text: "Tell me in simple words" })], { report: () => report });
-  await t.assistant.pollOnce();
-  assert.deepEqual(t.sends.map((s) => s.text), splitMessage(renderPlainText(report)));
-  assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status]), [["summary", [501], "replied"]]);
-});
-
-test("text that matches nothing gets the help list", async () => {
+test("without a key a question gets one line saying so", async () => {
   const t = setup([update(1, { text: "asdf" })]);
   await t.assistant.pollOnce();
-  assert.equal(t.sends[0].text, `I did not follow that. ${HELP_TEXT}`);
+  assert.equal(t.sends[0].text, NO_KEY);
   assert.match(HELP_TEXT, /what happened\?/);
   assert.match(HELP_TEXT, /why was it rejected\?/);
   assert.deepEqual(t.entries().map((e) => [e.topic, e.outboundIds, e.status, e.model]), [["unknown", [501], "replied", "absent"]]);
 });
 
-test("a model call that never settles gets the help list, and a late reply changes nothing", { timeout: 2_000 }, async () => {
+test("a model call that never settles says the model could not be reached, and a late reply changes nothing", { timeout: 2_000 }, async () => {
   const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-") };
   const list = respond(200, { models: [{ name: "models/gemini-3.5-flash-lite", supportedGenerationMethods: ["generateContent"] }] });
   const reply = respond(200, { candidates: [{ content: { parts: [{ text: "No." }] }, finishReason: "STOP" }] });
@@ -174,7 +163,7 @@ test("a model call that never settles gets the help list, and a late reply chang
   const journalled = t.journal();
   answerLate(reply);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(t.sends.map((s) => s.text), [`I did not follow that. ${HELP_TEXT}`]);
+  assert.deepEqual(t.sends.map((s) => s.text), [NO_MODEL]);
   assert.equal(t.journal(), journalled);
   assert.deepEqual(
     t.entries().map((e) => [e.model, e.modelReason, e.modelName, e.status]),

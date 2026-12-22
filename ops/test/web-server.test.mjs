@@ -7,9 +7,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HELP_TEXT, NOT_FOLLOWED } from "../assistant/respond.mjs";
-import { answerQuestion, toSpeech } from "../assistant/answers.mjs";
-import { currentReport } from "../report/window.mjs";
+import { NO_ANSWER, NO_KEY, NO_MODEL } from "../assistant/respond.mjs";
 import { appendAttestation } from "../harness/attest.mjs";
 import { createWebServer, startWeb } from "../web/server.mjs";
 
@@ -19,7 +17,6 @@ const TOKEN = ["tok", "z".repeat(30)].join("-");
 const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
 const KEY_ENV = { NIGHTSHIFT_GEMINI_API_KEY: KEY };
 const NOW = "2026-12-20T13:00:00.000Z";
-const FALLBACK = `${NOT_FOLLOWED}${HELP_TEXT}`;
 const NOTE_START = "Showing the most recent ";
 const MARKER = "zebra-marker-question";
 const COOKIE = { cookie: `ns_k=${TOKEN}` };
@@ -256,28 +253,25 @@ test("status reports the model path and the start time", async () => {
   assert.equal(JSON.parse((await request(off.port, { target: "/api/status", headers: COOKIE })).text).modelPath, false);
 });
 
-test("a deterministic question gets exactly the shared answer", async () => {
-  const model = gemini();
-  const { port, runs } = await boot({ fetch: model.fetch });
-  const expected = answerQuestion("what was rejected", await currentReport({ runs, now: () => NOW, env: KEY_ENV }));
+test("a usual question is answered by the model, and what is read aloud is that answer", async () => {
+  const model = gemini(says("Nothing was kept."));
+  const { port } = await boot({ fetch: model.fetch });
   const res = await ask(port, "what was rejected");
   assert.equal(res.status, 200);
   assert.equal(res.headers["cache-control"], "no-store");
   const body = JSON.parse(res.text);
-  assert.equal(body.text, expected);
-  assert.ok(body.speech.length > 0);
-  assert.equal(body.speech, toSpeech(expected));
-  assert.equal(body.model, undefined);
-  assert.equal(model.calls.length, 0);
-  // Slash commands are text here; the topic matcher decides.
+  assert.deepEqual([body.topic, body.model, body.text, body.speech], ["model", "answered", "Nothing was kept.", "Nothing was kept."]);
+  assert.equal(model.calls.length, 1);
+  // Slash commands are text here: they are questions like any other.
   assert.equal((await ask(port, "/help")).status, 200);
+  assert.equal(model.calls.length, 2);
 });
 
-test("a model reply that fails grounding is discarded for the help text", async () => {
-  const { port } = await boot({ fetch: gemini(says("word ".repeat(100))).fetch });
+test("a model reply that fails grounding is discarded", async () => {
+  const { port } = await boot({ fetch: gemini(says("word ".repeat(200))).fetch });
   const body = JSON.parse((await ask(port, `tell me a story ${MARKER}`)).text);
   assert.equal(body.model, "discarded");
-  assert.equal(body.text, FALLBACK);
+  assert.equal(body.text, NO_ANSWER);
   assert.ok(body.speech.length > 0);
 });
 
@@ -289,16 +283,16 @@ test("a grounded model reply is answered, and without a key the model is absent"
   const absent = await boot({ env: {} });
   const none = JSON.parse((await ask(absent.port, "and then?")).text);
   assert.equal(none.model, "absent");
-  assert.equal(none.text, FALLBACK);
+  assert.equal(none.text, NO_KEY);
 });
 
-test("a model that never answers fails within the timeout, with the help text", async () => {
+test("a model that never answers fails within the timeout, and the reply says so", async () => {
   const { port } = await boot({ fetch: () => new Promise(() => {}), timeoutMs: 100 });
   const started = Date.now();
   const body = JSON.parse((await ask(port, "and then?")).text);
   assert.ok(Date.now() - started < 10_000);
   assert.equal(body.model, "failed");
-  assert.equal(body.text, FALLBACK);
+  assert.equal(body.text, NO_MODEL);
 });
 
 // A runs directory with one finished session and its attested runs, all days before the window.
@@ -339,7 +333,6 @@ test("an empty window names the session it reads, or says nothing ran when there
   fs.mkdirSync(bare, { recursive: true });
   const nothing = await boot({ runs: bare });
   const none = JSON.parse((await ask(nothing.port, "status")).text);
-  assert.match(none.text, /^Nothing ran in this window\./);
   assert.equal(none.note, null);
 });
 
@@ -475,7 +468,7 @@ test("startup prints the four lines, the token only on the open line, and logs s
     repo: ROOT,
     runs,
     env: KEY_ENV,
-    fetch: gemini(says("word ".repeat(100))).fetch,
+    fetch: gemini(says("word ".repeat(200))).fetch,
     now: () => NOW,
     log: (line) => lines.push(String(line)),
     exec: (_cmd, _args, _options, done) => done(null, `${sha}\n`),
