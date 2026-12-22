@@ -201,6 +201,55 @@ test("a session with cycles, a thrown cycle and a publish_failed event", () => {
   assert.equal(report.notes.wentWrong, null);
 });
 
+const REFUSED = "refusing to publish to protected branch main";
+
+// A finished session with one rejected cycle run per message, each followed by a publish_failed event.
+function publishSession(ws, messages) {
+  const steps = {};
+  const events = [{ ts: T0, event: "session_start", cycles: messages.length, runId: "s1" }];
+  messages.forEach((message, index) => {
+    const cycle = index + 1;
+    makeRun(ws, { runId: `s1-c${cycle}`, decision: "reject", reason: "review rejected: nope" });
+    steps[`cycle-${cycle}`] = done({ cycle, ok: true, summary: { decision: "reject", resumed: false } });
+    steps[`publish-${cycle}`] = done({ error: message });
+    events.push({ ts: T0, event: "publish_failed", cycle, message, runId: "s1" });
+  });
+  events.push({ ts: T0, event: "session_end", cycles: messages.length, failed: 0, endedAt: T0, runId: "s1" });
+  writeDir(ws.runsDir, "s1", { runId: "s1", chore: "schedule", status: "done", createdAt: T0, resumes: 0, steps, finishedAt: T0 }, events);
+  return build(ws);
+}
+
+const sessionTexts = (entries) => entries.filter((i) => i.runId === "s1").map((i) => i.text);
+
+test("protected-branch refusals are one line for a human and nothing gone wrong", () => {
+  const report = publishSession(workspace(), [REFUSED, REFUSED, REFUSED]);
+  assert.deepEqual(report.sections.wentWrong, []);
+  assert.deepEqual(sessionTexts(report.sections.needsHuman), [
+    "publish declined for 3 cycles: the publish step was pointed at protected branch main, so nothing was written",
+  ]);
+  assert.equal(report.sections.needsHuman.length, 1);
+  assert.match(report.headline, /^1 need a human, 3 rejected, 0 went wrong,/);
+});
+
+test("another publish failure still goes wrong once for each cycle", () => {
+  const report = publishSession(workspace(), ["remote rejected the push", "remote rejected the push"]);
+  const expected = [
+    "publish failed for cycle 1: remote rejected the push",
+    "publish failed for cycle 2: remote rejected the push",
+  ];
+  assert.deepEqual(sessionTexts(report.sections.wentWrong), expected);
+  assert.deepEqual(sessionTexts(report.sections.needsHuman), expected);
+});
+
+test("the grouped refusal line stays beside other publish failures", () => {
+  const report = publishSession(workspace(), [REFUSED, "remote rejected the push", REFUSED]);
+  assert.deepEqual(sessionTexts(report.sections.wentWrong), ["publish failed for cycle 2: remote rejected the push"]);
+  assert.deepEqual(sessionTexts(report.sections.needsHuman), [
+    "publish failed for cycle 2: remote rejected the push",
+    "publish declined for 2 cycles: the publish step was pointed at protected branch main, so nothing was written",
+  ]);
+});
+
 test("a broken chain makes the headline say NOT verified and needs a human", () => {
   const ws = workspace();
   makeRun(ws, { runId: "r1", decision: "reject", reason: "review rejected: nope" });

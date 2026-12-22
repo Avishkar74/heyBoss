@@ -433,16 +433,41 @@ function buildWentWrong(run) {
   return out;
 }
 
+// The publisher's own refusal to write a protected branch. The cycle finished and the gate ruled; only
+// the optional publish step declined, so it is a flag to change and not something that went wrong.
+const PROTECTED_REFUSAL = /refusing to publish to protected branch (\S+)/;
+
+// A protected-branch refusal is told once per branch for the whole session. Any other publish failure is
+// told for its cycle, as needing a human and as gone wrong.
+function publishItems(publishFailed, make) {
+  const needsHuman = [];
+  const wentWrong = [];
+  const declined = new Map();
+  for (const [cycle, message] of publishFailed) {
+    const branch = PROTECTED_REFUSAL.exec(message ?? "")?.[1];
+    if (branch) {
+      declined.set(branch, (declined.get(branch) ?? 0) + 1);
+      continue;
+    }
+    const text = `publish failed for cycle ${cycle}: ${message ?? "(no message recorded)"}`;
+    needsHuman.push(make(text));
+    wentWrong.push(make(text));
+  }
+  for (const [branch, count] of declined) {
+    const cycles = count === 1 ? "1 cycle" : `${count} cycles`;
+    needsHuman.push(make(`publish declined for ${cycles}: the publish step was pointed at protected branch ${branch}, so nothing was written`));
+  }
+  return { needsHuman, wentWrong };
+}
+
 function sessionItems(session, loadedRunIds) {
   const needsHuman = [];
   const wentWrong = [];
   const make = (text) => item(session.sessionId, SESSION_CHORE, "session", text);
   if (session.changedFiles.length > 0) needsHuman.push(make(changedText(session.changedFiles)));
-  for (const [cycle, message] of session.publishFailed) {
-    const text = `publish failed for cycle ${cycle}: ${message ?? "(no message recorded)"}`;
-    needsHuman.push(make(text));
-    wentWrong.push(make(text));
-  }
+  const publish = publishItems(session.publishFailed, make);
+  needsHuman.push(...publish.needsHuman);
+  wentWrong.push(...publish.wentWrong);
   for (const [cycle, message] of session.threw) {
     wentWrong.push(make(`cycle ${cycle} threw: ${message ?? "(no message recorded)"}`));
   }
