@@ -605,6 +605,39 @@ test("/api/briefing needs the cookie, and the body is the briefing itself with t
   assert.ok(logs.every((line) => !line.includes("call me") && !line.includes("Standup")));
 });
 
+test("the chat is told the mail and calendar lines the briefing shows, in the reader's time zone and cleaned", async () => {
+  const overnight = collectorOf([sourceResult("gmail", [MAIL_ITEM(`Urgent ${KEY} \u2014 call me`)]), sourceResult("calendar", [EVENT_ITEM])]);
+  let told = "";
+  const fetch = gemini(async (url, init) => {
+    told = JSON.parse(init.body).systemInstruction.parts[0].text;
+    return says(JSON.stringify({ about_run: false, about_day: true, reply: "You have 1 message, from Ann." }))();
+  }).fetch;
+  const { port, logs } = await boot({ runs: nightRuns(), overnight, fetch });
+  const shown = JSON.parse((await briefingGet(port, "?tz=Asia/Kolkata")).text);
+  const res = await request(port, { method: "POST", target: "/api/chat?tz=Asia/Kolkata", headers: { ...JSON_TYPE, ...COOKIE }, body: JSON.stringify({ question: "any mail?" }) });
+  assert.deepEqual([JSON.parse(res.text).model, JSON.parse(res.text).text], ["answered", "You have 1 message, from Ann."]);
+  const section = told.slice(told.indexOf("\n\nMAIL AND CALENDAR\n"));
+  for (const line of shown.sections.filter((s) => s.id !== "overnight").flatMap((s) => s.lines)) assert.ok(section.includes(`- ${line.text}`), line.text);
+  assert.ok(section.includes("- 14:30 Standup"));
+  assert.ok(!told.includes(KEY));
+  // The page's own mail is reused, however long ago it was read; a page that is loaded again reads it again.
+  assert.equal(overnight.calls.length, 1);
+  await briefingGet(port);
+  assert.equal(overnight.calls.length, 2);
+  // A question asked before any page was loaded reads the same window.
+  const early = collectorOf([sourceResult("calendar", [EVENT_ITEM])]);
+  const first = await boot({ runs: nightRuns(), overnight: early });
+  await ask(first.port, "any mail?");
+  assert.deepEqual(early.calls, [overnight.calls[0]]);
+  assert.ok(logs.every((line) => !line.includes("Ann") && !line.includes("Standup")));
+});
+
+test("the chat still answers about the run when the briefing cannot be built", async () => {
+  const { port, logs } = await boot({ overnight: { collect: async () => { throw new Error("boom"); } } });
+  assert.equal(JSON.parse((await ask(port, "what was rejected")).text).model, "answered");
+  assert.ok(logs.includes("web: chat without the briefing, which could not be built"));
+});
+
 test("/api/briefing: mail only has no your day; read and empty says so; skipped and failed are only in unavailable", async () => {
   const mailOnly = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [MAIL_ITEM("Hello \u2014 hi")]), sourceResult("calendar", [], "skipped", "not configured")]) });
   const mail = JSON.parse((await briefingGet(mailOnly.port)).text);

@@ -7,6 +7,8 @@ import path from "node:path";
 import { reportFacts } from "../assistant/answers.mjs";
 import { HELP_TEXT, NO_ANSWER, NO_KEY, NO_MODEL, respond } from "../assistant/respond.mjs";
 import * as listener from "../assistant/telegram-listener.mjs";
+import { deniesAccess } from "../assistant/model-answer.mjs";
+import { buildBriefing } from "../report/briefing.mjs";
 import { buildMorningReport } from "../report/morning.mjs";
 
 const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
@@ -195,4 +197,87 @@ test("a report that carries mail and calendar sources never puts their text in t
 
 test("the listener re-exports the same help text", () => {
   assert.equal(listener.HELP_TEXT, HELP_TEXT);
+});
+
+// ---- the briefing's mail and calendar -------------------------------------------------------------
+
+const MAILS = [
+  { at: "2026-12-20T05:00:00.000Z", who: "Zo\u00eb Faber <zoe@x.org>", text: "Invoice 4471 for docs/site.md \u2014 please pay", ref: "gmail:m1" },
+  { at: "2026-12-20T04:00:00.000Z", who: "Ann <ann@x.org>", text: "Lunch \u2014 maybe", ref: "gmail:m2" },
+];
+const EVENTS = [{ at: "2026-12-20T15:30:00.000Z", who: "boss@x.org", text: "Standup", ref: "calendar:e1" }];
+const read = (source, items) => ({ source, status: "ok", reason: null, items });
+const unread = (source, status, reason) => ({ source, status, reason, items: [] });
+const dayWith = (...sources) => buildBriefing({ report: emptyReport(), sources, timeZone: "UTC" });
+const spoke = (reply, about_day, about_run = false) => says(JSON.stringify({ about_run, about_day, reply }));
+// Answers with each reply in turn, the last one again and again, and keeps every request.
+function model(...replies) {
+  const bodies = [];
+  const fetch = async (url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return replies[Math.min(bodies.length, replies.length) - 1]();
+  };
+  return { fetch, bodies, told: () => bodies[0].systemInstruction.parts[0].text };
+}
+const askDay = (text, briefing, fetch) => respond({ text, report: { ...emptyReport(), ...NOTED }, briefing, env: ENVIRONMENT, fetch });
+const FULL = () => dayWith(read("gmail", MAILS), read("calendar", EVENTS));
+
+test("a question about mail is answered from the briefing's lines, which the model gets under their own heading", async () => {
+  const reply = "You have 2 messages. Zo\u00eb Faber wrote about Invoice 4471 for docs/site.md.";
+  const m = model(spoke(reply, true));
+  const result = await askDay("any mail?", FULL(), m.fetch);
+  // No note about the run closes an answer about mail.
+  assert.deepEqual([result.model, result.text], ["answered", reply]);
+  const told = m.told();
+  assert.ok(told.indexOf("\n\nMAIL AND CALENDAR\nCalendar, the next 24 hours:\n- 15:30 Standup\n") > told.indexOf("\n\nREPORT\n"));
+  assert.ok(told.includes("- 2 messages while you slept.\n- Zo\u00eb Faber: 1 message\n- Ann: 1 message\n"));
+  assert.ok(told.includes("- Zo\u00eb Faber: Invoice 4471 for docs/site.md"));
+  assert.doesNotMatch(told, /please pay|zoe@x\.org/, "only what the page shows");
+  assert.equal((await askDay("what is next?", FULL(), spoke("Standup is at 15:30.", true))).model, "answered");
+});
+
+test("a reply that denies access to mail or a calendar that was read is never shown", async () => {
+  const denial = spoke("I do not have access to your email.", false);
+  const m = model(denial, spoke("You have 2 messages.", true));
+  const fixed = await askDay("any mail?", FULL(), m.fetch);
+  assert.deepEqual([fixed.model, fixed.text], ["answered", "You have 2 messages."]);
+  assert.match(m.bodies[1].contents[0].parts[0].text, /answer from the MAIL AND CALENDAR section/);
+  const stubborn = await askDay("any mail?", FULL(), denial);
+  assert.deepEqual([stubborn.model, stubborn.modelReason, stubborn.text], ["discarded", "access", NO_ANSWER]);
+  const both = ["mail", "calendar"];
+  for (const text of ["I cannot see your mail.", "I don't have access to your inbox.", "I can't read your emails.", "I have no access to your calendar or email.", "I am unable to view your calendar."]) assert.ok(deniesAccess(text, both), text);
+  for (const text of ["You have 2 messages.", "No messages arrived while you slept.", "I cannot see the full text of that message.", "Nothing is scheduled in the next 24 hours.", "There is no mail recorded."]) assert.ok(!deniesAccess(text, both), text);
+  assert.ok(!deniesAccess("I cannot see your calendar.", ["mail"]), "true when only the mail was read");
+});
+
+test("no mail: the model is told that none arrived, and saying so is the answer", async () => {
+  const m = model(spoke("No messages are recorded while you slept.", true));
+  const result = await askDay("any mail?", dayWith(read("gmail", []), read("calendar", [])), m.fetch);
+  assert.deepEqual([result.model, result.text], ["answered", "No messages are recorded while you slept."]);
+  assert.ok(m.told().includes("- No messages arrived while you slept."));
+  assert.ok(m.told().includes("- Nothing is scheduled in the next 24 hours."));
+  const denied = await askDay("any mail?", dayWith(read("gmail", [])), spoke("I do not have access to your email.", false));
+  assert.equal(denied.model, "discarded");
+});
+
+test("mail that was not read: the model is told why, and may say that it cannot see it", async () => {
+  const m = model(spoke("I cannot see your mail: it was not read, because it is not configured.", true));
+  const result = await askDay("any mail?", dayWith(unread("gmail", "skipped", "not configured"), unread("calendar", "failed", "request failed")), m.fetch);
+  assert.equal(result.model, "answered");
+  assert.ok(m.told().includes("MAIL AND CALENDAR\nCalendar could not be read: request failed.\nMail was not read: not configured."));
+});
+
+test("an answer about mail is held to the lines, and the lines never vouch for the run", async () => {
+  const outcome = async (question, reply) => (await askDay(question, FULL(), reply)).modelReason;
+  assert.equal(await outcome("any mail?", spoke("You have 73 messages.", true)), "number");
+  // Whatever the model calls it.
+  assert.equal(await outcome("any mail?", spoke("There are 73.", false)), "number");
+  assert.equal(await outcome("hm?", spoke("You have 73 new messages.", false)), "number");
+  assert.equal(await outcome("any mail?", spoke("Ann wrote about notes/plan.md.", true)), "name");
+  assert.equal(await outcome("any mail?", spoke("J\u00fcrgen wrote.", true)), "tone");
+  // 4471 is in the mail, not in the report.
+  assert.equal(await outcome("how many runs?", spoke("The gate refused 4471.", false, true)), "number");
+  // Conversation stays conversation.
+  const chat = await askDay("how do I send an email in Python?", FULL(), spoke("Use smtplib.SMTP on port 587 with your email address, then check your inbox.", false));
+  assert.equal(chat.model, "answered");
 });

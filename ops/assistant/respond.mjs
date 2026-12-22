@@ -2,9 +2,10 @@
 // other front end call this, so every one of them answers the same way. Commands and message kinds stay
 // with the transport. Every message goes to the model, with the report and the conversation so far: there are no
 // canned answers. A reply about the run that says something the report does not is never shown.
+import { unavailableLine } from "../report/briefing.mjs";
 import { renderOvernightText } from "../report/morning.mjs";
 import { reportFacts } from "./answers.mjs";
-import { askModel, checkChat, checkGrounding } from "./model-answer.mjs";
+import { askModel, checkChat, checkGrounding, deniesAccess, straight } from "./model-answer.mjs";
 
 export const HELP_TEXT = [
   "You can ask me about the last report:",
@@ -28,27 +29,54 @@ const CORRECTIONS = {
   tone: "Your last reply used praise or a symbol that is not allowed. Use neutral words and plain ASCII text.",
   commit: "Your last reply named a commit that is not in the REPORT. Leave commits out unless you copy them exactly.",
   name: "Your last reply had a file name, or a word with a slash or an inner dot, that is not in the REPORT. Leave it out.",
+  access: "Your last reply said that you cannot see their mail or calendar. You can: answer from the MAIL AND CALENDAR section.",
   number: "Your last reply had a number that is not in the REPORT. Use only numbers copied from it, and do not repeat a wrong number the developer gave.",
 };
 
 // Model names already logged, for callers that pass no set of their own.
 const sharedLogged = new Set();
 
+const DAY_SECTIONS = [
+  ["yourDay", "Calendar, the next 24 hours:"],
+  ["whileYouSlept", "Mail that arrived while they slept:"],
+  ["highlights", "Highlighted mail, as sender: subject:"],
+];
+
+/** The briefing's mail and calendar lines as the model is told them, and which of the two were read. */
+export function dayFacts(briefing) {
+  const sections = Array.isArray(briefing?.sections) ? briefing.sections : [];
+  const linesOf = (id) => sections.find((section) => section.id === id)?.lines ?? [];
+  const read = [["mail", "whileYouSlept"], ["calendar", "yourDay"]].filter(([, id]) => linesOf(id).length > 0).map(([kind]) => kind);
+  const out = [];
+  for (const [id, heading] of DAY_SECTIONS) {
+    const lines = linesOf(id).map((line) => `- ${line.text}`);
+    if (id === "highlights" && lines.length === 0 && read.includes("mail")) lines.push("- There are no highlights.");
+    if (lines.length > 0) out.push(heading, ...lines);
+  }
+  for (const entry of Array.isArray(briefing?.unavailable) ? briefing.unavailable : []) out.push(unavailableLine(entry));
+  return { text: straight(out.join("\n")), read };
+}
+
 /**
  * Answers one trimmed message. `history` is the conversation before it, as { question, answer } turns. Returns { topic, text, model } with model "answered", "absent",
  * "failed" or "discarded", and modelReason, modelName and modelTried when they apply.
+ * `briefing` is the one the page shows; without it the model is told nothing about mail or calendar.
  * `logged` is the set of model names whose "model <name>" line was already logged; pass one per front end.
  */
-export async function respond({ text, report, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
+export async function respond({ text, report, briefing, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
   // The facts come first: the report's own closing note has to stay the last paragraph.
   const reportText = `${reportFacts(report)}\n\n${renderOvernightText(report)}`;
-  const ask = (correction) => askModel({ question: text, reportText, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
-  const check = (given) => (given.chat ? checkChat(given.text) : checkGrounding(given.text, reportText));
+  const day = dayFacts(briefing);
+  const ask = (correction) => askModel({ question: text, reportText, dayText: day.text, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
+  const check = (given) => {
+    if (deniesAccess(given.text, day.read)) return { ok: false, reason: "access" };
+    return given.chat ? checkChat(given.text) : checkGrounding(given.text, reportText, given.day ? day.text : "");
+  };
   let answer = await ask("");
   let grounding = answer.status === "ok" ? check(answer) : null;
   if (grounding?.ok === false) {
     log(`assistant: model reply refused (${grounding.reason}), asked once more`);
-    const second = await ask(CORRECTIONS[grounding.reason]);
+    const second = await ask(answer.day ? CORRECTIONS[grounding.reason].replace("in the REPORT", "in the REPORT or the MAIL AND CALENDAR section") : CORRECTIONS[grounding.reason]);
     if (second.status === "ok") {
       answer = second;
       grounding = check(answer);
