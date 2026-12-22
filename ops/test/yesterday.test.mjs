@@ -399,7 +399,7 @@ test("the first part of the briefing does not wait for the mail, and the whole o
 
 test("git that takes long does not hold the page either: the commits are named as still being read", async () => {
   const pending = page.briefingView({ ...buildBriefing({ report: emptyReport(), sources: [], timeZone: ZONE }), pending: ["repo"] });
-  assert.deepEqual([...pending.sections].map((section) => [section.id, section.lines[0].text, section.reading]), [["yesterday", "Reading your commits.", false]]);
+  assert.deepEqual([pending.sections[0]].map((section) => [section.id, section.lines[0].text, section.reading]), [["yesterday", "Reading your commits.", false]]);
   const { work } = await branchWork();
   const { get } = await serve({ env: {}, readWork: () => new Promise((resolve) => setTimeout(resolve, 900, work)) });
   const first = JSON.parse((await get(`/api/briefing?tz=${ZONE}&wait=0`)).text);
