@@ -99,14 +99,16 @@ test("1. no pill, badge or block has a fixed height, so a long label wraps and g
 
 // ---- 2. the change-key column sizes to its content and wraps ----
 test("2. the key column is sized to its content, capped, and wraps instead of overflowing", () => {
-  for (const selector of [".briefing-grid", ".changes-grid", ".facts"]) assert.equal(propOf(selector, "grid-template-columns"), "fit-content(33%) minmax(0, 1fr)", selector);
-  for (const selector of [".line .key", ".change .key", ".facts dt"]) assert.equal(propOf(selector, "overflow-wrap"), "anywhere", selector);
+  for (const selector of [".briefing-grid", ".facts"]) assert.equal(propOf(selector, "grid-template-columns"), "fit-content(33%) minmax(0, 1fr)", selector);
+  for (const selector of [".line .key", ".fold .key", ".facts dt"]) assert.equal(propOf(selector, "overflow-wrap"), "anywhere", selector);
   assert.equal(propOf(".line", "display"), "contents");
-  assert.equal(propOf(".change", "display"), "contents");
   const root = drawDetail(detail({ changes: ["DEPENDENCY", "CONFIG", "CHORE"].map((key, i) => ({ seq: i, key, title: "t", outcome: "kept", reason: "r", size: "" })) }));
   assert.deepEqual(nodesWith(root, "key").map((node) => node.own), ["DEPENDENCY", "CONFIG", "CHORE"]);
-  // The key and its body are children of one row, so they share the grid's two columns.
-  for (const row of nodesWith(root, "change")) assert.deepEqual(row.children.map((c) => c.className), ["key", "change-body"]);
+  // The key is on the row's own line; the body is what the row opens to.
+  for (const row of nodesWith(root, "change")) {
+    assert.equal(row.children[0].children[0].className, "key");
+    assert.equal(row.children[1].className, "change-body");
+  }
 });
 
 // ---- 4. a line without a time keeps the left edge of a line with one ----
@@ -232,6 +234,11 @@ test("copy: records that name the same change are separate attempts, each says w
   const root = drawDetail(detail({ changes: same }));
   assert.equal(nodesWith(root, "change").length, 4, "no record is merged away");
   assert.deepEqual(nodesWith(root, "change-attempt").map((n) => n.own), ["Attempt 1 of 3 at this change", "Attempt 2 of 3 at this change", "Attempt 3 of 3 at this change"]);
+  // The three share one closed row that says how many it holds; the other change keeps its own.
+  const [group] = nodesWith(root, "change-group");
+  assert.equal(group.tag, "details");
+  assert.equal(nodesWith(group, "change").length, 3);
+  assert.equal(nodesWith(group, "fold-count")[0].own, "3 attempts");
   // Distinct titles carry no label, and no row says it is an attempt.
   const distinct = drawDetail(detail({ changes: [row(1, "A"), row(2, "B")] }));
   assert.equal(nodesWith(distinct, "change").length, 2);

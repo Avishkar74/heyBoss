@@ -244,6 +244,12 @@ test("5. the Today headline has no bullet, no list marker and no left rule", () 
 });
 
 // ---- 6. small ones ----
+test("6. the icon buttons reserve no gap for their hidden words, so the icon sits in the middle", () => {
+  const body = css.match(/#send, #mic, #theme\s*\{([^}]*)\}/)[1];
+  assert.match(body, /font-size:\s*0;/);
+  assert.match(body, /(?:^|\s)gap:\s*0;/);
+});
+
 test("6. the pills are fully rounded", () => {
   assert.equal(propOf(".pill", "border-radius"), "999px");
 });

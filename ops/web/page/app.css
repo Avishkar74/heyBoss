@@ -460,7 +460,7 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .compose-row button:disabled { border-style: dashed; color: var(--muted); }
 
 /* Icon controls: the words stay in the button as its accessible name; the design's icon is drawn beside them, hidden text. */
-#send, #mic, #theme { font-size: 0; }
+#send, #mic, #theme { gap: 0; font-size: 0; }
 #send svg, #mic svg, #theme svg { flex: none; }
 #theme .sun { display: none; }
 :root[data-theme="dark"] #theme .sun { display: inline; }
@@ -536,23 +536,30 @@ h4 { margin: 0; font-size: 15px; line-height: 1.3; }
 .region .pills, .region .section-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 0; }
 .region .section-actions .button { min-height: 46px; }
 
-.changes-grid { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); column-gap: 10px; }
-.change { display: contents; }
-.change .key { padding: 14px 0 11px; border-top: 1px solid var(--line2); font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
-.change-body { min-width: 0; padding: 11px 0; border-top: 1px solid var(--line2); overflow-wrap: anywhere; }
-.changes-grid > .change:first-child .key, .changes-grid > .change:first-child .change-body { border-top: 0; }
-.change-title { font-size: 15px; font-weight: 700; }
-.change-attempt { margin-top: 2px; }
+/* Closed rows that open. A row says what it is and how it ended; everything longer is inside. */
+.fold { min-width: 0; border-top: 1px solid var(--line2); }
+.fold > summary { flex-wrap: wrap; gap: 6px 10px; min-height: 44px; padding: 8px 0 8px 22px; color: var(--ink); font-size: 15px; }
+.fold > summary::before { flex: none; width: 12px; margin-left: -22px; color: var(--link); text-align: center; }
+.fold > :not(summary) { margin: 0 0 12px 22px; }
+.fold .key { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
+.fold-title { font-weight: 600; }
+.fold-count { font-size: 13px; font-weight: 600; color: var(--muted); }
+.fold-body > .fold:first-child { border-top: 0; }
+.change-body { min-width: 0; overflow-wrap: anywhere; }
+.change-title { min-width: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.change-attempt { font-size: 14px; font-weight: 600; }
 /* The outcome is the design's status chip: blue for kept, grey for discarded. */
-.change-outcome { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 9px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 700; }
+.change-outcome { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 700; }
 .change-outcome .mark { font-weight: 700; }
 .change-size { margin-top: 2px; }
 
-.attention { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line2); }
-.attention .mark { flex: none; width: 1.4em; text-align: center; font-weight: 700; }
-.attention-name { font-size: 15px; font-weight: 700; }
-.attention-text { min-width: 0; overflow-wrap: anywhere; }
-.attention-evidence { font-size: 14px; }
+.attention .mark { flex: none; font-weight: 700; }
+.attention[data-result="NOT COMPUTED"] .mark, .attention[data-result="NOT COMPUTED"] .attention-result { color: var(--warn); }
+.attention[data-result="FAIL"] .mark, .attention[data-result="FAIL"] .attention-result { color: var(--bad); }
+.attention-name { min-width: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.attention-result { font-size: 13px; font-weight: 600; color: var(--muted); }
+.attention-evidence { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.attention-evidence + .attention-evidence { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line2); }
 
 details summary {
   min-height: 40px;
@@ -568,10 +575,8 @@ details summary {
 details summary::-webkit-details-marker { display: none; }
 details summary::before { content: "\203A"; display: inline-block; font-size: 18px; transition: transform 0.15s; }
 details[open] > summary::before { transform: rotate(90deg); }
-.passed-checks summary { min-height: 44px; }
 .passed-list { margin: 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
 
-.sub { font-size: 14px; }
 .facts { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); gap: 6px 12px; margin: 8px 0; font-size: 14px; }
 .facts dt { color: var(--muted); overflow-wrap: anywhere; }
 .facts dd { margin: 0; min-width: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
