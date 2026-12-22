@@ -109,21 +109,6 @@ test("2. the key column is sized to its content, capped, and wraps instead of ov
   for (const row of nodesWith(root, "change")) assert.deepEqual(row.children.map((c) => c.className), ["key", "change-body"]);
 });
 
-// ---- 3. the chip row fades at its right edge and stays reachable ----
-test("3. the phone chip row scrolls sideways, fades at its right edge, and is never hidden after a question", () => {
-  assert.equal(propOf(".chips", "overflow-x"), "auto");
-  assert.equal(propOf(".chips", "flex-wrap"), "nowrap");
-  assert.match(propOf(".chips-wrap::after", "background"), /linear-gradient\(to right, transparent, var\(--surface\)\)/);
-  assert.equal(propOf(".chips-wrap::after", "pointer-events"), "none");
-  assert.equal(propOf(".chips-wrap[data-at-end=\"true\"]::after", "display"), "none");
-  assert.equal(propOf(".chips button.suggest", "flex"), "none");
-  // The fade is measured when the page loads, not left to the first scroll, and nothing hides the row after an answer.
-  assert.match(js, /updateFade\(\);\s*\n\s*setMicState\(\)/);
-  assert.doesNotMatch(js, /chipsWrap\.hidden|chipsRow\.hidden|\.chips[^\n]*\.hidden\s*=|\.chips[^\n]*display\s*=\s*"none"/);
-  // The only display:none rules that mention the row are the scrollbar and the fade, never the row or the wrapper itself.
-  for (const rule of rules.filter((r) => r.props.display === "none" && r.selector.includes("chips"))) assert.match(rule.selector, /::-webkit-scrollbar|::after/);
-});
-
 // ---- 4. a line without a time keeps the left edge of a line with one ----
 test("4. every line has a key cell, empty when it has no time, so all text starts in one column", () => {
   const root = drawBriefing(briefing([

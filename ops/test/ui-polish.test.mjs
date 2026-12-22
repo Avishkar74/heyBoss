@@ -244,10 +244,8 @@ test("5. the Today headline has no bullet, no list marker and no left rule", () 
 });
 
 // ---- 6. small ones ----
-test("6. the suggestion chips are pills", () => {
-  assert.equal(propOf(".chips button.suggest", "border-radius"), "999px");
+test("6. the pills are fully rounded", () => {
   assert.equal(propOf(".pill", "border-radius"), "999px");
-  assert.match(propOf(".chips button.suggest", "min-height"), /44px/);
 });
 
 test("6. 'Model answers on.' is gone; the note appears only when there is something to know", () => {

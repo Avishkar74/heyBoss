@@ -379,7 +379,7 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .pill.ok { background: var(--good-bg); color: var(--good-ink); }
 .pill.warn { background: var(--warn-bg); color: var(--warn-ink); }
 
-/* ---- pane: heading, thread, chips, answer, composer ---- */
+/* ---- pane: heading, thread, answer, composer ---- */
 .pane { min-width: 0; }
 .pane h2 { display: none; }
 .pane-head > * + * { margin-top: 2px; }
@@ -413,40 +413,6 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 }
 .msg.error .body { color: var(--error); }
 .note { margin-top: 4px; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: pre-wrap; }
-
-.chips-wrap { position: relative; padding: 10px 16px 0; }
-.chips {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.chips::-webkit-scrollbar { display: none; }
-.chips button.suggest {
-  flex: none;
-  min-height: 44px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.chips button.suggest:hover { background: var(--tint); }
-.chips-wrap::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 36px;
-  background: linear-gradient(to right, transparent, var(--surface));
-  pointer-events: none;
-}
-.chips-wrap[data-at-end="true"]::after { display: none; }
 
 /* Phone: the dock is fixed above the tab bar. */
 .dock {
@@ -492,9 +458,6 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 }
 .compose-row button[type="submit"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .compose-row button:disabled { border-style: dashed; color: var(--muted); }
-.voice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.check { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; color: var(--muted); }
-.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 
 /* Icon controls: the words stay in the button as its accessible name; the design's icon is drawn beside them, hidden text. */
 #send, #mic, #theme { font-size: 0; }
@@ -654,10 +617,6 @@ details[open] > summary::before { transform: rotate(90deg); }
   .dock .answer { display: none; }
   .msg.you { max-width: 88%; padding: 8px 13px; border-radius: 16px 16px 4px 16px; background: var(--tint); color: var(--ink); font-size: 14px; }
   .msg.bot, .msg.error { max-width: none; padding: 0; border: 0; background: none; font-size: 15px; }
-  .chips-wrap { padding: 8px 18px 0; }
-  .chips { flex-wrap: wrap; overflow-x: visible; }
-  .chips button.suggest { white-space: normal; text-align: left; }
-  .chips-wrap::after { display: none; }
   .pane > p.fine { padding: 6px 18px 0; }
   .dock { position: static; margin-top: auto; border-top: 0; background: none; }
   .answer { padding: 12px 18px; max-height: 30dvh; }

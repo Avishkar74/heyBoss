@@ -783,9 +783,6 @@
   var sendButton = $("send");
   var micButton = $("mic");
   var micNote = $("mic-note");
-  var speakBox = $("speak");
-  var stopButton = $("stop");
-  var speakNote = $("speak-note");
 
   var support = speechSupport(window);
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -793,7 +790,6 @@
   var busy = false;
   var listening = false;
   var recognition = null;
-  var autoEnabled = false;
 
   function render() {
     var nodes = messages.map(function (m) {
@@ -889,16 +885,28 @@
     }
   }
 
+  // Reads the briefing or a spoken question's reply. While it reads, the Listen button is the one that stops it.
   function speak(text) {
     if (!support.synthesis || typeof window.SpeechSynthesisUtterance !== "function" || !text) return;
     try {
       window.speechSynthesis.cancel();
-      setReading(false);
       var utterance = new window.SpeechSynthesisUtterance(String(text));
       utterance.lang = navigator.language || "en-US";
+      var finish = function () {
+        if (currentUtterance === utterance) {
+          currentUtterance = null;
+          setReading(false);
+        }
+      };
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      currentUtterance = utterance;
+      setReading(true);
       window.speechSynthesis.speak(utterance);
     } catch (error) {
       // Voice output is optional.
+      currentUtterance = null;
+      setReading(false);
     }
   }
 
@@ -907,7 +915,6 @@
     if (busy) return;
     var text = String(question || "").trim();
     if (text === "") return;
-    if (speakBox.checked) warmUp();
     addMessage("you", text);
     showAnswer({ status: "thinking", question: text });
     setBusy(true);
@@ -939,23 +946,13 @@
     var parts = splitReply(reply);
     addMessage("bot", parts.text, parts.note);
     showAnswer({ status: "answered", question: text, text: parts.text, note: parts.note });
-    if (viaVoice && !autoEnabled && support.synthesis) {
-      autoEnabled = true;
-      speakBox.checked = true;
-    }
-    if (speakBox.checked && typeof reply.speech === "string") speak(reply.speech);
+    // A spoken question gets a spoken reply; a typed one is answered on screen only.
+    if (viaVoice && typeof reply.speech === "string") speak(reply.speech);
   }
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     ask(input.value, false);
-  });
-
-  Array.prototype.forEach.call(document.querySelectorAll("button.suggest"), function (button) {
-    button.addEventListener("click", function () {
-      input.value = button.textContent;
-      ask(button.textContent, false);
-    });
   });
 
   // ---- microphone ----------------------------------------------------------------------
@@ -1018,14 +1015,6 @@
   } else {
     micButton.disabled = true;
     micNote.textContent = "Voice input is not available in this browser; type instead";
-  }
-
-  if (support.synthesis) {
-    stopButton.addEventListener("click", stopSpeaking);
-  } else {
-    speakBox.disabled = true;
-    stopButton.disabled = true;
-    speakNote.textContent = "Voice output is not available in this browser; read the answers on screen";
   }
 
   // ---- status ----------------------------------------------------------------
@@ -1096,7 +1085,6 @@
     // A hash that already names this tab ("#reports/<id>") is left alone.
     if (writeHash && tabFromHash(location.hash) !== selected) location.hash = "#" + selected;
     if (selected === "reports") syncReports();
-    else updateFade();
   }
 
   Array.prototype.forEach.call(tabButtons, function (button) {
@@ -1224,16 +1212,6 @@
   });
   if (wide && typeof wide.addEventListener === "function") wide.addEventListener("change", syncReports);
 
-  // ---- suggestion chips: the fade at the right edge goes away at the end of the row ----
-  var chipsRow = document.querySelector(".chips");
-  var chipsWrap = document.querySelector(".chips-wrap");
-
-  function updateFade() {
-    var atEnd = chipsRow.scrollWidth - chipsRow.scrollLeft - chipsRow.clientWidth <= 2;
-    chipsWrap.dataset.atEnd = atEnd ? "true" : "false";
-  }
-  chipsRow.addEventListener("scroll", updateFade);
-  window.addEventListener("resize", updateFade);
 
   // ---- the briefing ----
   var briefingBody = $("briefing-body");
@@ -1270,25 +1248,7 @@
       return;
     }
     if (lastBriefing === null) return;
-    try {
-      window.speechSynthesis.cancel();
-      var utterance = new window.SpeechSynthesisUtterance(briefingSpeech(lastBriefing));
-      utterance.lang = navigator.language || "en-US";
-      var finish = function () {
-        if (currentUtterance === utterance) {
-          currentUtterance = null;
-          setReading(false);
-        }
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      currentUtterance = utterance;
-      setReading(true);
-      window.speechSynthesis.speak(utterance);
-    } catch (error) {
-      currentUtterance = null;
-      setReading(false);
-    }
+    speak(briefingSpeech(lastBriefing));
   }
 
   function showState(text, retry) {
@@ -1357,7 +1317,6 @@
 
   dateLine.textContent = formatDay();
   selectTab(tabFromHash(location.hash), false);
-  updateFade();
   setMicState();
   render();
   loadStatus();
