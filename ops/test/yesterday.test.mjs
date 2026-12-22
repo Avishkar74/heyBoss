@@ -172,6 +172,11 @@ test("the reading is made from the facts and the diffs, and one that keeps to th
   const { work, diffs } = await branchWork();
   const model = gemini(reply(GOOD));
   assert.deepEqual(await readCommits({ work, diffs, env: ENV, fetch: model.fetch }), { status: "answered", text: GOOD });
+  // The branch is always said, from its checked field when the sentences leave it out.
+  const short = await readCommits({ work, diffs, env: ENV, fetch: gemini(reply("The cart total is a stub.")).fetch });
+  assert.equal(short.text, "The cart total is a stub. This work is on fix/cart-tax.");
+  const unsaid = await readCommits({ work, diffs, env: ENV, fetch: gemini(reply("The cart total is a stub.", { branch: "none" })).fetch });
+  assert.equal(unsaid.text, "The cart total is a stub.");
   const told = model.bodies[0].systemInstruction.parts[0].text;
   for (const fact of [CART.subject, "23:59 commit", "src/cart.mjs", "- fix/cart-tax: 2 commits", "Last commit: 9 hours", "+export const total = () => 0; // TODO: add tax"]) assert.ok(told.includes(fact), fact);
   // How the day ended is said last, so that an earlier diff's open list does not outweigh it.

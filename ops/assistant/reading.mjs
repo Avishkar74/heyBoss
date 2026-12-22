@@ -157,6 +157,12 @@ function questionOf(work) {
   return `Where did my work stand at the end of yesterday? The day ended with these commits, the last one last:\n${ending}\nWhat they say was done is done, whatever an earlier diff lists as open. Say which branch the work is on.`;
 }
 
+// The branch is asked for but often only given in its own field, which was checked: then it is said from there.
+function withBranch({ text, branch }) {
+  if (branch === "" || branch === NO_BRANCH || text.includes(branch)) return text;
+  return `${text} This work is on ${branch}.`;
+}
+
 /** { status: "answered", text }, or { status: "absent" | "failed" | "discarded", text: null }. Never throws. */
 export async function readCommits({ work, diffs = [], env, fetch, timeoutMs = TIMEOUT_MS, log = () => {}, clean = (value) => value }) {
   const source = straight(factsText(work, diffs));
@@ -182,5 +188,5 @@ export async function readCommits({ work, diffs = [], env, fetch, timeoutMs = TI
     else return without("failed", clean(answer.reason));
   }
   if (answer.status !== "ok") return without("failed", clean(answer.reason));
-  return verdict.ok ? { status: "answered", text: answer.text } : without("discarded", verdict.reason);
+  return verdict.ok ? { status: "answered", text: withBranch(answer) } : without("discarded", verdict.reason);
 }
