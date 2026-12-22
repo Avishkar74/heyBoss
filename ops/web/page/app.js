@@ -993,7 +993,7 @@
     var failure = null;
     var reply = null;
     try {
-      var res = await fetch("/api/chat", {
+      var res = await fetch("/api/chat" + zoneQuery(), {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -1339,6 +1339,12 @@
     briefingBody.replaceChildren.apply(briefingBody, nodes);
   }
 
+  // The chat is told the same times as the card shows.
+  function zoneQuery() {
+    var zone = zoneName();
+    return zone === "" ? "" : "?tz=" + encodeURIComponent(zone);
+  }
+
   function zoneName() {
     try {
       return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
@@ -1352,11 +1358,10 @@
     loadingBriefing = true;
     lastLoadAt = Date.now();
     showState("Loading the briefing.", false);
-    var zone = zoneName();
     var failure = null;
     var data = null;
     try {
-      var res = await fetch("/api/briefing" + (zone === "" ? "" : "?tz=" + encodeURIComponent(zone)), { credentials: "same-origin" });
+      var res = await fetch("/api/briefing" + zoneQuery(), { credentials: "same-origin" });
       if (res.ok) data = await res.json();
       else failure = httpErrorMessage(res.status);
     } catch (error) {

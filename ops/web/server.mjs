@@ -262,8 +262,32 @@ export function createWebServer({
     });
   }
 
+  // The briefing the page shows: the same window, sources, time zone and cleaning wherever it is used.
+  // Reading a full mailbox takes many seconds, so the chat reuses what the page was last given for this window:
+  // it answers without that wait, and never from other mail than the page shows.
+  let shown = { since: null, sources: null };
+  async function briefingOf(report, query, { reuse = false } = {}) {
+    const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
+    if (!reuse || shown.sources === null || shown.since !== since) {
+      shown = { since, sources: await collector.collect({ since, until: now() }) };
+    }
+    const { sources } = shown;
+    return cleanDeep(buildBriefing({ report, sources, timeZone: zoneOf(query) }));
+  }
+
+  // A question about the run is still answered when the briefing cannot be built.
+  async function briefingForChat(report, query) {
+    if (!modelKeyPresent(env)) return undefined;
+    try {
+      return await briefingOf(report, query, { reuse: true });
+    } catch {
+      log("web: chat without the briefing, which could not be built");
+      return undefined;
+    }
+  }
+
   // ---- chat -----------------------------------------------------------------
-  async function chat(req, res) {
+  async function chat(req, res, query) {
     const at = clock();
     while (hits.length > 0 && at - hits[0] >= RATE_WINDOW_MS) hits.shift();
     if (hits.length >= RATE_LIMIT) {
@@ -293,7 +317,7 @@ export function createWebServer({
     inFlight = true;
     try {
       const report = await currentReport({ runs, now, env });
-      const answer = await respond({ text: question, report, history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
+      const answer = await respond({ text: question, report, briefing: await briefingForChat(report, query), history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
       // The window note closes the answer; the page shows it as small print and it is not read aloud.
       const whole = clean(answer.text);
       const noted = typeof report?.note === "string" ? clean(report.note) : "";
@@ -313,12 +337,10 @@ export function createWebServer({
   async function briefing(res, query) {
     try {
       const report = await currentReport({ runs, now, env });
-      const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
-      const sources = await collector.collect({ since, until: now() });
-      const built = buildBriefing({ report, sources, timeZone: zoneOf(query) });
+      const built = await briefingOf(report, query);
       const ids = built.sections.map((section) => section.id);
       log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}`);
-      return json(res, 200, cleanDeep(built));
+      return json(res, 200, built);
     } catch {
       return json(res, 500, { error: "The briefing could not be built right now." });
     }
@@ -404,7 +426,7 @@ export function createWebServer({
     }
     if (rawPath === "/api/chat") {
       if (method !== "POST") return plain(res, 405, "Method not allowed.", { Allow: "POST" });
-      return chat(req, res);
+      return chat(req, res, query);
     }
     if (rawPath === "/dashboard") {
       if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
