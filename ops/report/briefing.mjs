@@ -31,6 +31,7 @@ const MAX_NEEDS = 3;
 const MAX_SENDERS = 5;
 const MAX_HIGHLIGHTS = 5;
 const SUBJECT_MAX = 100;
+const FOUND_MAX = 400;
 const CHAIN_FILE = "attestations.jsonl";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const ASK_LINE = "Ask me why it was rejected, what needs a human, or what went wrong, for the evidence.";
@@ -452,7 +453,8 @@ function tone(report, text) {
 function overnight(report, runIds, label) {
   const resolvable = (entry) => typeof entry.runId === "string" && runIds.has(entry.runId);
   const ran = listIn(report, "ran").filter(resolvable);
-  const needs = listIn(report, "needsHuman").filter((entry) => !entry.briefed).filter(resolvable);
+  const needs = listIn(report, "needsHuman").filter((entry) => !entry.briefed && !entry.found).filter(resolvable);
+  const found = listIn(report, "needsHuman").filter((entry) => entry.found).filter(resolvable);
   const wrong = listIn(report, "wentWrong").filter(resolvable);
   const recovered = listIn(report, "recovered").filter(resolvable);
   const lines = [];
@@ -472,6 +474,9 @@ function overnight(report, runIds, label) {
   for (const line of proposalLines(ran)) {
     lines.push({ text: line.text, source: { kind: "attestation", label: `Attestation ${line.seq}`, ref: String(line.seq) } });
   }
+
+  // Each in full and never folded into "and 2 more": nothing else on the page says it.
+  for (const entry of found) run(`Needs you: ${plainLine(entry.text, FOUND_MAX)}.`, entry.runId);
 
   const counted = [
     ...countedLines("Needs you", needs, needLine),

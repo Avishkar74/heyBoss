@@ -11,6 +11,8 @@ import { gitOk, makeRepo, makeConfig, fakeBuilder, fakeAgents, sonarPassed, tmpF
 const NOW = "2026-12-17T00:00:00.000Z";
 const now = () => NOW;
 const ago = (days) => new Date(Date.parse(NOW) - days * 86_400_000).toISOString();
+// OSV is never asked by these tests: every chore here is given its answers.
+const noAdvisories = async () => [];
 const TIMES = { "7.5.4": ago(400), "7.6.0": ago(300), "7.8.5": ago(100), "7.8.6": ago(45), "7.9.0": ago(2), "8.0.0-beta.1": ago(60) };
 
 const pkg = (v) => JSON.stringify({ name: "app", version: "1.0.0", scripts: { test: "node --test" }, dependencies: { semver: v } }, null, 2) + "\n";
@@ -34,7 +36,7 @@ test("version helpers", () => {
 
 test("detect proposes only exact pins that have an eligible newer release", async () => {
   const repo = await makeRepo({ "package.json": JSON.stringify({ dependencies: { semver: "7.5.4", ranged: "^1.0.0", current: "7.8.6" } }) });
-  const chore = createDependencyChore({ fetchTimes: async (name) => (name === "semver" || name === "current" ? TIMES : {}) });
+  const chore = createDependencyChore({ fetchTimes: async (name) => (name === "semver" || name === "current" ? TIMES : {}), fetchAdvisories: noAdvisories });
   const found = await chore.detect({ repo, env: {}, now, run });
   assert.deepEqual(found.map((c) => c.id), ["semver@7.5.4->7.8.6"]);
   assert.equal(found[0].key, "semver@7.8.6");
@@ -65,7 +67,7 @@ async function checkWith({ pkgAfter = pkg("7.8.6"), lockAfter = lock("7.8.6"), t
   const baseCommit = await gitOk(repo, ["rev-parse", "HEAD"]);
   fs.writeFileSync(path.join(repo, "package.json"), pkgAfter);
   fs.writeFileSync(path.join(repo, "package-lock.json"), lockAfter);
-  const chore = createDependencyChore({ fetchTimes: async () => times });
+  const chore = createDependencyChore({ fetchTimes: async () => times, fetchAdvisories: noAdvisories });
   const candidate = { data: { name: "semver", from: "7.5.4", to: "7.8.6" } };
   const results = await chore.check({ wt: { path: repo, baseCommit }, env: strippedEnv(), run, candidate, now });
   return Object.fromEntries(results.map((r) => [r.name, r.ok]));
@@ -101,7 +103,7 @@ test("a release younger than seven days fails, whatever the candidate claimed", 
 
 test("end to end through the loop: a good bump is accepted", async () => {
   const repo = await makeRepo({ "package.json": pkg("7.5.4"), "package-lock.json": lock("7.5.4") });
-  const chore = createDependencyChore({ fetchTimes: async () => TIMES });
+  const chore = createDependencyChore({ fetchTimes: async () => TIMES, fetchAdvisories: noAdvisories });
   const r = await runChore({
     chore, repo, config: makeConfig(), runId: "dep1", attestFile: tmpFile(), now,
     deps: { agents: fakeAgents(), builder: fakeBuilder({ "package.json": pkg("7.8.6"), "package-lock.json": lock("7.8.6") }), sonar: sonarPassed, env: strippedEnv() }
@@ -111,7 +113,7 @@ test("end to end through the loop: a good bump is accepted", async () => {
 
 test("end to end through the loop: a bump that adds an install script is rejected and discarded", async () => {
   const repo = await makeRepo({ "package.json": pkg("7.5.4"), "package-lock.json": lock("7.5.4") });
-  const chore = createDependencyChore({ fetchTimes: async () => TIMES });
+  const chore = createDependencyChore({ fetchTimes: async () => TIMES, fetchAdvisories: noAdvisories });
   const r = await runChore({
     chore, repo, config: makeConfig(), runId: "dep2", attestFile: tmpFile(), now,
     deps: { agents: fakeAgents(), builder: fakeBuilder({ "package.json": pkg("7.8.6"), "package-lock.json": lock("7.8.6", { hasInstallScript: true }) }), sonar: sonarPassed, env: strippedEnv() }

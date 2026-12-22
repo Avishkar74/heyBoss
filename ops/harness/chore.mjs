@@ -17,7 +17,8 @@
  *   family  group of related proposals; repeated rejections lower the family's rank
  * Check: { name, ok, detail }
  *
- * ctx for detect:   { repo, env, now, run }
+ * ctx for detect:   { repo, env, now, run, note }
+ *   note(text)  something a person must be told that is not a candidate; it reaches the morning report
  * ctx for check:    { repo, wt, env, run, candidate, files, now }
  * ctx for finalize: { wt, env, run, candidate }
  */

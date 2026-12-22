@@ -159,7 +159,7 @@ A chore is a kind of job. It supplies a detector, a description of a good fix an
 | Chore | What it looks for | Files it may change | Used so far |
 |---|---|---|---|
 | `docs-drift` | References in `docs/` that no longer match the code | The one document | Ran all night: 18 attempts, all rejected |
-| `dependency-watch` | Outdated, exactly pinned npm dependencies whose new version is at least 7 days old | `package.json`, `package-lock.json` | Ran in short scheduled tests, and never produced a change the gate could judge |
+| `dependency-watch` | Vulnerable and outdated npm dependencies that are exactly pinned. The new version must be at least 7 days old. Vulnerabilities come from [OSV.dev](https://osv.dev), worst severity first; one with no fix is reported, not skipped | `package.json`, `package-lock.json` | Ran in short scheduled tests, and never produced a change the gate could judge |
 | `flaky-hunter` | Tests that pass and fail without a code change | The one test file | Unit tests only |
 
 ## Quick start
