@@ -374,11 +374,12 @@ test("/api/chat gets the page's own reading, and only while it is about the same
 // ---- the first load --------------------------------------------------------------------------------
 
 test("the first part of the briefing does not wait for the mail, and the whole one joins the same read", async () => {
-  const { repo } = await branchWork();
+  // The commits are already read: on a busy machine git alone can take longer than the page waits (the next test).
+  const { work } = await branchWork();
   let finish;
   let reads = 0;
   const slow = new Promise((resolve) => { finish = () => resolve([{ source: "gmail", status: "ok", reason: null, items: [] }, { source: "calendar", status: "ok", reason: null, items: [] }]); });
-  const { get } = await serve({ workRepo: repo, env: {}, overnight: { collect: () => { reads += 1; return slow; } } });
+  const { get } = await serve({ readWork: async () => work, env: {}, overnight: { collect: () => { reads += 1; return slow; } } });
   const first = JSON.parse((await get(`/api/briefing?tz=${ZONE}&wait=0`)).text);
   assert.deepEqual(first.pending, ["calendar", "mail"]);
   assert.deepEqual([first.sections.map((section) => section.id), first.unavailable], [["yesterday"], []]);
