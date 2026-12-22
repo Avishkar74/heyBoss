@@ -24,7 +24,7 @@ import { loadEnvFile } from "../report/envfile.mjs";
 import { currentReport, overnightSince } from "../report/window.mjs";
 import { buildBriefing } from "../report/briefing.mjs";
 import { createOvernightCollector } from "../report/overnight.mjs";
-import { readDiffs, readWork } from "../report/yesterday.mjs";
+import { readDiffs, readWork as readLocalWork } from "../report/yesterday.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = path.resolve(here, "..", "..");
@@ -122,6 +122,10 @@ function readBody(req) {
   });
 }
 
+// How long the first part of the page waits for git. An idle machine needs about half of this; a busy one, seconds.
+const GIT_WAIT_MS = 500;
+const LATE = Symbol("late");
+
 export function createWebServer({
   repo = DEFAULT_REPO,
   runs = path.join(repo, "runs"),
@@ -136,6 +140,7 @@ export function createWebServer({
   overnight,
   // The repository whose commits of yesterday are shown; null shows none.
   workRepo = repo,
+  readWork = readLocalWork,
 } = {}) {
   if (typeof token !== "string" || token === "") throw new Error("an access token is required");
   const attestationsFile = path.join(runs, "attestations.jsonl");
@@ -269,8 +274,8 @@ export function createWebServer({
   // The briefing the page shows: the same window, sources, time zone and cleaning wherever it is used.
   // Reading a mailbox takes seconds, so the chat reuses what the page was last given for this window: it answers
   // without that wait, and never from other mail than the page shows.
-  // With wait: false nobody waits for the mail or calendar either: the briefing comes back without them, `pending`
-  // names them, and the read goes on for the request that asks for the whole briefing next.
+  // With wait: false nobody waits for the mail or calendar either, and for git only for a moment: the briefing comes
+  // back without them, `pending` names them, and the request that asks for the whole briefing next gets them.
   let shown = { since: null, sources: null };
   async function briefingOf(report, query, { reuse = false, wait = true } = {}) {
     const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
@@ -284,11 +289,16 @@ export function createWebServer({
       if (wait) await collecting;
       else collecting.catch(() => {});
     }
-    const work = cleanDeep(await working);
+    let timer;
+    const moment = new Promise((resolve) => { timer = setTimeout(resolve, GIT_WAIT_MS, LATE); });
+    const read = wait ? await working : await Promise.race([working, moment]);
+    clearTimeout(timer);
+    const work = read === LATE ? undefined : cleanDeep(read);
     // A cached or skipped source has settled by now, and is not called pending.
     if (sources === null) await new Promise((resolve) => setImmediate(resolve));
     const built = cleanDeep(buildBriefing({ report, sources: sources ?? [], work, timeZone: zoneOf(query) }));
-    return { briefing: sources === null ? { ...built, pending: ["calendar", "mail"] } : built, work };
+    const pending = [...(sources === null ? ["calendar", "mail"] : []), ...(read === LATE ? ["repo"] : [])];
+    return { briefing: pending.length > 0 ? { ...built, pending } : built, work };
   }
 
   const workOf = (query) => (workRepo === null ? undefined : readWork({ repo: workRepo, now: Date.parse(now()), timeZone: zoneOf(query) }));
@@ -396,7 +406,7 @@ export function createWebServer({
       const report = await currentReport({ runs, now, env });
       const { briefing: built } = await briefingOf(report, query, { wait: new URLSearchParams(query).get("wait") !== "0" });
       const ids = built.sections.map((section) => section.id);
-      log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}${built.pending ? ", mail and calendar still being read" : ""}`);
+      log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}${built.pending ? `, still reading ${built.pending.join(",")}` : ""}`);
       return json(res, 200, built);
     } catch {
       return json(res, 500, { error: "The briefing could not be built right now." });

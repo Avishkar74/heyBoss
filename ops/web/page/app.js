@@ -163,6 +163,7 @@
   var PENDING = {
     calendar: { id: "yourDay", title: "Your day", text: "Reading your calendar." },
     mail: { id: "whileYouSlept", title: "While you slept", text: "Reading your mail." },
+    repo: { id: "yesterday", title: "Yesterday", text: "Reading your commits." },
   };
 
   // What the page says for a section that has nothing in it: whole sentences, never the section titles strung together.
@@ -1417,9 +1418,10 @@
 
   // The mail and calendar, put in their places. The other sections stay the same nodes, and a reader who has
   // scrolled down to them keeps their place when rows appear above.
-  function drawLate(data) {
+  function drawLate(data, late) {
     var kept = {};
     ["yesterday", "overnight"].forEach(function (id) {
+      if (id === "yesterday" && late.indexOf("repo") !== -1) return;
       var node = briefingBody.querySelector('[data-id="' + id + '"]');
       if (node !== null) kept[id] = node;
     });
@@ -1448,12 +1450,13 @@
     var late = Array.isArray(first.data.pending) ? first.data.pending : [];
     if (late[0] !== undefined) {
       var whole = await getBriefing(true);
-      if (whole.failure === undefined) drawLate(whole.data);
+      if (whole.failure === undefined) drawLate(whole.data, late);
       else {
-        // What is on the page stays; the two that never came say so.
+        // What is on the page stays; what never came says so.
         var failed = late.map(function (kind) { return { kind: kind, status: "failed", reason: "the page got no answer" }; });
-        drawLate(Object.assign({}, first.data, { pending: [], unavailable: failed.concat(first.data.unavailable) }));
+        drawLate(Object.assign({}, first.data, { pending: [], unavailable: failed.concat(first.data.unavailable) }), late);
       }
+      if (late.indexOf("repo") !== -1) loadReading();
     }
     loadingBriefing = false;
   }
