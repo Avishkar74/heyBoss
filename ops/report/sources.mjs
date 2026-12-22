@@ -19,6 +19,10 @@ const DISCORD_API = "https://discord.com/api/v10";
 const DISCORD_EPOCH = 1420070400000n;
 // The most message ids the Gmail list is paged through to count what was not shown.
 const GMAIL_COUNT_LIMIT = 1000;
+// However old the window's start is, mail is never read further back than this from its end.
+export const MAIL_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+// Messages are fetched one by one from Gmail; this many at a time, well inside its rate limit.
+const GMAIL_AT_ONCE = 10;
 
 // C0, DEL, C1 controls plus bidi embedding/override/isolate marks that can disguise text.
 const CONTROL = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
@@ -128,7 +132,8 @@ export function gmail() {
     async fetchOvernight({ since, until, userId, env = process.env, store, fetch = globalThis.fetch, now = Date.now } = {}) {
       const check = googleCheck(env, store, userId);
       if (!check.ok) return result(name, "skipped", notConfigured(check.missing));
-      const { from, to } = windowOf(since, until);
+      const { from: asked, to } = windowOf(since, until);
+      const from = Math.max(asked, to - MAIL_MAX_AGE_MS);
       const auth = await googleToken(name, { store, userId, env, fetch, now });
       if (auth.skipped) return auth.skipped;
       const headers = { authorization: `Bearer ${auth.token}` };
@@ -150,19 +155,21 @@ export function gmail() {
         }
       } while (pageToken);
 
-      const items = [];
-      for (const id of ids.slice(0, MAX_ITEMS)) {
+      const read = async (id) => {
         const params = new URLSearchParams([["format", "metadata"], ["metadataHeaders", "From"], ["metadataHeaders", "Subject"]]);
         const message = await getJson(fetch, `${GMAIL_API}/messages/${encodeURIComponent(id)}?${params}`, headers, "gmail messages.get");
         const subject = headerOf(message, "Subject");
         const snippet = String(message?.snippet ?? "");
-        items.push(makeItem({
+        return makeItem({
           at: isoOrNull(Number(message?.internalDate)),
           who: headerOf(message, "From") || null,
           text: [subject, snippet].filter((part) => part.trim() !== "").join(" — "),
           ref: `gmail:${id}`,
-        }));
-      }
+        });
+      };
+      const shown = ids.slice(0, MAX_ITEMS);
+      const items = [];
+      for (let i = 0; i < shown.length; i += GMAIL_AT_ONCE) items.push(...(await Promise.all(shown.slice(i, i + GMAIL_AT_ONCE).map(read))));
       const more = ids.length - items.length;
       const note = complete ? capNote(items.length, more) : `${items.length} shown; at least ${more} more not shown`;
       return result(name, "ok", note, items);

@@ -5,7 +5,8 @@
 import { unavailableLine } from "../report/briefing.mjs";
 import { renderOvernightText } from "../report/morning.mjs";
 import { reportFacts } from "./answers.mjs";
-import { askModel, checkChat, checkGrounding, deniesAccess, straight } from "./model-answer.mjs";
+import { askModel, checkChat, checkGrounding, deniesAccess, mentionsRun, straight } from "./model-answer.mjs";
+import { badCount } from "./reading.mjs";
 
 export const HELP_TEXT = [
   "You can ask me about the last report:",
@@ -30,6 +31,7 @@ const CORRECTIONS = {
   commit: "Your last reply named a commit that is not in the REPORT. Leave commits out unless you copy them exactly.",
   name: "Your last reply had a file name, or a word with a slash or an inner dot, that is not in the REPORT. Leave it out.",
   access: "Your last reply said that you cannot see their mail or calendar. You can: answer from the MAIL AND CALENDAR section.",
+  run: "They asked about their own work. Your last reply brought in the agent's run: answer from the YESTERDAY section only.",
   number: "Your last reply had a number that is not in the REPORT. Use only numbers copied from it, and do not repeat a wrong number the developer gave.",
 };
 
@@ -53,30 +55,60 @@ export function dayFacts(briefing) {
     if (id === "highlights" && lines.length === 0 && read.includes("mail")) lines.push("- There are no highlights.");
     if (lines.length > 0) out.push(heading, ...lines);
   }
-  for (const entry of Array.isArray(briefing?.unavailable) ? briefing.unavailable : []) out.push(unavailableLine(entry));
+  for (const entry of unreadIn(briefing)) if (entry.kind !== "repo") out.push(unavailableLine(entry));
   return { text: straight(out.join("\n")), read };
+}
+
+const unreadIn = (briefing) => (Array.isArray(briefing?.unavailable) ? briefing.unavailable : []);
+
+/** The briefing's Yesterday section as the model is told it, with the `reading` the page shows beside it, or "". */
+export function workFacts(briefing, reading) {
+  const section = (Array.isArray(briefing?.sections) ? briefing.sections : []).find(({ id }) => id === "yesterday");
+  const out = (section?.lines ?? []).map(({ text, source }) => `- ${text}${source?.kind === "commit" ? ` (commit ${source.ref})` : ""}`);
+  if (out.length > 0 && typeof reading === "string" && reading !== "") out.push("A reading of these commits, an interpretation and not a record:", reading);
+  for (const entry of unreadIn(briefing)) if (entry.kind === "repo") out.push(unavailableLine(entry));
+  return straight(out.join("\n"));
+}
+
+// The numbers a count may be: those of the section's totals. A commit's own line does not give any, because a digit
+// of its id, time or subject says nothing about how many there are.
+const totalsIn = (work) => new Set((work.replace(/^- \d\d:\d\d .*$/gm, "").replace(/\(commit \w+\)/g, "").match(/\d+/g) ?? []).map(Number));
+
+// The section a reply is held to, as its correction names it.
+function sourceOf({ own, run, day }) {
+  if (own && !run) return day ? "in the YESTERDAY or the MAIL AND CALENDAR section" : "in the YESTERDAY section";
+  if (own) return "in the REPORT or the YESTERDAY section";
+  return day ? "in the REPORT or the MAIL AND CALENDAR section" : "in the REPORT";
 }
 
 /**
  * Answers one trimmed message. `history` is the conversation before it, as { question, answer } turns. Returns { topic, text, model } with model "answered", "absent",
  * "failed" or "discarded", and modelReason, modelName and modelTried when they apply.
- * `briefing` is the one the page shows; without it the model is told nothing about mail or calendar.
+ * `briefing` is the one the page shows; without it the model is told nothing about mail, calendar or yesterday's commits.
+ * `reading` is the page's reading of those commits, when it has one.
  * `logged` is the set of model names whose "model <name>" line was already logged; pass one per front end.
  */
-export async function respond({ text, report, briefing, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
+export async function respond({ text, report, briefing, reading, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
   // The facts come first: the report's own closing note has to stay the last paragraph.
   const reportText = `${reportFacts(report)}\n\n${renderOvernightText(report)}`;
   const day = dayFacts(briefing);
-  const ask = (correction) => askModel({ question: text, reportText, dayText: day.text, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
+  const work = workFacts(briefing, reading);
+  const ask = (correction) => askModel({ question: text, reportText, dayText: day.text, workText: work, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
   const check = (given) => {
     if (deniesAccess(given.text, day.read)) return { ok: false, reason: "access" };
+    if (given.own) {
+      if (!given.run && mentionsRun(given.text, work)) return { ok: false, reason: "run" };
+      if (!given.run && badCount(given.text, totalsIn(work))) return { ok: false, reason: "number" };
+      // Their own work is held to git's facts, not to the numbers of the run.
+      return checkGrounding(given.text, given.run ? reportText : "", given.day ? `${day.text}\n${work}` : work);
+    }
     return given.chat ? checkChat(given.text) : checkGrounding(given.text, reportText, given.day ? day.text : "");
   };
   let answer = await ask("");
   let grounding = answer.status === "ok" ? check(answer) : null;
   if (grounding?.ok === false) {
     log(`assistant: model reply refused (${grounding.reason}), asked once more`);
-    const second = await ask(answer.day ? CORRECTIONS[grounding.reason].replace("in the REPORT", "in the REPORT or the MAIL AND CALENDAR section") : CORRECTIONS[grounding.reason]);
+    const second = await ask(CORRECTIONS[grounding.reason].replace("in the REPORT", sourceOf(answer)));
     if (second.status === "ok") {
       answer = second;
       grounding = check(answer);

@@ -19,7 +19,7 @@ import {
   makePkcePair,
 } from "../report/google-oauth.mjs";
 import { ENV } from "../report/notify.mjs";
-import { calendar, cleanText, collectOvernight, defaultSources, discord, gmail, MAX_TEXT, slack } from "../report/sources.mjs";
+import { calendar, cleanText, collectOvernight, defaultSources, discord, gmail, MAIL_MAX_AGE_MS, MAX_TEXT, slack } from "../report/sources.mjs";
 
 const NOW = Date.parse("2026-12-18T07:00:00.000Z");
 const SINCE = "2026-12-17T22:00:00.000Z";
@@ -294,6 +294,42 @@ test("gmail caps at 50 items and says how many more were not shown", async () =>
   assert.equal(calls[0].init.headers.authorization, `Bearer ${fake("access-jules")}`);
   assert.equal(calls.filter((c) => c.url.includes("/messages/")).length, 50);
   assert.equal(calls[1].url.includes("format=metadata"), true);
+});
+
+test("mail is never read further back than three days; a shorter window is read as it is", async () => {
+  const { store } = newStore();
+  store.put("jules", "google", googleRecord("jules"));
+  const { fetch, calls } = fakeFetch(() => ({ body: {} }));
+  const until = Date.parse(UNTIL);
+  const startOf = async (since) => {
+    await gmail().fetchOvernight({ since: new Date(since).toISOString(), until: UNTIL, userId: "jules", env: GOOGLE_ENV, store, fetch, now: () => NOW });
+    return Number(/after:(\d+)/.exec(new URL(calls.at(-1).url).searchParams.get("q"))[1]) * 1000;
+  };
+  assert.equal(MAIL_MAX_AGE_MS, 72 * HOUR);
+  assert.equal(await startOf(until - 90 * 24 * HOUR), until - 72 * HOUR);
+  assert.equal(await startOf(until - 72 * HOUR), until - 72 * HOUR);
+  assert.equal(await startOf(until - 14 * HOUR), until - 14 * HOUR);
+});
+
+test("gmail messages are fetched ten at a time and keep the order of the list", async () => {
+  const { store } = newStore();
+  store.put("jules", "google", googleRecord("jules"));
+  let open = 0;
+  let most = 0;
+  const fetch = async (url) => {
+    if (String(url).includes("/messages?")) return { ok: true, status: 200, json: async () => ({ messages: Array.from({ length: 25 }, (_, i) => ({ id: `m${i}` })) }) };
+    open += 1;
+    most = Math.max(most, open);
+    const n = Number(/messages\/m(\d+)/.exec(url)[1]);
+    // The later ones of a batch answer first.
+    await new Promise((resolve) => setTimeout(resolve, 10 - (n % 10)));
+    open -= 1;
+    return { ok: true, status: 200, json: async () => ({ id: `m${n}`, internalDate: String(NOW), payload: { headers: [] } }) };
+  };
+  const result = await gmail().fetchOvernight({ since: SINCE, until: UNTIL, userId: "jules", env: GOOGLE_ENV, store, fetch, now: () => NOW });
+  assert.equal(result.status, "ok", result.reason);
+  assert.deepEqual(result.items.map((item) => item.ref), Array.from({ length: 25 }, (_, i) => `gmail:m${i}`));
+  assert.equal(most, 10);
 });
 
 test("item text is stripped of control characters and truncated to 280 characters", async () => {

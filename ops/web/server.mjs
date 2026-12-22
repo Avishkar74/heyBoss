@@ -24,7 +24,7 @@ import { loadEnvFile } from "../report/envfile.mjs";
 import { currentReport, overnightSince } from "../report/window.mjs";
 import { buildBriefing } from "../report/briefing.mjs";
 import { createOvernightCollector } from "../report/overnight.mjs";
-import { readDiffs, readWork } from "../report/yesterday.mjs";
+import { readDiffs, readWork as readLocalWork } from "../report/yesterday.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = path.resolve(here, "..", "..");
@@ -122,6 +122,10 @@ function readBody(req) {
   });
 }
 
+// How long the first part of the page waits for git. An idle machine needs about half of this; a busy one, seconds.
+const GIT_WAIT_MS = 500;
+const LATE = Symbol("late");
+
 export function createWebServer({
   repo = DEFAULT_REPO,
   runs = path.join(repo, "runs"),
@@ -136,6 +140,7 @@ export function createWebServer({
   overnight,
   // The repository whose commits of yesterday are shown; null shows none.
   workRepo = repo,
+  readWork = readLocalWork,
 } = {}) {
   if (typeof token !== "string" || token === "") throw new Error("an access token is required");
   const attestationsFile = path.join(runs, "attestations.jsonl");
@@ -267,18 +272,33 @@ export function createWebServer({
   }
 
   // The briefing the page shows: the same window, sources, time zone and cleaning wherever it is used.
-  // Reading a full mailbox takes many seconds, so the chat reuses what the page was last given for this window:
-  // it answers without that wait, and never from other mail than the page shows.
+  // Reading a mailbox takes seconds, so the chat reuses what the page was last given for this window: it answers
+  // without that wait, and never from other mail than the page shows.
+  // With wait: false nobody waits for the mail or calendar either, and for git only for a moment: the briefing comes
+  // back without them, `pending` names them, and the request that asks for the whole briefing next gets them.
   let shown = { since: null, sources: null };
-  async function briefingOf(report, query, { reuse = false } = {}) {
+  async function briefingOf(report, query, { reuse = false, wait = true } = {}) {
     const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
-    // Read beside the mail, so it adds no wait. The chat is not told about it.
-    const working = reuse ? undefined : workOf(query);
-    if (!reuse || shown.sources === null || shown.since !== since) {
-      shown = { since, sources: await collector.collect({ since, until: now() }) };
+    const working = workOf(query);
+    let sources = reuse && shown.since === since ? shown.sources : null;
+    if (sources === null) {
+      const collecting = collector.collect({ since, until: now() }).then((results) => {
+        shown = { since, sources: results };
+        sources = results;
+      });
+      if (wait) await collecting;
+      else collecting.catch(() => {});
     }
-    const { sources } = shown;
-    return cleanDeep(buildBriefing({ report, sources, work: await working, timeZone: zoneOf(query) }));
+    let timer;
+    const moment = new Promise((resolve) => { timer = setTimeout(resolve, GIT_WAIT_MS, LATE); });
+    const read = wait ? await working : await Promise.race([working, moment]);
+    clearTimeout(timer);
+    const work = read === LATE ? undefined : cleanDeep(read);
+    // A cached or skipped source has settled by now, and is not called pending.
+    if (sources === null) await new Promise((resolve) => setImmediate(resolve));
+    const built = cleanDeep(buildBriefing({ report, sources: sources ?? [], work, timeZone: zoneOf(query) }));
+    const pending = [...(sources === null ? ["calendar", "mail"] : []), ...(read === LATE ? ["repo"] : [])];
+    return { briefing: pending.length > 0 ? { ...built, pending } : built, work };
   }
 
   const workOf = (query) => (workRepo === null ? undefined : readWork({ repo: workRepo, now: Date.parse(now()), timeZone: zoneOf(query) }));
@@ -286,6 +306,9 @@ export function createWebServer({
   // ---- the reading of yesterday's commits ---------------------------------------
   // Asked for by the page after the commits are on it. One reading is kept for as long as the facts are the same.
   let lastReading = { key: null, promise: null };
+  // The reading the page was last given and the commits it is about, for the chat.
+  let shownReading = { commits: null, text: null };
+  const commitsKey = (work) => JSON.stringify([work.day, work.commits.map((commit) => commit.sha)]);
 
   async function newReading(work) {
     const diffs = modelKeyPresent(env) ? await readDiffs({ repo: workRepo, commits: work.commits }) : [];
@@ -309,7 +332,9 @@ export function createWebServer({
       }
       const result = await lastReading.promise;
       log(`web: reading ${result.status}`);
-      return json(res, 200, { status: result.status, text: result.text === null ? null : clean(result.text) });
+      const text = result.text === null ? null : clean(result.text);
+      if (text !== null) shownReading = { commits: commitsKey(work), text };
+      return json(res, 200, { status: result.status, text });
     } catch {
       return json(res, 500, { error: "The reading is not available right now." });
     }
@@ -317,12 +342,14 @@ export function createWebServer({
 
   // A question about the run is still answered when the briefing cannot be built.
   async function briefingForChat(report, query) {
-    if (!modelKeyPresent(env)) return undefined;
+    if (!modelKeyPresent(env)) return {};
     try {
-      return await briefingOf(report, query, { reuse: true });
+      const { briefing: built, work } = await briefingOf(report, query, { reuse: true });
+      const sameCommits = work?.status === "ok" && shownReading.commits === commitsKey(work);
+      return { briefing: built, reading: sameCommits ? shownReading.text : null };
     } catch {
       log("web: chat without the briefing, which could not be built");
-      return undefined;
+      return {};
     }
   }
 
@@ -357,7 +384,7 @@ export function createWebServer({
     inFlight = true;
     try {
       const report = await currentReport({ runs, now, env });
-      const answer = await respond({ text: question, report, briefing: await briefingForChat(report, query), history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
+      const answer = await respond({ text: question, report, ...(await briefingForChat(report, query)), history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
       // The window note closes the answer; the page shows it as small print and it is not read aloud.
       const whole = clean(answer.text);
       const noted = typeof report?.note === "string" ? clean(report.note) : "";
@@ -377,9 +404,9 @@ export function createWebServer({
   async function briefing(res, query) {
     try {
       const report = await currentReport({ runs, now, env });
-      const built = await briefingOf(report, query);
+      const { briefing: built } = await briefingOf(report, query, { wait: new URLSearchParams(query).get("wait") !== "0" });
       const ids = built.sections.map((section) => section.id);
-      log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}`);
+      log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}${built.pending ? `, still reading ${built.pending.join(",")}` : ""}`);
       return json(res, 200, built);
     } catch {
       return json(res, 500, { error: "The briefing could not be built right now." });
