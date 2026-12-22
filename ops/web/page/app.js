@@ -176,7 +176,12 @@
     return missingIds.map(function (id) { return EMPTY_SENTENCE[id]; }).join(" ");
   }
 
-  var SOURCE_WHAT = { run: "run", attestation: "attestation", chain: "chain head", calendar: "event", mail: "message" };
+  var SOURCE_WHAT = { run: "run", attestation: "attestation", chain: "chain head", calendar: "event", mail: "message", commit: "commit" };
+
+  // The model's reading of yesterday's commits: always labelled as one, and never in place of the commits.
+  var READING_LABEL = "Gemini's reading of these commits, not a record";
+  var READING_WAIT = "Reading the commits.";
+  var READING_NONE = "The reading of these commits is not available right now.";
 
   // The line printed under a line: "<label> \u00b7 <what> <ref>". A chain ref that is the file name is printed as the file name alone.
   function sourceText(source) {
@@ -235,7 +240,7 @@
   function unavailableText(entry) {
     var kind = isPlain(entry) ? entry.kind : "";
     var reason = isPlain(entry) && typeof entry.reason === "string" ? entry.reason : "";
-    var name = kind === "mail" ? "Mail" : kind === "calendar" ? "Calendar" : String(kind);
+    var name = kind === "mail" ? "Mail" : kind === "calendar" ? "Calendar" : kind === "repo" ? "Repository" : String(kind);
     return name + (isPlain(entry) && entry.status === "skipped" ? " was not read: " : " could not be read: ") + reason + ".";
   }
 
@@ -254,12 +259,12 @@
         // A summary speaks for the whole section: it has no time and no single message or event behind it.
         if (line.summary === true) return { summary: true, time: "", text: typeof line.text === "string" ? line.text : "", source: "" };
         var parts = splitTime(typeof line.text === "string" ? line.text : "");
-        return { time: parts.time, text: parts.text, source: sourceText(line.source) };
+        return { time: parts.time, text: parts.text, source: sourceText(line.source), more: line.more === true };
       });
       var card = section.id === "overnight" && isPlain(section.card) ? section.card : null;
       if (lines[0] === undefined && card === null) return;
       if (card !== null && isPlain(card.notComputed) && overnight === null) overnight = card.notComputed;
-      sections.push({ id: String(section.id), title: typeof section.title === "string" ? section.title : "", lines: lines, card: cardView(card) });
+      sections.push({ id: String(section.id), title: typeof section.title === "string" ? section.title : "", lines: lines, card: cardView(card), reading: section.reading === true });
     });
     var present = {};
     sections.forEach(function (section) { present[section.id] = true; });
@@ -335,6 +340,16 @@
     return head;
   }
 
+  // The reading's box: waiting (null), its text under the label, or one line that says there is none.
+  function drawReading(doc, box, result) {
+    var answered = isPlain(result) && result.status === "answered" && typeof result.text === "string" && result.text !== "";
+    if (result !== null && !answered) {
+      box.replaceChildren(make(doc, "p", "fine muted", READING_NONE));
+      return;
+    }
+    box.replaceChildren(make(doc, "p", "reading-label", READING_LABEL), make(doc, "p", answered ? "reading-text" : "reading-text muted", answered ? result.text : READING_WAIT));
+  }
+
   function renderSection(doc, section) {
     var box = make(doc, "section", section.id === "overnight" ? "section overnight" : "section");
     box.dataset.id = section.id;
@@ -342,15 +357,28 @@
     section.lines.forEach(function (line) {
       if (line.summary === true) box.appendChild(make(doc, "p", "section-lead", line.text));
     });
+    if (section.reading === true) {
+      var readingBox = make(doc, "div", "reading");
+      readingBox.dataset.region = "reading";
+      drawReading(doc, readingBox, null);
+      box.appendChild(readingBox);
+    }
+    var rest = null;
     section.lines.forEach(function (line) {
       if (line.summary === true) return;
+      if (line.more === true && rest === null) {
+        var closed = fold(doc, "more-lines", [make(doc, "span", "fold-title", "Show the later commits")]);
+        rest = make(doc, "div", "line-rows");
+        closed.appendChild(rest);
+        box.appendChild(closed);
+      }
       var row = make(doc, "div", "line");
       row.appendChild(make(doc, "div", "key", line.time));
       var cell = make(doc, "div", "cell");
       cell.appendChild(make(doc, "p", "text", line.text));
       cell.appendChild(make(doc, "p", "src", line.source));
       row.appendChild(cell);
-      box.appendChild(row);
+      (line.more === true ? rest : box).appendChild(row);
     });
     if (section.id === "overnight") {
       var card = section.card;
@@ -825,6 +853,7 @@
     briefingView: briefingView,
     briefingSpeech: briefingSpeech,
     renderBriefing: renderBriefing,
+    drawReading: drawReading,
     NOTHING_RECORDED: NOTHING_RECORDED,
     answerView: answerView,
     speechSupport: speechSupport,
@@ -1379,6 +1408,21 @@
     dateLine.textContent = formatDay(data.generatedAt);
     renderBriefing(document, briefingBody, briefingView(data));
     syncListen();
+    loadReading();
+  }
+
+  // After the commits are on the page, never before: a slow or missing model leaves them as they are.
+  async function loadReading() {
+    var box = briefingBody.querySelector('[data-region="reading"]');
+    if (box === null) return;
+    var result = {};
+    try {
+      var res = await fetch("/api/reading" + zoneQuery(), { credentials: "same-origin" });
+      if (res.ok) result = await res.json();
+    } catch (error) {
+      result = {};
+    }
+    drawReading(document, box, result);
   }
 
   briefingBody.addEventListener("click", function (event) {

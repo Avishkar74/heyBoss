@@ -333,7 +333,7 @@ test("no second source of counts: other numbers in give exactly those numbers ou
 
   // The script fetches five paths and links to the dashboard.
   const fetched = [...js.matchAll(/fetch\(\s*"([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/reports", "/api/reports/", "/api/status"]);
+  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/reading", "/api/reports", "/api/reports/", "/api/status"]);
   assert.match(js, /fetch\("\/api\/reports\/" \+ encodeURIComponent\(id\)/);
   // Guard, over the reports functions: no length, no count, no arithmetic on a displayed number.
   const section = js.slice(js.indexOf("// ---- the Reports screen"), js.indexOf("  var api = {"));

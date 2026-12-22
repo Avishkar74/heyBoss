@@ -12,6 +12,10 @@
 // So a source that was read and is empty has a section that says so; one that was not read has no section and
 // is in `unavailable`, with the reason.
 //
+// The "yesterday" section is there when the caller passes `work`, what git says about the day before (yesterday.mjs).
+// `reading: true` on it means there are commits to read, so the page may ask for the model's reading of them; the
+// reading itself is never part of the briefing. A line with `more: true` may be folded away.
+//
 // The "overnight" section may carry `card`, the facts the Today page prints (it never computes a
 // count itself). It is data for the page only: renderBriefingText ignores it. It is omitted when all
 // of its members would be null, and a member whose source does not resolve is dropped to null:
@@ -20,6 +24,7 @@
 //           notComputed: null | { count, text, detail, source } }
 // A source is { kind, label, ref } as for a line.
 import { groupRepeats, normalizeText, plainLine, plainReason, rangeLabel } from "./collapse.mjs";
+import { yesterdayLines } from "./yesterday.mjs";
 
 const MAX_GROUPS = 5;
 const MAX_NEEDS = 3;
@@ -482,7 +487,7 @@ const emptyVerdict = (window) =>
 
 const machineZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function buildBriefing({ report, sources = report?.sources ?? [], timeZone = machineZone(), now } = {}) {
+export function buildBriefing({ report, sources = report?.sources ?? [], work, timeZone = machineZone(), now } = {}) {
   const results = (Array.isArray(sources) ? sources : []).filter(isObject);
   const resultOf = (name) => results.find((entry) => entry.source === name);
   const unavailable = [];
@@ -492,6 +497,9 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
       unavailable.push({ kind, status: result.status, reason: String(result.reason ?? result.status) });
     }
   }
+
+  if (work?.status === "failed") unavailable.push({ kind: "repo", status: "failed", reason: work.reason });
+  const worked = work?.status === "ok" ? work : null;
 
   const runIds = knownRunIds(report);
   const window = { since: report?.window?.since ?? null, until: report?.window?.until ?? null };
@@ -511,6 +519,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
     },
     { id: "whileYouSlept", title: "While you slept", lines: whileYouSlept(messages, resultOf("gmail")) },
     { id: "highlights", title: "Highlights", lines: highlights(messages, events) },
+    { id: "yesterday", title: "Yesterday", lines: worked ? yesterdayLines(worked) : [], ...(worked?.commits.length > 0 ? { reading: true } : {}) },
     { id: "overnight", title: "Overnight", lines: night.lines },
   ];
 
@@ -522,7 +531,9 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
     ),
     calendar: new Set(events.map((event) => event.id)),
     mail: new Set(messages.map((message) => message.id)),
-    source: new Set(results.filter((entry) => entry.status === "ok").map((entry) => entry.source)),
+    source: new Set([...results.filter((entry) => entry.status === "ok").map((entry) => entry.source), ...(worked ? ["git"] : [])]),
+    repo: new Set(worked ? [worked.repo] : []),
+    commit: new Set(worked ? [...worked.commits, worked.last].filter(Boolean).map((commit) => commit.sha) : []),
   };
   const chainRef = typeof report?.integrity?.chain?.head === "string" && report.integrity.chain.head !== "" ? report.integrity.chain.head.slice(0, 12) : CHAIN_FILE;
   const resolves = ({ source }) => (source.kind === "chain" ? source.ref === chainRef : known[source.kind]?.has(source.ref) === true);
@@ -546,7 +557,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
   return { generatedAt, window, note, verdict: { text, tone: tone(report, text) }, sections, unavailable };
 }
 
-const KIND_NAMES = { mail: "Mail", calendar: "Calendar" };
+const KIND_NAMES = { mail: "Mail", calendar: "Calendar", repo: "Repository" };
 
 // Why a source has no section: it was tried and failed, or it was not read at all.
 export const unavailableLine = (entry) =>

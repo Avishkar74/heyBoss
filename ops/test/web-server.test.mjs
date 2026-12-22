@@ -96,6 +96,7 @@ async function boot(options = {}) {
     timeoutMs: 2_000,
     clock: () => ctl.clock,
     overnight: collectorOf([]),
+    workRepo: null,
     ...options,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
