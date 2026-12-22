@@ -18,7 +18,7 @@ const SHA = /^[0-9a-f]{40}$/;
 // A branch name that is safe as an argument and in a refspec.
 const BRANCH = /^[A-Za-z0-9][\w./-]{0,199}$/;
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
-const TEST_PATH = /(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec)\.[^/]+$/i;
+const TEST_PATH = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/)|(?:\.(?:test|spec)\.[^/]+$)/i;
 // Never a place for a repair: the workflows, the harness that judges the repair, and its records.
 const OFF_LIMITS = [".github/", "ops/", "runs/", ".nightshift/", "evidence/"];
 const MAX_FILES = 6;
