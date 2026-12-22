@@ -18,13 +18,14 @@ const SHA = /^[0-9a-f]{40}$/;
 // A branch name that is safe as an argument and in a refspec.
 const BRANCH = /^[A-Za-z0-9][\w./-]{0,199}$/;
 const CODE_FILE = /\.[cm]?[jt]sx?$/;
-const TEST_PATH = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/)|(?:\.(?:test|spec)\.[^/]+$)/i;
+const TEST_DIRECTORY = /(?:^|\/)(?:tests?|__tests__|spec)\//i;
+const TEST_FILE = /\.(?:test|spec)\.[^/]+$/i;
 // Never a place for a repair: the workflows, the harness that judges the repair, and its records.
 const OFF_LIMITS = [".github/", "ops/", "runs/", ".nightshift/", "evidence/"];
 const MAX_FILES = 6;
 
 const normal = (file) => String(file).replaceAll("\\", "/");
-const isTest = (file) => TEST_PATH.test(normal(file));
+const isTest = (file) => TEST_DIRECTORY.test(normal(file)) || TEST_FILE.test(normal(file));
 const isOffLimits = (file) => OFF_LIMITS.some((prefix) => normal(file).toLowerCase().startsWith(prefix));
 const plain = (text) => String(text ?? "").replace(/[^\x20-\x7e]/g, "?").slice(0, 120);
 
