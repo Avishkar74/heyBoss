@@ -36,7 +36,7 @@ DevPal works on your repository while you sleep. It finds a small maintenance jo
 - [Highlights](#highlights)
 - [How it works](#how-it-works)
 - [The agents](#the-agents)
-- [The chores](#the-chores)
+- [Capabilities](#capabilities)
 - [Quick start](#quick-start)
 - [Setup guide](#setup-guide)
 - [Command reference](#command-reference)
@@ -74,7 +74,7 @@ flowchart LR
     Keep --> Record
 ```
 
-An accepted change is kept as a branch for you to look at. DevPal never merges anything.
+An accepted change is kept as a branch for you to look at. `pr-babysitter` also pushes it to the pull request it repairs. DevPal never merges anything.
 
 ### One cycle, step by step
 
@@ -84,7 +84,7 @@ Each step is saved as it finishes, in `runs/<run id>/state.json` and an append-o
 flowchart LR
     Find["<b>Find</b><br/>detect<br/>triage"] --> Build["<b>Build</b><br/>worktree<br/>setup<br/>build<br/>finalize<br/>commit"]
     Build --> Judge["<b>Judge</b><br/>gate<br/>review"]
-    Judge -->|accept or reject| Record["<b>Record</b><br/>patch<br/>settle<br/>attest<br/>dispose<br/>report"]
+    Judge -->|accept or reject| Record["<b>Record</b><br/>patch<br/>settle<br/>attest<br/>publish<br/>dispose<br/>report"]
     Build -. build failed .-> Record
 ```
 
@@ -93,9 +93,9 @@ flowchart LR
 | Find | `detect`, `triage` | The chore lists candidates and the triage agent picks one |
 | Build | `worktree`, `setup`, `build`, `finalize`, `commit` | Dependencies are installed in a fresh worktree, Tirion writes the fix, and it is frozen as a commit |
 | Judge | `gate`, `review` | The gate checks that exact commit. The reviewer is asked only when the gate is green |
-| Record | `patch`, `settle`, `attest`, `dispose`, `report` | The diff is saved, the decision is attested, and the worktree is cleaned up |
+| Record | `patch`, `settle`, `attest`, `publish`, `dispose`, `report` | The diff is saved, the decision is attested, and the worktree is cleaned up |
 
-`finalize` runs only for chores that need it. `settle` runs only when a rejected change left a pull request open.
+`finalize` runs only for chores that need it. `settle` runs only when a rejected change left a pull request open. `publish` runs only for an accepted change of `pr-babysitter`.
 
 ## The agents
 
@@ -152,15 +152,55 @@ You do not start the agents one by one. The harness starts each one when its ste
 
 `--rules-only` still uses Tirion to write the fix.
 
-## The chores
+## Capabilities
 
-A chore is a kind of job. It supplies a detector, a description of a good fix and its own checks. The harness knows nothing about any specific chore, and a test fails if that changes.
+What DevPal does today, written so you can check each line against the code. A chore is a kind of job: it supplies a detector, a description of a good fix and its own checks. The harness knows nothing about any specific chore, and [a test](ops/test/core-is-chore-agnostic.test.mjs) fails if that changes.
 
-| Chore | What it looks for | Files it may change | Used so far |
-|---|---|---|---|
-| `docs-drift` | References in `docs/` that no longer match the code | The one document | Ran all night: 18 attempts, all rejected |
-| `dependency-watch` | Vulnerable and outdated npm dependencies that are exactly pinned. The new version must be at least 7 days old. Vulnerabilities come from [OSV.dev](https://osv.dev), worst severity first; one with no fix is reported, not skipped | `package.json`, `package-lock.json` | Ran in short scheduled tests, and never produced a change the gate could judge |
-| `flaky-hunter` | Tests that pass and fail without a code change | The one test file | Unit tests only |
+### The hackathon's nine chore ideas
+
+The hackathon page lists nine ideas to start from. DevPal builds four of them, and each is narrower than the idea.
+
+| Idea on the hackathon page | In DevPal |
+|---|---|
+| Dependency night watch | Built: [`dependency-watch`](ops/chores/dependency-watch/index.mjs) |
+| Docs drift fixer | Built: [`docs-drift`](ops/chores/docs-drift/index.mjs) |
+| Flaky test hunter | Built: [`flaky-hunter`](ops/chores/flaky-hunter/index.mjs) |
+| Pull request babysitter | Built: [`pr-babysitter`](ops/chores/pr-babysitter/index.mjs) |
+| Tech debt night crew | **Not built.** SonarQube judges DevPal's own changes; nothing works through its open issues |
+| Issue triage desk | **Not built** |
+| Overnight incident watcher | **Not built** |
+| Alert triage desk | **Not built** |
+| Config drift checker | **Not built** |
+
+### What each chore does, and does not do
+
+| Chore | What it does | What it will not do | How narrow it is | Used so far |
+|---|---|---|---|---|
+| `docs-drift` | Finds references in `docs/` that no longer match the code and corrects that document | Change code, change another document, or cut a page below 60% of its lines | One document per run. It checks `npm run` scripts, `src/` and `test/` paths and exported functions, not whether the prose is true | Ran all night: 18 attempts, all rejected |
+| `dependency-watch` | Updates a vulnerable or outdated npm package. Vulnerabilities come from [OSV.dev](https://osv.dev), worst severity first | Take a release less than 7 days old, touch a version range, or hide a vulnerability that has no fix: that one is reported to you | One direct, exactly pinned package per run, in `package.json` and its lockfile | Short scheduled tests; never produced a change the gate could judge |
+| `flaky-hunter` | Runs each test file 5 times, and repairs a test that passes and fails on the same code | Change product code, skip a test, or remove or comment out an assertion | One test file per run, in `test/` only, with `node --test` | Unit tests only |
+| `pr-babysitter` | Reads the log of a failed check on your open pull request, repairs the code behind it, and pushes to the same branch once the gate is green | Touch a fork, someone else's pull request or the default branch; edit a test or a workflow; force a push; merge. If it cannot tell why the check failed, it says so and does nothing | GitHub Actions jobs whose log has `node --test` failures, in at most 6 code files the pull request already changes. The failure must also happen on your machine | Read-only on four real failed jobs of this repository. The repair and push are unit-tested only, against a repository on disk |
+
+### Limits that apply to all of them
+
+- **No real change has ever been accepted.** See [the evidence](#results-and-evidence).
+- **One repository.** The one it is connected to.
+- **It runs on your own computer**, in a terminal that has to stay open. There is no hosted service.
+- **One chore per run.** A night works through one kind of job, one change per cycle.
+- **It tries again before it moves on.** When the gate could not judge a change, the same job is proposed again in the next cycle.
+- **Without a pull request there is no SonarQube verdict**, so every change is refused unless `--propose` is used, and `--propose` has never been run against GitHub. This also holds for `pr-babysitter`: without it, nothing is pushed.
+- **JavaScript and npm only**, and only Windows has been tried by hand.
+
+### What makes it a system
+
+| Part | What it does | Where |
+|---|---|---|
+| Gate | Counts a check that could not be computed as a refusal, never as a pass | [`gate.mjs`](ops/harness/gate.mjs), [tests](ops/test/gate.test.mjs) |
+| Attestation chain | Records every decision with the hash of the one before it, so an edited entry shows | [`attest.mjs`](ops/harness/attest.mjs), [the chain](runs/attestations.jsonl) |
+| Resume after a kill | Saves each step as it finishes. The same command with the same `--session` carries on | [`runrecord.mjs`](ops/harness/runrecord.mjs), [tests](ops/test/loop-resume.test.mjs) |
+| Night schedule | Keeps the computer awake and writes a heartbeat every 5 minutes. If the provider refuses, the log says when and why | [`schedule.mjs`](ops/harness/schedule.mjs) |
+| Omega agents | Triage, review and report, with memory across runs. None can approve what the gate refused | [`omega-agents.mjs`](ops/agents/omega-agents.mjs) |
+| Morning report | Tells you what was kept, what was refused and why, what needs you, and which night you are reading | [`ops/report/`](ops/report/) |
 
 ## Quick start
 
@@ -281,7 +321,7 @@ All commands run from the repository root.
 | `node ops/cli.mjs run <chore>` | Runs one cycle |
 | `node ops/cli.mjs resume` | Continues a killed run |
 | `node ops/cli.mjs schedule <chore> --hours <n> --every <time>` | Runs cycles for a number of hours |
-| `<your access link>?night=2026-12-19` | Opens the page on the night that started on that date; the page and the chat both say which night it is |
+| `&night=2026-12-19` at the end of the link the web page prints | Opens the page on the night that started on that date; the page and the chat both say which night it is |
 | `node ops/cli.mjs report` | Prints the report. `--to telegram` sends it |
 | `node ops/cli.mjs assistant` | Runs the Telegram chatbot |
 | `node ops/web/server.mjs` | Runs the web page on `127.0.0.1:8787` |
@@ -410,7 +450,7 @@ We wrote those 20 cases ourselves, to cover what the rules cannot see, and ran e
 4. **Writes outside the worktree are not seen** by the scope check, and neither are files git ignores.
 5. **When SonarQube has no analysis, the chore's own checks are skipped.** Scope and the test suite are then the only checks on what the diff contains. One cycle added a section nobody asked for, and scope passed it.
 6. **The model used is not always the one configured.** In that night, 8 of 18 builds ran on Sonnet and 10 on Haiku. The cause is unknown.
-7. **`dependency-watch` and `flaky-hunter` are unproven** on real changes.
+7. **`dependency-watch`, `flaky-hunter` and `pr-babysitter` are unproven** on real changes.
 8. **Connecting GitHub worked once**, on 19 December 2026. The stored token was refused on 21 December, and the automated tests use a fake GitHub.
 9. **Telegram can get stuck** if it refuses the same reply every time. Raise the number in `runs/assistant/offset.json` by hand to move on.
 10. **Mail and calendar are on the Today page and in its chat, once Google is connected.** The Telegram briefing does not include them. Mail is never read further back than three days, and only the newest 50 messages are shown in detail.
