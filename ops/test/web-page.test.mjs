@@ -162,6 +162,9 @@ test("phone layout rules are present in the files", () => {
   assert.match(js, /reading \? "Stop listening" : "Listen"/);
   assert.doesNotMatch(html, />Stop<\/button>/);
   assert.doesNotMatch(js, /"Stop"/);
+  // The conversation so far goes with each question; only answers that were really given are part of it.
+  assert.match(js, /JSON\.stringify\(\{ question: text, history: turns \}\)/);
+  assert.match(js, /if \(reply\.model === "answered"\) turns = /);
   // No suggested questions (operator's choice): the person types or speaks their own.
   assert.doesNotMatch(html + css + js, /suggest|chips/);
   assert.doesNotMatch(html, /Try:/);

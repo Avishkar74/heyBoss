@@ -29,7 +29,8 @@ const DEFAULT_REPO = path.resolve(here, "..", "..");
 const PAGE_DIR = path.join(here, "page");
 
 export const DEFAULT_PORT = 8787;
-const MAX_BODY = 4096;
+// Room for a question and the turns before it.
+const MAX_BODY = 32_768;
 const MAX_QUESTION = 500;
 const RATE_LIMIT = 20;
 const RATE_WINDOW_MS = 60_000;
@@ -291,7 +292,7 @@ export function createWebServer({
     inFlight = true;
     try {
       const report = await currentReport({ runs, now, env });
-      const answer = await respond({ text: question, report, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
+      const answer = await respond({ text: question, report, history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
       // The window note closes the answer; the page shows it as small print and it is not read aloud.
       const whole = clean(answer.text);
       const noted = typeof report?.note === "string" ? clean(report.note) : "";

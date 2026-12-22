@@ -963,6 +963,9 @@
   }
 
   // ---- chat -------------------------------------------------------------------------
+  // The answered turns of this page's conversation, sent with each question so that follow-ups make sense.
+  var turns = [];
+
   async function ask(question, viaVoice) {
     if (busy) return;
     var text = String(question || "").trim();
@@ -977,7 +980,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text }),
+        body: JSON.stringify({ question: text, history: turns }),
       });
       if (res.ok) reply = await res.json();
       else failure = httpErrorMessage(res.status);
@@ -996,6 +999,7 @@
     }
     input.value = "";
     var parts = splitReply(reply);
+    if (reply.model === "answered") turns = turns.concat([{ question: text, answer: parts.text }]).slice(-8);
     addMessage("bot", parts.text, parts.note);
     showAnswer({ status: "answered", question: text, text: parts.text, note: parts.note });
     // A spoken question gets a spoken reply; a typed one is answered on screen only.

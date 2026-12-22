@@ -329,7 +329,7 @@ test("the HTML facts of the shell", () => {
   assert.match(js, /setAttribute\("id", "listen"\)/);
   assert.doesNotMatch(html, /id="listen"/);
   assert.match(html, />Ask about this morning</);
-  assert.ok(html.includes("Answers come from the night report. Nothing here can change your repository, your mail or your calendar."));
+  assert.ok(html.includes("Answers about the run come from the night report. Nothing here can change your repository, your mail or your calendar."));
   assert.match(html, /<time id="today-date"/);
   for (const [name, text] of [["index.html", html], ["app.js", js], ["app.css", css]]) assert.doesNotMatch(text, /https?:\/\//i, name);
   assert.doesNotMatch(html, /xmlns/);

@@ -12,8 +12,9 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { TELEGRAM_HOST, splitMessage } from "../report/adapters/telegram.mjs";
 import { writeFileAtomic } from "../report/envfile.mjs";
-import { renderPlainText, stripControls } from "../report/morning.mjs";
+import { FALLBACK_NOTE_START, renderPlainText, stripControls } from "../report/morning.mjs";
 import { ENV, isSet, redact } from "../report/notify.mjs";
+import { MAX_TURNS } from "./model-answer.mjs";
 import { HELP_TEXT, respond } from "./respond.mjs";
 
 export const POLL_SECONDS = 25;
@@ -128,8 +129,16 @@ export function createAssistant({
     if (command === "/start" || command === "/help") return { topic: "help", text: HELP_TEXT };
     const report = await buildReport();
     if (command === "/report") return { topic: "report", text: renderPlainText(report) };
-    return respond({ text, report, env, fetch, timeoutMs: modelTimeoutMs, log, clean, logged: modelsLogged });
+    const answer = await respond({ text, report, history, env, fetch, timeoutMs: modelTimeoutMs, log, clean, logged: modelsLogged });
+    if (answer.model === "answered") {
+      history.push({ question: text, answer: answer.text.split(`\n\n${FALLBACK_NOTE_START}`, 1)[0] });
+      if (history.length > MAX_TURNS) history.shift();
+    }
+    return answer;
   }
+
+  // The conversation with the one permitted chat. Kept in memory only: a restart forgets it, and it is never written.
+  const history = [];
 
   const modelsLogged = new Set();
 

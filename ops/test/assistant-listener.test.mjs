@@ -143,6 +143,21 @@ test("a greeting and an open question are answered by the model, never with the 
   assert.deepEqual(t.entries().map((e) => [e.topic, e.model, e.status]), [["model", "answered", "replied"], ["model", "answered", "replied"]]);
 });
 
+test("the listener remembers the conversation, in memory only", async () => {
+  const env = { ...ENVIRONMENT, GEMINI_API_KEY: ["fake", "gemini", "k".repeat(24)].join("-"), GEMINI_MODEL: "test-model" };
+  const bodies = [];
+  const gemini = async (url, init) => {
+    bodies.push(JSON.parse(init.body).contents.map((c) => c.parts[0].text));
+    const reply = bodies.length === 1 ? "Nice to meet you, Sam." : "Your name is Sam.";
+    return respond(200, { candidates: [{ content: { parts: [{ text: JSON.stringify({ about_run: false, reply }) }] }, finishReason: "STOP" }] });
+  };
+  const t = setup([update(1, { text: "My name is Sam" }), update(2, { text: "what's my name?" })], { env, gemini });
+  await t.assistant.pollOnce();
+  assert.deepEqual(bodies, [["My name is Sam"], ["My name is Sam", "Nice to meet you, Sam.", "what's my name?"]]);
+  assert.deepEqual(t.sends.map((s) => s.text), ["Nice to meet you, Sam.", "Your name is Sam."]);
+  assert.doesNotMatch(t.journal(), /Sam/);
+});
+
 test("without a key a question gets one line saying so", async () => {
   const t = setup([update(1, { text: "asdf" })]);
   await t.assistant.pollOnce();

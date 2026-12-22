@@ -31,15 +31,15 @@ test("every question goes to the model: a greeting and each usual topic too, and
   for (const question of ["hi", "status", "what happened?", "what was rejected?", "why?", "what went wrong?", "what needs a human?", "what changed?", "did the chain verify?"]) {
     const bodies = [];
     const fetch = async (url, init) => {
-      bodies.push(JSON.parse(init.body).contents[0].parts[0].text);
+      bodies.push(JSON.parse(init.body));
       return says("Nothing ran.")();
     };
     const result = await respond({ text: question, report, env: ENVIRONMENT, fetch });
     assert.deepEqual([result.topic, result.model, result.text], ["model", "answered", "Nothing ran."], question);
     assert.equal(bodies.length, 1);
     // The checked facts are the model's source, not a reply of their own.
-    assert.ok(bodies[0].startsWith(`REPORT:\n${reportFacts(report)}\n\n`));
-    assert.ok(bodies[0].endsWith(`QUESTION:\n${question}`));
+    assert.ok(bodies[0].systemInstruction.parts[0].text.includes(`\n\nREPORT\n${reportFacts(report)}\n\n`));
+    assert.deepEqual(bodies[0].contents, [{ role: "user", parts: [{ text: question }] }]);
   }
 });
 
@@ -53,8 +53,8 @@ test("a refused reply is asked for once more with the reason, and the second one
   const result = await respond({ text: "how many runs", report: emptyReport(), env: ENVIRONMENT, fetch, log: (line) => logs.push(line), logged: new Set() });
   assert.deepEqual([result.model, result.text], ["answered", "Nothing ran."]);
   assert.equal(bodies.length, 2);
-  assert.doesNotMatch(bodies[0], /CORRECTION/);
-  assert.match(bodies[1], /CORRECTION:.*a number that is not in the REPORT/);
+  assert.doesNotMatch(bodies[0], /Note to you/);
+  assert.match(bodies[1], /Note to you, not from the developer: .*a number that is not in the REPORT/);
   assert.deepEqual(logs, ["assistant: model reply refused (number), asked once more", "assistant: model test-model"]);
 });
 
@@ -76,6 +76,46 @@ test("a reply that stays ungrounded is never shown, and nothing canned about the
   const result = await respond({ text: "what is the weather", report: emptyReport(), env: ENVIRONMENT, fetch });
   assert.deepEqual([result.topic, result.text, result.model, result.modelReason], ["unknown", NO_ANSWER, "discarded", "number"]);
   assert.equal(calls, 2, "one retry, no more");
+});
+
+const talks = (reply, aboutRun) => says(JSON.stringify({ about_run: aboutRun, reply }));
+const NOTED = { note: "Showing the most recent run, r1, at 2026-12-19 02:15 UTC; nothing ran in the last overnight window." };
+
+test("the conversation so far goes with the message, as turns, and only its last eight", async () => {
+  let body;
+  const fetch = async (url, init) => {
+    body = JSON.parse(init.body);
+    return talks("Your name is Sam.", false)();
+  };
+  const history = [{ question: "My name is Sam", answer: "Nice to meet you, Sam." }];
+  const result = await respond({ text: "what's my name?", report: emptyReport(), history, env: ENVIRONMENT, fetch });
+  assert.equal(result.text, "Your name is Sam.");
+  assert.deepEqual(body.contents.map((c) => [c.role, c.parts[0].text]), [["user", "My name is Sam"], ["model", "Nice to meet you, Sam."], ["user", "what's my name?"]]);
+  const long = [...Array(20).keys()].map((i) => ({ question: `q${i}`, answer: "a".repeat(5000) }));
+  await respond({ text: "x", report: emptyReport(), history: [...long, { question: "no answer" }, null, "text"], env: ENVIRONMENT, fetch });
+  assert.equal(body.contents.length, 17);
+  assert.equal(body.contents[0].parts[0].text, "q12");
+  assert.ok(body.contents.every((c) => c.parts[0].text.length <= 700));
+});
+
+test("conversation is not held to the report and carries no report note", async () => {
+  const report = { ...emptyReport(), ...NOTED };
+  const result = await respond({ text: "what is 12 times 12?", report, env: ENVIRONMENT, fetch: talks("12 times 12 is 144.", false) });
+  assert.deepEqual([result.model, result.text], ["answered", "12 times 12 is 144."]);
+});
+
+test("a reply or a question about the run is held to the report even when the model calls it conversation", async () => {
+  for (const [text, reply] of [["how was it?", "The agent finished 21 runs."], ["how many runs were rejected?", "It was 21."], ["how many?", "The gate refused 21."]]) {
+    const result = await respond({ text, report: emptyReport(), env: ENVIRONMENT, fetch: talks(reply, false) });
+    assert.deepEqual([result.model, result.modelReason, result.text], ["discarded", "number", NO_ANSWER], reply);
+  }
+});
+
+test("a reply marked as about the run is held to the report whatever its words are, and carries the note", async () => {
+  const report = { ...emptyReport(), ...NOTED };
+  assert.equal((await respond({ text: "how many?", report, env: ENVIRONMENT, fetch: talks("It was 21.", true) })).model, "discarded");
+  const held = await respond({ text: "and?", report, env: ENVIRONMENT, fetch: talks("Nothing ran.", true) });
+  assert.equal(held.text, `Nothing ran.\n\n${report.note}`);
 });
 
 test("without a key the reply says so and no request is made", async () => {

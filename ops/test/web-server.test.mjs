@@ -267,6 +267,19 @@ test("a usual question is answered by the model, and what is read aloud is that 
   assert.equal(model.calls.length, 2);
 });
 
+test("the turns the page sends reach the model, and anything else in their place is ignored", async () => {
+  const bodies = [];
+  const fetch = gemini(async (url, init) => {
+    bodies.push(JSON.parse(init.body).contents.map((c) => c.parts[0].text));
+    return says("Nothing was kept.")();
+  }).fetch;
+  const { port } = await boot({ fetch });
+  const send = (body) => request(port, { method: "POST", target: "/api/chat", headers: { ...JSON_TYPE, ...COOKIE }, body: JSON.stringify(body) });
+  assert.equal((await send({ question: "and?", history: [{ question: "a", answer: "b" }] })).status, 200);
+  assert.equal((await send({ question: "and?", history: "nonsense" })).status, 200);
+  assert.deepEqual(bodies, [["a", "b", "and?"], ["and?"]]);
+});
+
 test("a model reply that fails grounding is discarded", async () => {
   const { port } = await boot({ fetch: gemini(says("word ".repeat(200))).fetch });
   const body = JSON.parse((await ask(port, `tell me a story ${MARKER}`)).text);
@@ -339,8 +352,8 @@ test("an empty window names the session it reads, or says nothing ran when there
 test("bad requests are refused with fixed sentences", async () => {
   const { port } = await boot();
   const post = (headers, body) => request(port, { method: "POST", target: "/api/chat", headers: { ...COOKIE, ...headers }, body });
-  assert.equal((await post(JSON_TYPE, "x".repeat(5000))).status, 413);
-  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "a".repeat(5000) }))).status, 413);
+  assert.equal((await post(JSON_TYPE, "x".repeat(33_000))).status, 413);
+  assert.equal((await post(JSON_TYPE, JSON.stringify({ question: "a".repeat(33_000) }))).status, 413);
   assert.equal((await post(JSON_TYPE, "{not json")).status, 400);
   assert.equal((await post(JSON_TYPE, "")).status, 400);
   assert.equal((await post({ "content-type": "text/plain" }, JSON.stringify({ question: "status" }))).status, 400);

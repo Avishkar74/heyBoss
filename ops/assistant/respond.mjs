@@ -1,10 +1,10 @@
 // The shared answering path: a question and the briefing in, a reply out. The Telegram listener and any
 // other front end call this, so every one of them answers the same way. Commands and message kinds stay
-// with the transport. Every question goes to the model, with the report as its only context: there are no canned
-// answers. A reply that says something the report does not is never shown.
+// with the transport. Every message goes to the model, with the report and the conversation so far: there are no
+// canned answers. A reply about the run that says something the report does not is never shown.
 import { renderOvernightText } from "../report/morning.mjs";
 import { reportFacts } from "./answers.mjs";
-import { askModel, checkGrounding } from "./model-answer.mjs";
+import { askModel, checkChat, checkGrounding } from "./model-answer.mjs";
 
 export const HELP_TEXT = [
   "You can ask me about the last report:",
@@ -28,29 +28,30 @@ const CORRECTIONS = {
   tone: "Your last reply used praise or a symbol that is not allowed. Use neutral words and plain ASCII text.",
   commit: "Your last reply named a commit that is not in the REPORT. Leave commits out unless you copy them exactly.",
   name: "Your last reply had a file name, or a word with a slash or an inner dot, that is not in the REPORT. Leave it out.",
-  number: "Your last reply had a number that is not in the REPORT. Use only numbers copied from it.",
+  number: "Your last reply had a number that is not in the REPORT. Use only numbers copied from it, and do not repeat a wrong number the developer gave.",
 };
 
 // Model names already logged, for callers that pass no set of their own.
 const sharedLogged = new Set();
 
 /**
- * Answers one trimmed question from the report. Returns { topic, text, model } with model "answered", "absent",
+ * Answers one trimmed message. `history` is the conversation before it, as { question, answer } turns. Returns { topic, text, model } with model "answered", "absent",
  * "failed" or "discarded", and modelReason, modelName and modelTried when they apply.
  * `logged` is the set of model names whose "model <name>" line was already logged; pass one per front end.
  */
-export async function respond({ text, report, env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
+export async function respond({ text, report, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
   // The facts come first: the report's own closing note has to stay the last paragraph.
   const reportText = `${reportFacts(report)}\n\n${renderOvernightText(report)}`;
-  const ask = (correction) => askModel({ question: text, reportText, correction, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
+  const ask = (correction) => askModel({ question: text, reportText, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });
+  const check = (given) => (given.chat ? checkChat(given.text) : checkGrounding(given.text, reportText));
   let answer = await ask("");
-  let grounding = answer.status === "ok" ? checkGrounding(answer.text, reportText) : null;
+  let grounding = answer.status === "ok" ? check(answer) : null;
   if (grounding?.ok === false) {
     log(`assistant: model reply refused (${grounding.reason}), asked once more`);
     const second = await ask(CORRECTIONS[grounding.reason]);
     if (second.status === "ok") {
       answer = second;
-      grounding = checkGrounding(answer.text, reportText);
+      grounding = check(answer);
     }
   }
   if (answer.status === "absent") return { topic: "unknown", text: NO_KEY, model: "absent" };

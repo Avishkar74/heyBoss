@@ -127,14 +127,14 @@ test("the model gets the note last, and its reply closes with it inside the repl
   let prompt;
   const ask = async (reply) => {
     const fetch = async (_url, init) => {
-      prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
       return { status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: reply }] }, finishReason: "STOP" }] }) };
     };
     return askModel({ question: "and?", reportText, env: { GEMINI_API_KEY: "k", GEMINI_MODEL: "m" }, fetch });
   };
   for (const reply of ["Nothing was kept.", `${report.note} Nothing was kept.`, `Nothing was kept on 2026-12-19. ${"Nothing was kept. ".repeat(36)}`.trim()]) {
     const { text } = await ask(reply);
-    assert.ok(prompt.includes(`\n\n${report.note}\n\nQUESTION:`));
+    assert.ok(prompt.endsWith(`\n\n${report.note}`));
     assert.ok(text.startsWith("Nothing was kept"), text);
     assert.ok(text.endsWith(`\n\n${report.note}`), text);
     assert.ok(text.length <= MAX_REPLY);
@@ -154,7 +154,7 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
   let prompt = "";
   const fetch = async (url, init) => {
     if (String(url).includes(":generateContent")) {
-      prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
       return { status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "1 change was rejected." }] }, finishReason: "STOP" }] }) };
     }
     if (new URL(url).pathname.endsWith("/getUpdates")) {
