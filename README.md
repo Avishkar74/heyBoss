@@ -1,132 +1,472 @@
-# DevPal: chores that fix themselves, and a gate that doesn't believe them
+<div align="center">
 
-> **Name.** The product is **DevPal**. The repository keeps its original name, heyBoss, and the hackathon entry keeps the name Nightshift. Inside the code, `Nightshift` stays as the name of the engine: the `NIGHTSHIFT_` environment variables, the `.nightshift/` folder, the `nightshift/` branch prefix and the file names under `ops/` are unchanged.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/devpal-logo-dark.svg">
+  <img src="assets/devpal-logo-light.svg" alt="DevPal" width="360">
+</picture>
 
-DevPal runs routine maintenance chores overnight on a repository. A chore finds something worth fixing, **Tirion** (the coding agent CLI) writes the change in a throwaway git worktree, **Omega** agents triage, review and report with memory that persists across runs, and a gate that no agent can influence decides whether the change is kept. Every decision, accept or reject, leaves a hash-chained attestation, and in the morning a short briefing arrives on Telegram, which you can ask follow-up questions.
+### Overnight repository maintenance, judged by a gate the agents cannot influence
 
-**Where it stands, plainly.** It has run unattended for six real hours (18 cycles, no clock gap, all 18 recorded and attested), and the chain verifies. It has **never accepted a real change**: every decision it has made is a reject, because the harness has never opened the pull request that SonarQube Cloud needs in order to analyse a candidate (the step that does is built and merged behind `--propose`, but has never been run against GitHub) (see "The gate and the Free plan" and Limitations). The accept path is proven by unit tests with a fake analyser, not on a real change.
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=Avishkar74_heyBoss&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Avishkar74_heyBoss&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss)
+[![CI](https://github.com/Avishkar74/heyBoss/actions/workflows/sonar.yml/badge.svg?branch=main)](https://github.com/Avishkar74/heyBoss/actions/workflows/sonar.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8b3fd9)](LICENSE)
 
-## The trust model (read this first)
+![Node 24](https://img.shields.io/badge/Node-24-339933?logo=nodedotjs&logoColor=white)
+![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
+![Built with Tirion](https://img.shields.io/badge/builds-Tirion-372a45)
+![Agents on Omega](https://img.shields.io/badge/agents-Omega-372a45)
+![Judged by SonarQube Cloud](https://img.shields.io/badge/gate-SonarQube_Cloud-126ED3)
+![Chat by Gemini](https://img.shields.io/badge/chat-Gemini-4285F4)
+![Telegram](https://img.shields.io/badge/bot-Telegram-26A5E4?logo=telegram&logoColor=white)
 
-The agent never certifies its own work. The gate does.
+[Quick start](#quick-start) · [The agents](#the-agents) · [Setup guide](#setup-guide) · [Trust model](#trust-model) · [Limitations](#limitations)
 
-1. **Tirion proposes, it does not decide.** Its output is a commit in a worktree. Nothing it says counts as evidence.
-2. **The gate decides**, in order: scope (only the chore's allowed files changed, protected paths untouched) → setup (`npm ci --ignore-scripts`, secrets stripped from the environment) → the existing test suite, unmodified → static analysis from SonarQube Cloud → the chore's own checks. The first red stage stops the run and the change is discarded cleanly.
-3. **SonarQube Cloud is read, never trusted from local state.** The harness reads the public quality-gate result of the pull-request analysis that CI produced for the *exact commit* under judgement. No analysis, a different commit, or "Not computed" is a failure with the reason recorded. There is no token and no local scanner in the loop. The built-in "Sonar way" gate is untouched.
-4. **The reviewer can only reject.** The Omega reviewer is consulted only on a green gate and can veto, never approve something the gate refused.
-5. **Attestation.** Each decision appends `{commit, gate result, decision, previous hash}` to `runs/attestations.jsonl`, hashed with the previous entry; the verifier checks the whole chain. Rewriting history breaks it. The report prints the check ("Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable").
-6. **Evidence is corroborated from outside.** Each scheduled cycle commits a manifest line and pushes it; GitHub's own push times are the independent trail. Pushes that touch only `runs/**` do not start the SonarQube job (workflow `paths-ignore`).
+</div>
 
-### The gate and the Free plan
+---
 
-SonarQube Cloud's Free plan analyses only the main branch, so a candidate change can only be judged once a pull request exists for it... Without it the gate records the condition as not computed and rejects the change; it never passes a change it could not judge. The main branch's own gate is read from Sonar's public API and is OK at the current head (see Numbers). DevPal's own code reached main only through pull requests whose Sonar analysis and CI both passed at the exact head commit.
+DevPal works on your repository while you sleep. It finds a small maintenance job, has a coding agent write the fix in a throwaway copy, and lets an independent quality gate decide whether the fix is kept. In the morning you read what happened on a web page or on Telegram, and you can ask questions about it.
 
-### Security measures
+> [!IMPORTANT]
+> **Status: DevPal has never accepted a real change.** It ran unattended for six hours (18 cycles) and rejected all 18 attempts, because SonarQube Cloud had no pull request to analyse and the gate refuses anything it cannot judge. The step that opens that pull request is built (`--propose`) but has never been run against GitHub. The accept path is proven only by unit tests with a fake analyser.
 
-- A dependency is only considered if its release is at least **7 days old**, re-checked against the registry at gate time. Installs use `--ignore-scripts`.
-- The test environment is an allow-list (`ops/harness/env.mjs`): secrets are stripped.
-- Tokens are never logged, attested or reported: redaction (`ops/harness/redact.mjs`) is value-based and applied at the report boundary and when run records are written.
-- **Limitation, stated plainly:** the build step runs with the same Tirion configuration as the operator, which includes stored credentials. **Credential isolation between the build step and the credential store is not achieved.** Omega's sandbox cannot enforce network "none" on Windows.
+## Table of contents
 
-## The chores and the loop
+- [Highlights](#highlights)
+- [How it works](#how-it-works)
+- [The agents](#the-agents)
+- [The chores](#the-chores)
+- [Quick start](#quick-start)
+- [Setup guide](#setup-guide)
+- [Command reference](#command-reference)
+- [Morning report and chatbot](#morning-report-and-chatbot)
+- [Trust model](#trust-model)
+- [Security](#security)
+- [Results and evidence](#results-and-evidence)
+- [Limitations](#limitations)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [More documentation](#more-documentation)
+- [License](#license)
 
-`detect → triage → worktree → setup → build → finalize → commit → gate → review → attest → dispose → report` (13 checkpointed steps in a resumable run record: `runs/<id>/state.json` plus an append-only fsynced `log.ndjson`). A chore supplies only a detector, a definition of a good change, and its own checks (`ops/chores/<name>/index.mjs`). The harness (`ops/harness/`) and agents (`ops/agents/`) never mention any chore; `ops/test/core-is-chore-agnostic.test.mjs` fails if chore vocabulary leaks in.
+## Highlights
 
-- **dependency-watch**: exact-pinned outdated dependencies; target at least 7 days old; checks the lockfile resolves it, only the public registry is used, no new install scripts appear, and the bump moves forward.
-- **docs-drift**: references in `docs/` that no longer match the code. It is the chore that produces real changed lines for the gate to judge, and the one that ran overnight.
-- **flaky-hunter**: finds flaky tests; unit-tested, never run on a real flaky repository through the real gate.
+- **Agents propose, the gate decides.** No agent can approve its own work, and the reviewer can only reject.
+- **Isolated work.** Every fix is written in a temporary git worktree. A rejected change is discarded.
+- **Tamper-evident record.** Every decision is added to a hash chain that anyone can check from a clone.
+- **Survives interruptions.** A killed run resumes and skips the steps it had finished.
+- **Memory across runs.** The triage agent remembers what was rejected before.
+- **Ask about it.** A Gemini chatbot, on the web page and on Telegram, remembers the conversation. What it says about a run is checked against the report before you see it.
 
-## What Omega does here (and does not)
+## How it works
 
-Three Omega processes, started by `ops/agents/omega-agents.mjs` through the Omega SDK: **triage**, **reviewer**, **reporter**, with **society-scoped memory** that persists across runs (in the compressed run triage skipped `semver 7.5.4 -> 7.8.6` in every cycle because memory recorded that exact proposal as rejected earlier).
+```mermaid
+flowchart LR
+    Triage["<b>Triage agent</b><br/>picks one job<br/>the chore found"] --> Tirion["<b>Tirion</b><br/>writes the fix<br/>in a worktree"]
+    Tirion --> Gate{"<b>Gate</b>"}
+    Sonar["SonarQube<br/>Cloud"] -. verdict .-> Gate
+    Gate -->|green| Reviewer["<b>Reviewer agent</b><br/>can only reject"]
+    Gate -->|red| Reject["Discard<br/>the change"]
+    Reviewer -->|objects| Reject
+    Reviewer -->|no objection| Keep["Keep<br/>the branch"]
+    Reject --> Record["<b>Attest and report</b><br/>web, Telegram, chat"]
+    Keep --> Record
+```
 
-Triage and the reviewer take judgement from Claude Sonnet 5.5 on the Claude plan, through `omega chat --backend claude-code`; the model is asked a narrow question, its answer is validated, and the Omega agent applies it and keeps the record. A model answer never overrides the gate. **The deterministic rules remain the fallback**: if the model is unavailable, answers something unusable, or `ANTHROPIC_API_KEY` is set (which would bill a metered key instead of the plan), the rules decide and the record says so (`triageDecidedBy`, `reviewDecidedBy`).
+An accepted change is kept as a branch for you to look at. DevPal never merges anything.
 
-**The comparison, honestly.** 20 labelled cases (8 triage, 12 review; `ops/demo/model-eval-cases.json`): the rules alone were right on **9 of 20**, the model-assisted agents on **20 of 20**, evidence in `runs/model-eval/2026-12-18T13-13-06-109Z.json`. Limits: we wrote the cases and gold answers (with Claude's help, the same family that answered), the set is small, each case ran once, and it targets what the rules cannot see, so 9 of 20 measures a deliberate blind spot, not the rules' accuracy on ordinary work. What Omega cannot do here: `omega agents run` does not accept the `claude-code` backend, so judgement is a spawned `omega chat` subprocess (slow, and not saved to Omega's own memory); the agent records each judgement itself.
+### One cycle, step by step
+
+Each step is saved as it finishes, in `runs/<run id>/state.json` and an append-only `log.ndjson`. That record is what lets a killed run resume.
+
+```mermaid
+flowchart LR
+    Find["<b>Find</b><br/>detect<br/>triage"] --> Build["<b>Build</b><br/>worktree<br/>setup<br/>build<br/>finalize<br/>commit"]
+    Build --> Judge["<b>Judge</b><br/>gate<br/>review"]
+    Judge -->|accept or reject| Record["<b>Record</b><br/>patch<br/>settle<br/>attest<br/>dispose<br/>report"]
+    Build -. build failed .-> Record
+```
+
+| Phase | Steps | What happens |
+|---|---|---|
+| Find | `detect`, `triage` | The chore lists candidates and the triage agent picks one |
+| Build | `worktree`, `setup`, `build`, `finalize`, `commit` | Dependencies are installed in a fresh worktree, Tirion writes the fix, and it is frozen as a commit |
+| Judge | `gate`, `review` | The gate checks that exact commit. The reviewer is asked only when the gate is green |
+| Record | `patch`, `settle`, `attest`, `dispose`, `report` | The diff is saved, the decision is attested, and the worktree is cleaned up |
+
+`finalize` runs only for chores that need it. `settle` runs only when a rejected change left a pull request open.
+
+## The agents
+
+Four AI workers take part in a run, and a separate chatbot answers questions afterwards.
+
+| Agent | Runs on | What it does | What it cannot do |
+|---|---|---|---|
+| **Builder** | Tirion, Claude Sonnet 5.5 | Writes the fix in the worktree | Decide whether the fix is kept |
+| **Triage** | Omega, with Claude Sonnet 5.5 | Picks the next candidate and skips proposals that were already rejected | Add a candidate or bring back one the rules skipped |
+| **Reviewer** | Omega, with Claude Sonnet 5.5 | Looks for oversized changes, credentials, repeated diffs, weakened tests and unrelated edits | Approve anything the gate refused |
+| **Reporter** | Omega, rules only | Writes the run's report and stores the outcome for the next triage | Change a decision |
+| **Chatbot** | Gemini | Answers questions on the web page and Telegram | Start, change, approve or merge anything |
+
+**Rules come first.** Triage and the reviewer start from fixed rules, and the model can only reorder what the rules kept or add a rejection. If the model is unavailable or its answer is unusable, the rules decide. The record names who decided in `triageDecidedBy` and `reviewDecidedBy`.
+
+### Who talks to whom
+
+```mermaid
+sequenceDiagram
+    participant H as Harness
+    participant T as Triage (Omega)
+    participant B as Builder (Tirion)
+    participant G as Quality gate
+    participant R as Reviewer (Omega)
+    participant A as Attestation chain
+    participant P as Reporter (Omega)
+    H->>T: candidates
+    T-->>H: one pick, using memory of past rejections
+    H->>B: prompt, in a new worktree
+    B-->>H: edited files
+    H->>G: the exact commit
+    G-->>H: green or red, with reasons
+    opt gate is green
+        H->>R: the diff
+        R-->>H: no objection, or reject
+    end
+    H->>A: commit, gate result, decision
+    H->>P: the finished record
+    P-->>T: outcome, remembered for the next run
+```
+
+### How to run them
+
+You do not start the agents one by one. The harness starts each one when its step comes.
+
+| I want to | Command |
+|---|---|
+| Run every agent once, on one job | `node ops/cli.mjs run docs-drift` |
+| Run them all night | `node ops/cli.mjs schedule docs-drift --hours 6 --every 20m --session night-1` |
+| Run without model judgement in triage and review | `node ops/cli.mjs run docs-drift --rules-only` |
+| Continue a run that was killed | `node ops/cli.mjs resume` |
+| Start the Telegram chatbot | `node ops/cli.mjs assistant` |
+| Start the web page and its chatbot | `node ops/web/server.mjs` |
+
+`--rules-only` still uses Tirion to write the fix.
+
+## The chores
+
+A chore is a kind of job. It supplies a detector, a description of a good fix and its own checks. The harness knows nothing about any specific chore, and a test fails if that changes.
+
+| Chore | What it looks for | Files it may change | Used so far |
+|---|---|---|---|
+| `docs-drift` | References in `docs/` that no longer match the code | The one document | Ran all night: 18 attempts, all rejected |
+| `dependency-watch` | Outdated, exactly pinned npm dependencies whose new version is at least 7 days old | `package.json`, `package-lock.json` | Ran in short scheduled tests, and never produced a change the gate could judge |
+| `flaky-hunter` | Tests that pass and fail without a code change | The one test file | Unit tests only |
+
+## Quick start
+
+For a machine that already has the [prerequisites](#prerequisites):
+
+```powershell
+git clone https://github.com/Avishkar74/heyBoss
+cd heyBoss
+npm ci --ignore-scripts
+npm --prefix ops ci --ignore-scripts
+copy .env.example .env.local
+node ops/cli.mjs doctor
+```
+
+`doctor` checks everything in one pass. Each line is `[ok]`, `[FAIL]` with a `fix:`, `[not checked]` or `[off]`. When the required groups are ok, run one cycle and open the page:
+
+```powershell
+node ops/cli.mjs run docs-drift
+node ops/web/server.mjs
+```
+
+The server prints a private link. Open that link in your browser.
 
 ## Setup guide
 
-The full step-by-step guide, with what each step looks like when it worked and what to do when it does not, is in [docs/onboarding.md](docs/onboarding.md). The first minute:
+This is the short version. [docs/onboarding.md](docs/onboarding.md) covers every step with what success looks like and what to do when it fails. Allow about 25 minutes if you already have the accounts.
 
-Prerequisites: Windows with PowerShell (developed and run there), Node 24, git, the GitHub CLI (`gh`), and two CLIs, **Tirion** (`tirion`) and **Omega** (`npm install -g @future-agi/omega`), on a Claude plan signed in on the same shell (`claude auth status` must say `authMethod: claude.ai`).
+### Prerequisites
 
-1. **Clone and install**: `git clone https://github.com/Avishkar74/heyBoss`, then `npm ci --ignore-scripts` and `npm --prefix ops ci --ignore-scripts`.
-2. **Check everything in one pass**: `node ops/cli.mjs doctor`. Each line is `[ok]`, `[FAIL]` with an exact `fix:`, `[not checked]` or `[off]`.
-3. **Connect GitHub**: `node ops/cli.mjs connect github` (device flow; needs the client id of an OAuth App you register once, with *Enable Device Flow* ticked, in `.env.local` as `NIGHTSHIFT_GITHUB_CLIENT_ID`). **Run once against real GitHub on this machine on 19 December 2026**: it wrote `.nightshift/connection.json` for Avishkar74/heyBoss, which only happens after GitHub accepts the token and returns the repository list. The stored token is no longer accepted (HTTP 401 on 21 December), so the flow is not proven working today, and every automated test uses a fake GitHub.
-4. **Run one cycle**: `node ops/cli.mjs run docs-drift` (add `--rules-only` to switch the model off).
-
-SonarQube Cloud, Telegram, the phone page, Gmail, Calendar, Slack, Discord, running a night and troubleshooting are all in [docs/onboarding.md](docs/onboarding.md).
-
-## The morning briefing and the Telegram assistant
-
-`node ops/cli.mjs report` builds the report from run records and the attestation chain only, so it contains no free text from outside the record. The plain-text briefing leads with the verdict, then counts, the chain line, repeated identical outcomes collapsed into one line with a count, and a quiet note when a build needed a second attempt and then went through. Example, for the overnight run below:
-
-> Nothing was kept: 18 attempts at one candidate, "Fix 3 drifted references in docs/api.md", all rejected. runs 18, accepted 0, rejected 18. Chain verified: 33 entries, 18 attested runs checked, 18 matching, 0 unreadable. Fix 3 drifted references in docs/api.md: rejected 18 times (Sonar had no pull request to analyse, and a missing analysis counts as a refusal), cycles 1-18.
-
-The briefing is built once, as data, by `ops/report/briefing.mjs`: `{ generatedAt, window, note, verdict: { text, tone }, sections: [ { id, title, lines: [ { text, source: { kind, label, ref } } ] } ], unavailable }`. The Telegram message, the answers and the report command render from that one object, so the bot and the page cannot disagree. Every line carries the source it came from (`kind` is `run`, `attestation`, `chain`, `calendar` or `mail`; `label` is what a person reads, such as `Night report, 20 Dec` or `Chain, 33 records`; `ref` is a run id, an attestation seq, a calendar event id or a mail message id), and a line whose ref cannot be found in the record is dropped, not shown. Sections come in a fixed order: `yourDay` (calendar events with their times), `whileYouSlept` (mail count and senders), `highlights` (mail picked by a fixed word and organizer rule in the code, never by a model) and `overnight` (what the repo did, as above). A section with nothing to show, or whose source is not configured, is absent. When there is nothing at all, the briefing is one line, for example `Nothing was recorded for 2026-12-20 18:00 UTC to 2026-12-21 09:00 UTC.` The mail and calendar sections appear only when a caller passes the source results; no command fetches them yet.
-
-`node ops/cli.mjs assistant` long-polls the same bot and answers as a chatbot with Gemini (needs `GEMINI_API_KEY`): it remembers the last turns, in memory only, and talks about other things too, but what it says about a run is held to the night's report: a reply with a number, name or commit that is not in the report is refused, never sent (`/help` and `/report` send fixed text). Only the configured private chat is answered (sender and chat id must both match); `runs/assistant/journal.jsonl` holds ids, topic and status, never message text. The send is plain text with no `parse_mode`; control and bidirectional-override characters are stripped.
-
-**What is and is not proven.** The report went through the bot (message ids 8-16 for the older long form, 19 for the briefing). Phone messages reached the listener and were answered: inbound 17 to outbound 18, 20 to 21, 22 to 23, 24 to 25 (topic `summary`, the briefing), 26 to 27, and 28 to 29 (topic `model`, answered by `gemini-3-flash-preview` after two retired models fell through). The journal stores ids and topics, never text, so what was asked and what was replied is not recorded; in particular it cannot be shown that the sentence typed for the briefing was literally "tell me in simple words". The bot token is part of Telegram's request URL (`/bot<token>/sendMessage`), so it is visible to anything on the machine that records full URLs. It lives only in `.env.local`.
-
-The assistant answers from the last overnight window (it starts at 18:00 local time). When that window holds no runs it falls back to the most recent completed session, or failing that the latest attested run, and every reply says so on its first line, naming the session or run and its times; a silent fallback would misdescribe what it read.
-
-Known weak spot, not fixed: if Telegram rejects a reply every time (for example the original message was deleted), the listener stops advancing on that message until `runs/assistant/offset.json` is raised by hand.
-
-## What has actually been run
-
-- **Six unattended hours** (session `night-20261219-r4`, 2026-12-19 20:21 to 02:21 IST): 18 cycles, no clock gap above the threshold, 72 heartbeats, 0 failed cycles, 18 attestations. All 18 were real builds on a single candidate (`docs/api.md`, three drifted references) and all 18 were rejected `static-analysis [unavailable]`. Logs: `evidence/night-20261219-r4/` (18 of 18 cycle logs match the manifest hashes on branch `nightshift/manifest-night-20261219-r4`). **Thin by design of the failure:** one candidate was retried 18 times, the same rejection each time, so the night shows endurance and honest rejection, not breadth.
-- Builds ran on a different model than configured in part of that night: 8 of 18 on `claude-sonnet-5-5` and 10 on `claude-haiku-5-5`. Cause not established (intermittent; one flag-based sample was Sonnet). Recorded in HANDOFF.md.
-- **Kill and resume, for real** (`node ops/demo/kill-resume.mjs`): a real CLI run killed with `taskkill /T /F` while Tirion has uncommitted edits; the resume skipped the four finished steps and reran build as attempt 2. `package.json` kept the same sha256 and mtime across ~270 polls. Evidence: `runs/demo/`. A step killed mid-run reruns from its start.
-- Compressed scheduled runs with a kill and restart (`runs/compressed-1`, `runs/compressed-2`).
-- A docs-drift candidate that also added an unrequested section: scope passed it, the chore check never ran because analysis was unavailable (limitation 7).
-- The attestation chain verifies: 33 entries, and anyone can check it from a fresh clone of this repository. Until 2026-12-20 the committed log held 9 entries while the operator's working copy held 33; the 24 later entries, including the six-hour night's 18, were committed after a scan for paths, names, emails and tokens found nothing.
-
-## Numbers, with sources
-
-| Claim | Number | Source |
+| Need | Why | Required |
 |---|---|---|
-| Main-branch gate | OK, 0 bugs, 0 vulnerabilities, 0 code smells | Sonar public API, main, analysed 2026-12-20 01:03 UTC at `dc8ac033a` |
-| Coverage | 91.6% (12,910 lines to cover, 797 uncovered) | same analysis |
-| Overnight run | 18 cycles, 0 accepted, 18 rejected | `evidence/night-20261219-r4/` (cycle logs), `runs/attestations.jsonl` (33 entries, committed) |
-| Rules vs model | 9/20 vs 20/20 | `runs/model-eval/2026-12-18T13-13-06-109Z.json`, with the caveats above |
+| Windows with PowerShell | The only system DevPal has been run on by hand | Yes |
+| Node 24, git, GitHub CLI (`gh`) | Runtime and repository access | Yes |
+| Claude plan | Tirion and Omega use your plan sign-in | Yes |
+| Tirion and Omega | The coding agent and the agent runtime | Yes |
+| SonarQube Cloud account | The analysis the gate reads | Yes |
+| Gemini API key | The chatbot | For chat |
+| Telegram account | Briefing and chat on your phone | Optional |
+| Google, Slack, Discord | Extra read-only sources | Optional |
 
-The figures move with every merge; the live Sonar dashboard is the one to check. Coverage covers the app and the harness (`ops/`); the Python voice code in `voice/` is **outside** Sonar's analysis and has its own unit tests. It was not added to make a number look bigger. One test is skipped by a platform condition (Windows vs POSIX file modes), and a different test is skipped on each platform, so no skip hides a failure.
+```mermaid
+flowchart LR
+    A["<b>1. Install</b><br/>the code"] --> B["<b>2 and 3. Agents</b><br/>Claude, Tirion, Omega"] --> C["<b>4 and 5. Judge</b><br/>GitHub, SonarQube"] --> D["<b>6 and 7. Chat</b><br/>Gemini, Telegram"] --> E["<b>8. First run</b>"]
+```
 
-## Limitations (read this before you trust anything above)
+### Steps
 
-1. **The loop has never accepted a real change.** Every recorded decision is a reject. The propose step, which opens a pull request so SonarQube can analyse a candidate and a real accept could happen, is built and merged behind the `--propose` flag but has never been run against GitHub. Unavailability is proven; a quality rejection and an accept by the loop's own gate are not.
-2. **One candidate repeated for the whole night.** The retry rule re-queued the same candidate after each retryable infrastructure rejection (limit 24), so 18 cycles tried one candidate 18 times. Diversifying after one or two attempts is a recorded fix, not built.
-3. **The build step shares the operator's Tirion configuration, so credential isolation is not achieved.** The test environment is stripped, but the builder is not isolated from the credential store; it could in principle read `.env.local` by absolute path.
-4. **Writes outside the worktree are invisible to the scope check**, as are files git ignores. The connection baseline and home anchor detect naive edits, not a hostile writer.
-5. **When analysis is unavailable the chore check is skipped, so scope is the only guard on what a diff contains.** A cycle added an unrequested section that scope passed and the chore check never saw.
-6. **The configured build model is not always the one used** (8 Sonnet, 10 Haiku in one night). A check that the reported model equals the configured one is not built.
-7. **Dependency-watch never produced a change the gate could judge**, and the flaky-hunter has not run on a real flaky repository.
-8. **Telegram:** the listener's stuck-offset weak spot above; the journal (`runs/assistant/journal.jsonl`) stores ids and topics only, so the words of a question and of its reply are not recorded.
-9. The tree-kill test does not tell the old implementation from the new one; the fix rests on code reading and the real `taskkill` runs. The flaky-hunter's no-weakening check counts the words `assert` and `expect`, which a determined cheat could pad.
-10. Run records and notes written before 21 December 2026 may contain absolute paths from the operator's machine, including the Windows user folder, and the repository handle. No credentials, tokens, keys, email addresses or phone numbers are included.
+**1. Install.** Run the first five commands of the [quick start](#quick-start). Your keys go in `.env.local`, which git ignores.
 
-## Voice (parked, outside Sonar)
+**2. Sign in to Claude.** Make sure `ANTHROPIC_API_KEY` is not set, because model judgement is refused while it is.
 
-A Python sidecar in `voice/` can speak the briefing and answer questions; it is ears and mouth only, and the text comes from the run record. The hotkey is the default trigger; the clap and wake-word triggers are **off by default** and were never confirmed against a real room (one real-room measurement never fired; measurements and the parked state are in HANDOFF.md). The Node-to-Python seam passed 4 of 4 synthetic end-to-end runs (`node scripts/voice-e2e.mjs`); no human confirmed hearing the output. This is not "works reliably". The Telegram assistant is the supported question path.
+```powershell
+claude auth login
+claude auth status
+```
 
-## Operational finding: a stale shell environment changed which provider an agent used
+The status must say `authMethod: claude.ai`.
 
-A long-lived terminal tab kept an environment from before `ANTHROPIC_API_KEY` was removed. In that tab `claude auth status` reported `authMethod: api_key`, Tirion failed intermittently with "isn't signed in", and Omega appeared to have no provider; a fresh tab reported `claude.ai` and both worked. The same effect reappeared this week: the Bash tool's environment read `api_key` while the terminal tabs read signed out and later `claude.ai`. The provider an agent runs on is a property of the shell, not the repository, and can change without any error. So every Tirion and Omega call is run from the operator's terminal and its provider and model line is quoted (a rule in `CLAUDE.md`), and the model advisor refuses to call Claude while the key variable is set. A check that Tirion is on the plan is not built.
+**3. Install Tirion and Omega.** Install Tirion from its own install page, then install Omega and choose the `claude-code` backend:
+
+```powershell
+npm install -g @future-agi/omega
+omega config
+node ops/cli.mjs doctor --only tirion --only omega
+```
+
+**4. Connect GitHub.** Register an OAuth App on GitHub with **Enable Device Flow** ticked, and put its client id in `.env.local` as `NIGHTSHIFT_GITHUB_CLIENT_ID`. Then connect:
+
+```powershell
+node ops/cli.mjs connect github
+```
+
+**5. Set up SonarQube Cloud.** Import your repository at sonarcloud.io, put the organization and project keys in `sonar-project.properties`, and add a token as the GitHub Actions secret `SONAR_TOKEN`. Push once so that an analysis exists.
+
+```powershell
+node ops/cli.mjs doctor --only sonar
+```
+
+**6. Add Gemini.** Put your key in `.env.local`. Without it the page and the report still work, but questions are not answered.
+
+```
+GEMINI_API_KEY=your-key
+```
+
+**7. Add Telegram.** Create a bot with @BotFather, put its token in `.env.local` as `NIGHTSHIFT_TELEGRAM_TOKEN`, and send the bot one message. Then:
+
+```powershell
+node ops/cli.mjs setup --only telegram
+node ops/cli.mjs report --to telegram --test
+```
+
+**8. Do a first run.** Try one cycle by hand before you leave it alone overnight:
+
+```powershell
+node ops/cli.mjs run docs-drift
+node ops/cli.mjs report
+```
+
+### Running a night
+
+```powershell
+node ops/cli.mjs schedule docs-drift --hours 6 --every 20m --publish-manifest origin --session night-1
+```
+
+- Keep the laptop on and awake for the whole window.
+- `--publish-manifest origin` pushes one line per cycle to a branch, so GitHub holds an independent record of the times.
+- If the scheduler is killed, start it again with the same `--session`. It skips the cycles that finished.
+
+## Command reference
+
+All commands run from the repository root.
+
+| Command | What it does |
+|---|---|
+| `node ops/cli.mjs doctor` | Checks the whole setup and prints a fix for each failure |
+| `node ops/cli.mjs setup` | Guided setup. `--only <group>` does one part |
+| `node ops/cli.mjs connect github` | Connects a repository through GitHub's device sign-in |
+| `node ops/cli.mjs run <chore>` | Runs one cycle |
+| `node ops/cli.mjs resume` | Continues a killed run |
+| `node ops/cli.mjs schedule <chore> --hours <n> --every <time>` | Runs cycles for a number of hours |
+| `node ops/cli.mjs report` | Prints the report. `--to telegram` sends it |
+| `node ops/cli.mjs assistant` | Runs the Telegram chatbot |
+| `node ops/web/server.mjs` | Runs the web page on `127.0.0.1:8787` |
+
+<details>
+<summary><b>Useful options</b></summary>
+
+| Option | Works with | Effect |
+|---|---|---|
+| `--rules-only` | `run`, `resume`, `schedule` | Triage and review use fixed rules only |
+| `--propose` | `run`, `resume`, `schedule` | Opens a pull request so SonarQube can analyse the change. Needs `NIGHTSHIFT_PROPOSE_TOKEN`. Never run against GitHub yet |
+| `--session <id>` | `schedule` | Names the night, so it can be continued |
+| `--publish-manifest <remote>` | `schedule` | Pushes one evidence line per cycle |
+| `--only <group>` | `doctor`, `setup` | Limits the command to one part |
+| `--probe` | `doctor` | Asks Omega one short question to prove the backend answers |
+| `--test` | `report` | Sends one test line instead of the report |
+
+</details>
+
+<details>
+<summary><b>Environment variables</b></summary>
+
+They go in `.env.local`, which is never committed.
+
+| Variable | Used for |
+|---|---|
+| `NIGHTSHIFT_GITHUB_CLIENT_ID` | Connecting GitHub |
+| `GEMINI_API_KEY` or `NIGHTSHIFT_GEMINI_API_KEY` | The chatbot |
+| `GEMINI_MODEL` | A Gemini model to use instead of the automatic choice |
+| `NIGHTSHIFT_TELEGRAM_TOKEN` | The Telegram bot |
+| `NIGHTSHIFT_PROPOSE_TOKEN` | Opening pull requests with `--propose` |
+| `NIGHTSHIFT_GOOGLE_CLIENT_ID`, `NIGHTSHIFT_GOOGLE_CLIENT_SECRET` | Gmail and Calendar, read-only |
+| `NIGHTSHIFT_SLACK_TOKEN`, `NIGHTSHIFT_DISCORD_TOKEN` | Slack and Discord, read-only |
+
+</details>
+
+## Morning report and chatbot
+
+The report is built only from the run records and the attestation chain. The web page, the Telegram message and the chatbot all read from it. For the six-hour night it says:
+
+> Nothing was kept: 18 attempts at one candidate, "Fix 3 drifted references in docs/api.md", all rejected.
+
+- **Web page.** *Today* shows the briefing and *Reports* shows each night's changes, checks and proof. It listens on this computer only, and the private link stops working when the server restarts.
+- **Telegram.** `report --to telegram` sends the briefing. `assistant` answers questions, but only in your own private chat. The log keeps message ids and topics, never the words.
+- **Chatbot.** It remembers the last eight exchanges and can talk about other things too.
+
+```mermaid
+flowchart LR
+    Q["Your message"] --> G["Gemini<br/>with the report and<br/>the last 8 exchanges"]
+    G --> K{"About the run?"}
+    K -->|no| Send["Send the reply"]
+    K -->|yes| C{"Numbers, names and<br/>commits in the report?"}
+    C -->|yes| Send
+    C -->|no, first time| G
+    C -->|no, again| Refuse["Say it could not answer"]
+```
+
+> [!NOTE]
+> General answers that are not about a run come from Gemini's own knowledge and are not checked. If Gemini cannot be reached, the chatbot says so. There is no canned backup answer.
+
+If nothing ran in the last overnight window, the report shows the most recent session and says which one it is.
+
+## Trust model
+
+The gate runs these checks in order. The first failure ends the run and the change is discarded.
+
+```mermaid
+flowchart LR
+    S["1. Scope"] --> I["2. Setup"] --> T["3. Tests"] --> A["4. SonarQube"] --> C["5. Chore checks"] --> V["6. Reviewer"] --> Accept(["Accept"])
+    S -.-> Reject(["Reject"])
+    I -.-> Reject
+    T -.-> Reject
+    A -.->|"red or no analysis"| Reject
+    C -.-> Reject
+    V -.-> Reject
+```
+
+| Check | Passes when |
+|---|---|
+| 1. Scope | Only the files the chore may change were changed |
+| 2. Setup | A clean install works |
+| 3. Tests | The existing test suite passes |
+| 4. SonarQube | The quality gate passed for this exact commit |
+| 5. Chore checks | The chore's own checks pass |
+| 6. Reviewer | The reviewer agent has no objection |
+
+The rules behind it:
+
+1. **An agent's word is not evidence.** The builder's output is a commit, and only the gate's checks on that commit count.
+2. **Missing means no.** If SonarQube has no analysis, or analysed a different commit, the change is refused and the reason is recorded.
+3. **SonarQube is read from its public API.** The harness holds no Sonar token, runs no local scanner and leaves the built-in quality gate unchanged.
+4. **Every decision is chained.** Each entry in `runs/attestations.jsonl` includes the hash of the one before it, so editing an old entry breaks the chain.
+5. **Times are recorded elsewhere too.** With `--publish-manifest`, GitHub's own push times back up the log.
+
+**Why the night was all rejections.** SonarQube Cloud's Free plan analyses only the main branch and pull requests. DevPal had not opened a pull request, so there was no analysis to read, and the gate refused each change.
+
+## Security
+
+- Secrets stay in `.env.local` and `~/.nightshift/connections.json`. Both are outside version control.
+- Tests run with an allow-listed environment, so your secrets are not passed to them.
+- Installs use `--ignore-scripts`, and a dependency must have been public for at least 7 days.
+- Known secret values are removed from run records and reports.
+- Chores cannot touch protected paths such as `test/`, `ops/`, `.github/` and the env files. The one exception is a test file that `flaky-hunter` is allowed to repair.
+
+> [!WARNING]
+> The builder is **not** isolated from your credentials. Tirion runs with your own configuration and could in principle read `.env.local`. Omega's sandbox also cannot block network access on Windows.
+
+## Results and evidence
+
+| Claim | Result | Where to check |
+|---|---|---|
+| Unattended run | 6 hours, 18 cycles, 0 accepted, 18 rejected | [`evidence/night-20261219-r4/`](evidence/night-20261219-r4/) |
+| Attestation chain | 33 entries, verifies from a clone | [`runs/attestations.jsonl`](runs/attestations.jsonl) |
+| Kill and resume | A real run was killed during the build and resumed without repeating finished steps | `node ops/demo/kill-resume.mjs` |
+| Quality gate on main | OK, with 0 bugs, 0 vulnerabilities and 0 code smells | [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss) |
+| Coverage on main | 92.1% on 22 December 2026 | [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss) |
+| Judgement on 20 labelled cases | Rules alone 9 of 20, with the model 20 of 20 | [`runs/model-eval/`](runs/model-eval/) |
+
+We wrote those 20 cases ourselves, to cover what the rules cannot see, and ran each once. They do not measure general accuracy. The full notes are in [evidence/README.md](evidence/README.md).
+
+## Limitations
+
+1. **No real change has ever been accepted**, and `--propose` has never been run against GitHub.
+2. **The six-hour night tried one job 18 times.** It shows endurance and honest rejection, not variety.
+3. **The builder shares your credentials.** See [Security](#security).
+4. **Writes outside the worktree are not seen** by the scope check, and neither are files git ignores.
+5. **When SonarQube has no analysis, the chore's own checks are skipped.** Scope and the test suite are then the only checks on what the diff contains. One cycle added a section nobody asked for, and scope passed it.
+6. **The model used is not always the one configured.** In that night, 8 of 18 builds ran on Sonnet and 10 on Haiku. The cause is unknown.
+7. **`dependency-watch` and `flaky-hunter` are unproven** on real changes.
+8. **Connecting GitHub worked once**, on 19 December 2026. The stored token was refused on 21 December, and the automated tests use a fake GitHub.
+9. **Telegram can get stuck** if it refuses the same reply every time. Raise the number in `runs/assistant/offset.json` by hand to move on.
+10. **Mail and calendar are not in the briefing yet.** The sections exist, but no command fetches them.
+11. **Some tests prove less than they seem to.** The tree-kill test cannot tell the old code from the new, and `flaky-hunter` only counts assertions, which could be padded.
+12. **Old run records may contain paths** from the author's computer, including the Windows user folder. They contain no credentials, email addresses or phone numbers.
+
+## Development
+
+```powershell
+npm test
+npm --prefix ops test
+```
+
+The first command tests the sample app, the second tests the harness, agents, chores and web page. [CI](.github/workflows/sonar.yml) runs both with coverage and a SonarQube analysis on every pull request and on main.
+
+<details>
+<summary><b>Repository layout</b></summary>
+
+| Path | Contents |
+|---|---|
+| `ops/harness/` | The run loop, gate, attestation chain, worktrees, scheduler and redaction |
+| `ops/agents/` | The three Omega agents and their model advisor |
+| `ops/chores/` | One folder per chore |
+| `ops/assistant/` | The chatbot, shared by the web page and Telegram |
+| `ops/report/` | The morning report and its delivery |
+| `ops/web/` | The web server and page |
+| `ops/doctor/`, `ops/setup/`, `ops/connect/` | Setup checks, guided setup and GitHub sign-in |
+| `ops/prompts/` | The prompts Tirion was given to build DevPal |
+| `ops/test/` | Tests for everything in `ops/` |
+| `src/`, `test/` | The sample app that the chores maintain |
+| `runs/` | Run records and the attestation chain |
+| `evidence/` | Published logs and technical notes |
+| `voice/` | A voice experiment, parked and outside SonarQube's analysis |
+
+</details>
+
+**About the names.** The product is DevPal. The repository is still called heyBoss and the hackathon entry is called Nightshift. In the code, Nightshift is the name of the engine, so `NIGHTSHIFT_` variables, `.nightshift/` and `nightshift/` branches keep it.
 
 ## Roadmap
 
-Next, in order: run the propose step for real (it is built and merged behind `--propose` but never run against GitHub: open a pull request per candidate, read Sonar's real verdict, close it, attest the PR number); retry diversification; assert that the model used equals the model configured; run the chore checks independently of static analysis. Not planned: network isolation on Windows.
+- [ ] Run `--propose` for real: open a pull request, read SonarQube's verdict and record the pull request number
+- [ ] Move on to a different job after one or two failed attempts
+- [ ] Check that the model used is the model configured
+- [ ] Run the chore's checks even when the analysis is missing
 
-## Per-file authorship
+Network isolation on Windows is not planned.
 
-Tirion wrote every shipped source file under `ops/`, `src/`, `voice/`, `scripts/` and `test/`; the operator's assistant wrote prompts (`ops/prompts/`), config, docs and workflow YAML and ran the gate. Early trust-story modules used Opus 5.5 (see `ops/reviews/opus-review.md` for the review that found two defects tests missed); from 2026-12-18 policy is Sonnet 5.5 at medium effort for everything, with a read-only Opus review only for changes to the gate, attestation or scope check. Each merged change records its Tirion model line in the commit message.
+## More documentation
 
-## Running the tests
+| Document | What it covers |
+|---|---|
+| [docs/onboarding.md](docs/onboarding.md) | Full setup guide and troubleshooting |
+| [evidence/README.md](evidence/README.md) | What was run and what it proves |
+| [DEMO.md](DEMO.md) | Three-minute walkthrough |
+| [SUBMISSION.md](SUBMISSION.md) | Hackathon write-up |
+| [HANDOFF.md](HANDOFF.md) | Current status and decisions |
 
-```
-npm test                        # the app
-npm --prefix ops test           # the harness and chores
-```
+## License
 
-CI (`.github/workflows/sonar.yml`) runs both with coverage and the SonarQube analysis on every pull request and on main. Tirion's sandbox cannot run the full suite (it refuses temp-folder links), so CI is the clean full-suite verdict. See [DEMO.md](DEMO.md) for the three-minute walkthrough and [HANDOFF.md](HANDOFF.md) for current status. MIT licensed.
+[MIT](LICENSE)

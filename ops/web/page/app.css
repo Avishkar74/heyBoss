@@ -208,7 +208,7 @@ input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px
   background: var(--surface);
 }
 .mark { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-.mark svg { color: var(--link); }
+.mark img { flex: none; display: block; }
 .bar-end { display: flex; align-items: center; gap: 12px; min-width: 0; margin-left: auto; }
 .bar-date { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; text-align: right; }
 #theme {

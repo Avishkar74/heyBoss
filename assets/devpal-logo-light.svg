@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 254 64" width="254" height="64" role="img" aria-label="DevPal">
+<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#372a45"/><stop offset="1" stop-color="#1f1828"/></linearGradient><linearGradient id="moon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecd2ff"/><stop offset="1" stop-color="#b372f5"/></linearGradient></defs>
+<rect x=".75" y=".75" width="62.5" height="62.5" rx="14.5" fill="url(#tile)" stroke="#5b4672" stroke-width="1.5"/>
+<path d="M29.91 13A19.5 19.5 0 1 0 47.65 39.62A16 16 0 0 1 29.91 13z" fill="url(#moon)"/>
+<path d="M33 19.5l7 6.5-7 6.5M43.5 33.5h8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g fill="none" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+<path stroke="#0f172a" d="M83 15V49H90a17 17 0 0 0 0-34zM118 37.5h22.5A11.5 11.5 0 1 0 137 45.8M150 26l9 23 9-23"/>
+<path stroke="#8b3fd9" d="M181 49V15h9.5a10.25 10.25 0 0 1 0 20.5H181M234 37.5a11.5 11.5 0 1 1-23 0a11.5 11.5 0 1 1 23 0M234 26V49M247 15V49"/>
+</g>
+</svg>

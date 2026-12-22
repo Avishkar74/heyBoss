@@ -40,11 +40,12 @@ const COOKIE_MAX_AGE = 12 * 60 * 60;
 const APP_CSP = "default-src 'self'; frame-ancestors 'self'";
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 
-const PAGE_FILES = { "/": "index.html", "/app.js": "app.js", "/app.css": "app.css" };
+const PAGE_FILES = { "/": "index.html", "/app.js": "app.js", "/app.css": "app.css", "/logo.svg": "logo.svg" };
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
 };
 // What generate writes: nothing else is ever served from a dashboard folder.
 const DASHBOARD_FILE = /^(?:index\.html|page\.css|page\.js|chain\.js|night-[A-Za-z0-9_-][A-Za-z0-9._-]*\.html)$/;
