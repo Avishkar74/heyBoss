@@ -7,7 +7,7 @@ import { isAnalysisOutage, startOmega } from "../agents/omega-agents.mjs";
 import { readChain, verifyChain } from "../harness/attest.mjs";
 import { runChore } from "../harness/loop.mjs";
 import { triageCheck } from "../triage-check.mjs";
-import { makeRepo, makeConfig, fakeChore, fakeBuilder, loopDeps, sonarMissing, tmpFile } from "./helpers.mjs";
+import { makeRepo, makeConfig, fakeChore, fakeBuilder, loopDeps, sonarMissing, sonarPassed, tmpFile } from "./helpers.mjs";
 
 const root = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "omega-")), "omega");
 const cand = (id) => ({ id, key: id, family: "fam", title: id, priority: 0 });
@@ -83,6 +83,64 @@ test("retries stop exactly at infraRetryLimit, and the default is 3", async () =
     assert.equal(r.pick, null);
     assert.deepEqual(r.skipped, [{ id: "a", reason: `${outage} ${max} times; limit reached` }]);
   }
+});
+
+const AWAITING = "already accepted in an earlier run, awaiting review";
+
+test("an accepted proposal is not built again, whatever else is remembered about it; others are untouched", async () => {
+  const [a, b] = [cand("a"), cand("b")];
+  // What is remembered as [key, decision, reason, chore], and the reason "a" is skipped with (null: it is picked).
+  const table = [
+    [[], null],
+    [[["a", "accept", "gate green"]], AWAITING],
+    [[["a", "reject", REAL[0]], ["a", "accept", "gate green"]], AWAITING],
+    [[["a", "accept", "gate green"], ["a", "reject", REAL[0]]], AWAITING],
+    [[["a", "accept", "gate green"], ["a", "reject", FAILED]], AWAITING],
+    [[["b", "accept", "gate green"]], null],
+    [[["a", "accept", "gate green", "another-chore"]], null],
+    [[["a", "limit-hit", "usage limit"]], null],
+    [[["a", "reject", FAILED]], "this exact proposal was rejected on an earlier run"],
+  ];
+  for (const [remembered, want] of table) {
+    const rootDir = root();
+    const omega = await startOmega({ rootDir });
+    try {
+      for (const [key, decision, reason, chore = "x"] of remembered) {
+        await omega.reporter({ record: { ...record(reason, cand(key)), decision, chore } });
+      }
+      const name = JSON.stringify(remembered);
+      const alone = await omega.triage({ chore: "x", candidates: [a] });
+      assert.equal(alone.pick?.id ?? null, want === null ? "a" : null, name);
+      assert.deepEqual(alone.skipped, want === null ? [] : [{ id: "a", reason: want }], name);
+      if (want === AWAITING) assert.equal((await omega.triage({ chore: "x", candidates: [a, b] })).pick?.id, "b", name);
+    } finally {
+      await omega.stop();
+    }
+  }
+});
+
+test("after an accepted cycle the next ones build nothing, and the report says why", async () => {
+  const repo = await makeRepo();
+  const attestFile = tmpFile();
+  const builder = fakeBuilder();
+  const rootDir = root();
+  const results = [];
+  for (let cycle = 1; cycle <= 3; cycle += 1) {
+    const omega = await startOmega({ rootDir });
+    try {
+      const deps = loopDeps({ agents: omega, builder, sonar: sonarPassed });
+      results.push(await runChore({ chore: fakeChore(), repo, config: makeConfig(), deps, runId: `run${cycle}`, attestFile }));
+    } finally {
+      await omega.stop();
+    }
+  }
+  assert.deepEqual(results.map((r) => r.decision), ["accept", "all-skipped", "all-skipped"]);
+  assert.equal(builder.calls.length, 1);
+  for (const r of results.slice(1)) {
+    assert.deepEqual(r.skipped, [{ id: "c1", reason: AWAITING }]);
+    assert.ok(fs.readFileSync(r.report, "utf8").includes(AWAITING));
+  }
+  assert.deepEqual(readChain(attestFile).map((e) => e.decision), ["accept", "all-skipped", "all-skipped"]);
 });
 
 test("outages and builder failures are counted apart", async () => {
