@@ -29,7 +29,7 @@ export function createGitHub({ fullName, token, fetch = globalThis.fetch }) {
     } catch {
       throw new Error("GitHub could not be reached");
     }
-    if (response.status === 401) throw Object.assign(new Error("GitHub refused the stored token, HTTP 401: run connect github again"), { status: 401 });
+    if (response.status === 401) throw Object.assign(new Error("GitHub refused the stored token, HTTP 401: run `node ops/cli.mjs connect github --reauth`"), { status: 401 });
     if (!response.ok) throw Object.assign(new Error(`GitHub answered HTTP ${Number(response.status)}`), { status: response.status });
     return response;
   }
