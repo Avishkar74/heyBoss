@@ -30,7 +30,7 @@ RIGHT terminal is busy with the listener, so open a third window or use the brow
 Say, word for word:
 "This is the scripted version, run earlier, not live. A real run was killed while Tirion was editing, and when resumed it did not redo the four finished steps. A step that was killed halfway starts again from its beginning. I have not done the close-the-window version on camera."
 
-## 1:15 to 1:50. The gate, and why it has never said yes
+## 1:15 to 1:50. The gate, and why it said no on 19 December
 
 Browser tab 1 (Sonar): show the quality gate says Passed on main.
 Say: "Sonar says our main branch passes: no bugs, no vulnerabilities, coverage about ninety-two percent."

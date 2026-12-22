@@ -186,7 +186,7 @@ The hackathon page lists nine ideas to start from. DevPal builds four of them, a
 - **One real change has been accepted.** On 22 December the gate accepted `semver` 7.5.4 to 7.8.6, [pull request 97](https://github.com/Avishkar74/heyBoss/pull/97), left open for review and never merged.
 - **One repository.** The one it is connected to.
 - **It runs on your own computer**, in a terminal that has to stay open. There is no hosted service.
-- **One chore per run.** A night works through one kind of job, one change per cycle.
+- **One chore per run, or the `night-shift` rotation chore to take them in turn.** One change per cycle.
 - **It tries again before it moves on.** When the gate could not judge a change, the same job is proposed again in the next cycle.
 - **Without a pull request there is no SonarQube verdict**, so every change is refused unless `--propose` is used, and `--propose` has never been run against GitHub. This also holds for `pr-babysitter`: without it, nothing is pushed.
 - **JavaScript and npm only**, and only Windows has been tried by hand.
