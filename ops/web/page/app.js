@@ -159,6 +159,12 @@
   // The sections each source fills. When a source was not read, its own note says why, and nothing claims the section is empty.
   var SECTIONS_OF = { calendar: ["yourDay"], mail: ["whileYouSlept", "highlights"] };
 
+  // What stands in a source's place while it is still being read.
+  var PENDING = {
+    calendar: { id: "yourDay", title: "Your day", text: "Reading your calendar." },
+    mail: { id: "whileYouSlept", title: "While you slept", text: "Reading your mail." },
+  };
+
   // What the page says for a section that has nothing in it: whole sentences, never the section titles strung together.
   var EMPTY_SENTENCE = {
     yourDay: "Nothing is recorded for your day.",
@@ -253,6 +259,11 @@
     var sections = [];
     var overnight = null;
     var unread = (Array.isArray(b.unavailable) ? b.unavailable : []).filter(isPlain);
+    var pending = (Array.isArray(b.pending) ? b.pending : []).filter(function (kind) { return Object.prototype.hasOwnProperty.call(PENDING, kind); });
+    pending.forEach(function (kind) {
+      var wait = PENDING[kind];
+      sections.push({ id: wait.id, title: wait.title, lines: [{ summary: true, time: "", text: wait.text, source: "" }], card: null, reading: false });
+    });
     rawSections.forEach(function (section) {
       if (!isPlain(section)) return;
       var lines = (Array.isArray(section.lines) ? section.lines : []).filter(isPlain).map(function (line) {
@@ -268,15 +279,15 @@
     });
     var present = {};
     sections.forEach(function (section) { present[section.id] = true; });
-    unread.forEach(function (entry) {
-      if (Object.prototype.hasOwnProperty.call(SECTIONS_OF, entry.kind)) SECTIONS_OF[entry.kind].forEach(function (id) { present[id] = true; });
+    unread.map(function (entry) { return entry.kind; }).concat(pending).forEach(function (kind) {
+      if (Object.prototype.hasOwnProperty.call(SECTIONS_OF, kind)) SECTIONS_OF[kind].forEach(function (id) { present[id] = true; });
     });
     var missingIds = EXPECTED_SECTIONS.filter(function (entry) { return present[entry.id] !== true; }).map(function (entry) { return entry.id; });
     return {
       greeting: greetingFor(now),
       day: formatDay(b.generatedAt),
       headline: { text: typeof verdict.text === "string" ? verdict.text : "", tone: tone },
-      empty: rawSections[0] === undefined,
+      empty: rawSections[0] === undefined && pending[0] === undefined,
       emptyNote: emptyNoteFor(missingIds),
       notComputed: overnight === null ? null : { count: overnight.count, words: wordsOf(overnight), detail: typeof overnight.detail === "string" ? overnight.detail : "" },
       sections: sections,
@@ -410,7 +421,8 @@
   }
 
   // Builds the card with createElement and textContent only; `doc` is a parameter so tests can pass a small fake.
-  function renderBriefing(doc, root, view) {
+  // `kept` holds sections already on the page, by id: they are moved over as they are, open rows and reading included.
+  function renderBriefing(doc, root, view, kept) {
     var v = isPlain(view) ? view : {};
     var headline = isPlain(v.headline) ? v.headline : { text: "", tone: "neutral" };
     var nodes = [renderCardHead(doc, v), make(doc, "h2", "greeting", v.greeting === undefined ? "" : v.greeting)];
@@ -425,7 +437,7 @@
       if (typeof v.emptyNote === "string" && v.emptyNote !== "") nodes.push(emptyState(doc, v.emptyNote, ""));
       var grid = make(doc, "div", "briefing-grid");
       (Array.isArray(v.sections) ? v.sections : []).forEach(function (section) {
-        grid.appendChild(renderSection(doc, section));
+        grid.appendChild(kept && kept[section.id] ? kept[section.id] : renderSection(doc, section));
       });
       nodes.push(grid);
       unavailableNotes(doc, v).forEach(function (note) { nodes.push(note); });
@@ -1382,33 +1394,68 @@
     }
   }
 
+  // { data } or { failure }. Without `whole` the server answers at once and names what it is still reading.
+  async function getBriefing(whole) {
+    var zone = zoneQuery();
+    var data = null;
+    try {
+      var res = await fetch("/api/briefing" + zone + (whole ? "" : (zone === "" ? "?" : "&") + "wait=0"), { credentials: "same-origin" });
+      if (!res.ok) return { failure: httpErrorMessage(res.status) };
+      data = await res.json();
+    } catch (error) {
+      return { failure: httpErrorMessage(0) };
+    }
+    return isPlain(data) && isPlain(data.verdict) ? { data: data } : { failure: httpErrorMessage(503) };
+  }
+
+  function drawBriefing(data, kept) {
+    lastBriefing = data;
+    dateLine.textContent = formatDay(data.generatedAt);
+    renderBriefing(document, briefingBody, briefingView(data), kept);
+    syncListen();
+  }
+
+  // The mail and calendar, put in their places. The other sections stay the same nodes, and a reader who has
+  // scrolled down to them keeps their place when rows appear above.
+  function drawLate(data) {
+    var kept = {};
+    ["yesterday", "overnight"].forEach(function (id) {
+      var node = briefingBody.querySelector('[data-id="' + id + '"]');
+      if (node !== null) kept[id] = node;
+    });
+    var anchor = kept.yesterday || kept.overnight;
+    var before = anchor ? anchor.getBoundingClientRect().top : 0;
+    drawBriefing(data, kept);
+    if (!anchor || before > 100) return;
+    var column = briefingBody.closest(".briefing-col");
+    var scroller = getComputedStyle(column).overflowY === "auto" ? column : document.scrollingElement;
+    scroller.scrollTop += anchor.getBoundingClientRect().top - before;
+  }
+
   async function loadBriefing() {
     if (loadingBriefing) return;
     loadingBriefing = true;
     lastLoadAt = Date.now();
     showState("Loading the briefing.", false);
-    var failure = null;
-    var data = null;
-    try {
-      var res = await fetch("/api/briefing" + zoneQuery(), { credentials: "same-origin" });
-      if (res.ok) data = await res.json();
-      else failure = httpErrorMessage(res.status);
-    } catch (error) {
-      failure = httpErrorMessage(0);
-    }
-    if (failure === null && (data === null || typeof data !== "object" || data.verdict === null || typeof data.verdict !== "object")) {
-      failure = httpErrorMessage(503);
-    }
-    loadingBriefing = false;
-    if (failure !== null) {
-      showState(failure, true);
+    var first = await getBriefing(false);
+    if (first.failure !== undefined) {
+      loadingBriefing = false;
+      showState(first.failure, true);
       return;
     }
-    lastBriefing = data;
-    dateLine.textContent = formatDay(data.generatedAt);
-    renderBriefing(document, briefingBody, briefingView(data));
-    syncListen();
+    drawBriefing(first.data);
     loadReading();
+    var late = Array.isArray(first.data.pending) ? first.data.pending : [];
+    if (late[0] !== undefined) {
+      var whole = await getBriefing(true);
+      if (whole.failure === undefined) drawLate(whole.data);
+      else {
+        // What is on the page stays; the two that never came say so.
+        var failed = late.map(function (kind) { return { kind: kind, status: "failed", reason: "the page got no answer" }; });
+        drawLate(Object.assign({}, first.data, { pending: [], unavailable: failed.concat(first.data.unavailable) }));
+      }
+    }
+    loadingBriefing = false;
   }
 
   // After the commits are on the page, never before: a slow or missing model leaves them as they are.

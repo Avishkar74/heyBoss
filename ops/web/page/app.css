@@ -344,6 +344,8 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .section-lead { grid-column: 1 / -1; margin: 0 0 8px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
 /* The model's reading of the commits: set apart by a rule and its label, so it does not look like one of the facts. */
 .reading { grid-column: 1 / -1; margin: 4px 0 12px; padding-left: 12px; border-left: 3px solid var(--line); }
+/* drawLate() in app.js keeps the reader's place itself. */
+#briefing-body { overflow-anchor: none; }
 .reading-label { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .reading-text { margin: 0; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
 .reading-text.muted { color: var(--muted); }

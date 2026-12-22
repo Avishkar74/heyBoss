@@ -86,6 +86,12 @@ const PERCENT = /\d\s*(?:%|percent)/i;
 const BRANCH_WORDS = new Set("a an the this that your each every any no one same other another main default current local feature separate single unmerged merged open new which its their own working of to on and or in from per git".split(" "));
 const CODE_NAME = /_|[a-z][A-Z]|\(\)/;
 
+/** Whether the text states a number of commits, files, branches, hours or days that is not in `given`, a set of numbers. */
+export function badCount(text, given) {
+  const counted = [...text.matchAll(COUNTED)].map(([, n]) => (/^\d/.test(n) ? Number(n) : NUMBER_WORDS.indexOf(n.toLowerCase())));
+  return PERCENT.test(text) || counted.some((n) => !given.has(n));
+}
+
 const counts = (work) =>
   new Set([
     work.commits.length, work.files.length, work.todayCount, work.branchTotal,
@@ -133,9 +139,7 @@ export function checkReading({ text, feature = "", branch = "" }, work, source) 
   if ((branch !== "" && branch !== NO_BRANCH && !names.has(branch)) || badBranch(text, names)) return no("branch");
   const basic = checkFacts(text, source, { letters: source, max: MAX_READING });
   if (!basic.ok) return basic;
-  const given = counts(work);
-  const counted = [...text.matchAll(COUNTED)].map(([, n]) => (/^\d/.test(n) ? Number(n) : NUMBER_WORDS.indexOf(n.toLowerCase())));
-  if (PERCENT.test(text) || counted.some((n) => !given.has(n))) return no("number");
+  if (badCount(text, counts(work))) return no("number");
   if (badName(text, source)) return no("name");
   return badFeature(feature, source) ? no("feature") : { ok: true };
 }

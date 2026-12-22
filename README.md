@@ -412,7 +412,7 @@ We wrote those 20 cases ourselves, to cover what the rules cannot see, and ran e
 7. **`dependency-watch` and `flaky-hunter` are unproven** on real changes.
 8. **Connecting GitHub worked once**, on 19 December 2026. The stored token was refused on 21 December, and the automated tests use a fake GitHub.
 9. **Telegram can get stuck** if it refuses the same reply every time. Raise the number in `runs/assistant/offset.json` by hand to move on.
-10. **Mail and calendar are not in the briefing yet.** The sections exist, but no command fetches them.
+10. **Mail and calendar are on the Today page and in its chat, once Google is connected.** The Telegram briefing does not include them. Mail is never read further back than three days, and only the newest 50 messages are shown in detail.
 11. **Some tests prove less than they seem to.** The tree-kill test cannot tell the old code from the new, and `flaky-hunter` only counts assertions, which could be padded.
 12. **Old run records may contain paths** from the author's computer, including the Windows user folder. They contain no credentials, email addresses or phone numbers.
 

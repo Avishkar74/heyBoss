@@ -10,8 +10,9 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { run } from "../harness/util.mjs";
 import { checkReading, factsText, readCommits } from "../assistant/reading.mjs";
+import { NO_ANSWER, respond, workFacts } from "../assistant/respond.mjs";
 import { buildBriefing } from "../report/briefing.mjs";
-import { buildMorningReport } from "../report/morning.mjs";
+import { buildMorningReport, FALLBACK_NOTE_START } from "../report/morning.mjs";
 import { MAX_DIFF, readDiffs, readWork, yesterdayLines } from "../report/yesterday.mjs";
 import { createWebServer } from "../web/server.mjs";
 
@@ -288,8 +289,127 @@ async function serve(options) {
       res.on("end", () => resolve({ status: res.statusCode, text }));
     }).on("error", reject);
   });
-  return { get, logs };
+  const chat = (question) => new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: server.address().port, method: "POST", path: `/api/chat?tz=${ZONE}`, headers: { cookie: `ns_k=${TOKEN}`, "content-type": "application/json" }, agent: false }, (res) => {
+      let text = "";
+      res.on("data", (chunk) => { text += chunk; });
+      res.on("end", () => resolve(JSON.parse(text)));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ question }));
+  });
+  return { get, logs, chat };
 }
+
+// ---- the chat --------------------------------------------------------------------------------------
+
+const RUN_NOTE = `${FALLBACK_NOTE_START} an earlier session, 2026-12-19.`;
+const said = (text, { run = false, own = true, day = false } = {}) => JSON.stringify({ about_run: run, about_day: day, about_yesterday: own, reply: text });
+
+test("a question about yesterday is answered from the Yesterday section and does not talk about the run", async () => {
+  const { work } = await branchWork();
+  const briefing = buildBriefing({ report: emptyReport(), sources: [], work, timeZone: ZONE });
+  const report = { ...emptyReport(), note: RUN_NOTE };
+  const ask = (text, ...replies) => {
+    const m = gemini(...replies);
+    return respond({ text, report, briefing, reading: GOOD, env: ENV, fetch: m.fetch }).then((result) => ({ ...result, bodies: m.bodies }));
+  };
+  const answer = "You made 2 commits on Mon 21 Dec: the cart total at 00:00 and its test at 23:59, both on fix/cart-tax.";
+  // Even when the model wrongly says that the answer is about the run, the run's note is not added to it.
+  for (const run of [false, true]) {
+    const result = await ask("what did I do yesterday?", said(answer, { run }));
+    assert.deepEqual([result.model, result.text, result.bodies.length], ["answered", answer, 1]);
+  }
+  const { bodies } = await ask("what did I do yesterday?", said(answer));
+  const told = bodies[0].systemInstruction.parts[0].text;
+  const section = told.slice(told.indexOf("\n\nYESTERDAY\n"));
+  for (const line of briefing.sections.find(({ id }) => id === "yesterday").lines) assert.ok(section.includes(`- ${line.text}`), line.text);
+  assert.ok(section.includes(`an interpretation and not a record:\n${GOOD}`));
+
+  // Bringing in the run is refused, asked for once more, and never shown.
+  const strayed = await ask("what did I do yesterday?", said("The most recent run kept nothing."), said(answer));
+  assert.equal(strayed.text, answer);
+  assert.match(strayed.bodies[1].contents[0].parts[0].text, /answer from the YESTERDAY section only/);
+  assert.equal((await ask("what did I do yesterday?", said("The most recent run kept nothing."))).text, NO_ANSWER);
+  // The allowed set is those facts and nothing more: not a number, branch or file from elsewhere, the report included.
+  for (const bad of ["You made 7 commits.", "You were on fix/checkout.", "You changed src/tax.mjs.", "It was session 2026-12-19."]) {
+    const refused = await ask("where did I leave off?", said(bad));
+    assert.deepEqual([refused.model, refused.text], ["discarded", NO_ANSWER], bad);
+  }
+  // A question about the run still gets the run, with its note, and the commits do not vouch for it.
+  const run = await ask("what happened last night?", said("Nothing ran.", { run: true, own: false }));
+  assert.equal(run.text, `Nothing ran.\n\n${RUN_NOTE}`);
+  assert.equal((await ask("what happened last night?", said("The run changed src/cart.mjs.", { run: true, own: false }))).model, "discarded");
+});
+
+test("the chat is told when there were no commits, or that the repository could not be read", async () => {
+  const facts = (work) => workFacts(buildBriefing({ report: emptyReport(), sources: [], work, timeZone: ZONE }), "old reading");
+  assert.match(facts(await read((await repoWith()).repo)), /^- No commits on Mon 21 Dec\. shop has no commit of yours yet\./);
+  assert.equal(facts(await read(tmp())), "Repository could not be read: it is not a git repository.");
+  assert.equal(facts(undefined), "");
+});
+
+test("/api/chat gets the page's own reading, and only while it is about the same commits", async () => {
+  const { repo, git, commit } = await repoWith([OLD]);
+  await git(["switch", "-q", "-c", "fix/cart-tax"]);
+  await commit(CART);
+  const told = [];
+  const fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    const isReading = body.systemInstruction.parts[0].text.includes("\n\nFACTS\n");
+    if (!isReading) told.push(body.systemInstruction.parts[0].text);
+    return gemini(isReading ? reply(GOOD) : said("You worked on the cart total.")).fetch(url, init);
+  };
+  const { get, chat, logs } = await serve({ workRepo: repo, fetch });
+  assert.equal((await chat("what did I do yesterday?")).text, "You worked on the cart total.");
+  await get(`/api/reading?tz=${ZONE}`);
+  await chat("what did I do yesterday?");
+  await commit(TESTS);
+  await chat("what did I do yesterday?");
+  assert.deepEqual(told.map((text) => text.includes(GOOD)), [false, true, false]);
+  assert.ok(told.every((text) => text.includes(`- 00:00 ${CART.subject}`)));
+  assert.ok(logs.every((line) => !line.includes("cart")));
+});
+
+// ---- the first load --------------------------------------------------------------------------------
+
+test("the first part of the briefing does not wait for the mail, and the whole one joins the same read", async () => {
+  const { repo } = await branchWork();
+  let finish;
+  let reads = 0;
+  const slow = new Promise((resolve) => { finish = () => resolve([{ source: "gmail", status: "ok", reason: null, items: [] }, { source: "calendar", status: "ok", reason: null, items: [] }]); });
+  const { get } = await serve({ workRepo: repo, env: {}, overnight: { collect: () => { reads += 1; return slow; } } });
+  const first = JSON.parse((await get(`/api/briefing?tz=${ZONE}&wait=0`)).text);
+  assert.deepEqual(first.pending, ["calendar", "mail"]);
+  assert.deepEqual([first.sections.map((section) => section.id), first.unavailable], [["yesterday"], []]);
+
+  const drawnFirst = drawn(first);
+  for (const text of [CART.subject, "Reading your mail.", "Reading your calendar."]) assert.ok(drawnFirst.includes(text), text);
+  assert.doesNotMatch(drawnFirst.join("\n"), /No messages|Nothing is (?:scheduled|recorded for your day)|no highlights|could not be read/);
+
+  const whole = get(`/api/briefing?tz=${ZONE}`);
+  finish();
+  const body = JSON.parse((await whole).text);
+  assert.equal(body.pending, undefined);
+  assert.deepEqual(body.sections.map((section) => section.id), ["yourDay", "whileYouSlept", "yesterday"]);
+  assert.equal(reads, 2, "the collector itself shares one read between them");
+  // Once it has been read, nothing is pending.
+  assert.equal(JSON.parse((await get(`/api/briefing?tz=${ZONE}&wait=0`)).text).pending, undefined);
+});
+
+test("when the mail arrives, the sections already on the page are kept as they are", async () => {
+  const { work } = await branchWork();
+  const briefing = buildBriefing({ report: emptyReport(), sources: [], work, timeZone: ZONE });
+  const root = draw({ ...briefing, pending: ["calendar", "mail"] });
+  const section = () => nodes(root).find((node) => node.dataset.id === "yesterday");
+  const before = section();
+  page.drawReading(doc, nodes(before).find((node) => node.dataset.region === "reading"), { status: "answered", text: GOOD });
+  const mail = [{ source: "gmail", status: "ok", reason: null, items: [] }];
+  page.renderBriefing(doc, root, page.briefingView(buildBriefing({ report: emptyReport(), sources: mail, work, timeZone: ZONE })), { yesterday: before });
+  assert.equal(section(), before);
+  assert.ok(texts(root).includes(GOOD) && texts(root).includes("No messages arrived while you slept."));
+  assert.ok(!texts(root).includes("Reading your mail."));
+});
 
 test("without a key the briefing still has every commit, and the reading says it is absent", async () => {
   const { repo } = await branchWork();
