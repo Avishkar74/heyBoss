@@ -33,7 +33,7 @@ export async function triageCheck({ chore, repo, runsDir, config, print = consol
     const omega = await startOmega({ rootDir, limits: config.reviewer, triageLimits: config.triage });
     let result;
     try {
-      result = await omega.triage({ chore: chore.name, candidates: found });
+      result = await omega.triage({ chore: chore.name, candidates: found.filter((c) => !c.hold) });
     } finally {
       await omega.stop();
     }

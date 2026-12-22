@@ -11,16 +11,21 @@
  *   check(ctx)                -> Check[]            the chore's own verdict on the finished change
  *   finalize(ctx)  (optional) -> {ok, detail?}      mechanical step run after the builder, e.g.
  *                                                   regenerating derived files
+ *   baseRef(candidate) (optional) -> string         the commit the work starts from; the repository's HEAD without it
+ *   publish(ctx)   (optional) -> {ok, detail}       called once, only for an accepted and attested change. It cannot
+ *                                                   change the decision; its detail reaches the morning report
  *
- * Candidate: { id, key, family, title, detail?, priority?, data? }
+ * Candidate: { id, key, family, title, detail?, priority?, data?, hold? }
  *   key     stable identity of one proposal; a rejected key is not proposed again
  *   family  group of related proposals; repeated rejections lower the family's rank
+ *   hold    why nothing may be built for it. It is recorded as skipped with this reason and told to a person
  * Check: { name, ok, detail }
  *
  * ctx for detect:   { repo, env, now, run, note }
  *   note(text)  something a person must be told that is not a candidate; it reaches the morning report
  * ctx for check:    { repo, wt, env, run, candidate, files, now }
  * ctx for finalize: { wt, env, run, candidate }
+ * ctx for publish:  { wt, commit, run, candidate }
  */
 
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -46,6 +51,9 @@ export function validateCandidate(candidate) {
     if (typeof candidate[field] !== "string" || candidate[field] === "") {
       problems.push(`candidate.${field} must be a non-empty string`);
     }
+  }
+  if (candidate.hold !== undefined && (typeof candidate.hold !== "string" || candidate.hold === "")) {
+    problems.push("candidate.hold must be a non-empty string");
   }
   if (candidate.priority !== undefined && typeof candidate.priority !== "number") {
     problems.push("candidate.priority must be a number");

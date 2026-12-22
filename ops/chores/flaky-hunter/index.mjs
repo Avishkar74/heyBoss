@@ -186,7 +186,8 @@ async function baseNames({ wt, env, run }, file, baseText) {
   }
 }
 
-function weakening(before, after) {
+/** What makes `after` a weaker test than `before`, or null. The pull request babysitter uses the same guard. */
+export function weakening(before, after) {
   const assertsBefore = (before.match(ASSERTION) ?? []).length;
   const assertsAfter = (after.match(ASSERTION) ?? []).length;
   if (assertsAfter < assertsBefore) return `assertions dropped: ${assertsBefore} -> ${assertsAfter}`;
