@@ -220,6 +220,10 @@ export async function askModel({
   timeoutMs = TIMEOUT_MS,
   pickModel: pick = pickModel,
   log = () => {},
+  // Another job for the same client: its own instructions, reply shape and reader of that reply.
+  system,
+  schema = REPLY_SCHEMA,
+  parse = spoken,
 }) {
   const key = modelKey(env);
   if (key === "") return { status: "absent" };
@@ -240,7 +244,7 @@ export async function askModel({
         headers: { "content-type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
           // The report sits with the instructions, so the conversation holds only what the two of them said.
-          systemInstruction: { parts: [{ text: `${SYSTEM}\n\nREPORT\n${reportText}${dayText === "" ? "" : `\n\nMAIL AND CALENDAR\n${dayText}`}` }] },
+          systemInstruction: { parts: [{ text: system ?? `${SYSTEM}\n\nREPORT\n${reportText}${dayText === "" ? "" : `\n\nMAIL AND CALENDAR\n${dayText}`}` }] },
           contents: [
             ...cleanHistory(history).flatMap((turn) => [
               { role: "user", parts: [{ text: turn.question }] },
@@ -249,7 +253,7 @@ export async function askModel({
             { role: "user", parts: [{ text: correction === "" ? question : `${question}\n\n(Note to you, not from the developer: ${correction})` }] },
           ],
           // Newer models think first, and the thinking counts towards this limit: with a small one the reply is cut off.
-          generationConfig: { temperature: 0.3, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: REPLY_SCHEMA },
+          generationConfig: { temperature: 0.3, maxOutputTokens: 8192, responseMimeType: "application/json", responseSchema: schema },
         }),
         signal,
       });
@@ -264,7 +268,7 @@ export async function askModel({
       // A reply cut off part way could end inside a number or a name.
       const cutOff = candidate?.finishReason !== undefined && candidate.finishReason !== "STOP";
       if (text.trim() === "" || cutOff) return { reason: "unusable body" };
-      return spoken(text.trim());
+      return parse(text.trim());
     } catch (error) {
       return { reason: reasonFor(error) };
     }
@@ -290,6 +294,7 @@ export async function askModel({
       if (result.text !== undefined) {
         promote(fetch, name);
         const about = { model: name, ...(tried.length > 1 ? { tried: [...tried] } : {}) };
+        if (system !== undefined) return { status: "ok", ...result, ...about };
         const day = dayText !== "" && isAboutDay(result, question);
         // The report's note belongs to answers about the run only.
         if (day && result.aboutRun === false) return { status: "ok", text: result.text, day, ...about };
@@ -407,12 +412,28 @@ const PRAISE =
 const BEFORE = new Set(["(", "[", "{", "<", '"', "'", "`", "*"]);
 const AFTER = new Set([".", ",", ";", ":", "!", "?", ")", "]", "}", ">", '"', "'", "`", "*"]);
 
-function bare(token) {
+export function bare(token) {
   let start = 0;
   let end = token.length;
   while (start < end && BEFORE.has(token[start])) start += 1;
   while (end > start && AFTER.has(token[end - 1])) end -= 1;
   return token.slice(start, end);
+}
+
+/**
+ * { ok: true } when every commit, file name and number of the text is in `source`, else { ok: false, reason }.
+ * `letters` holds the characters beyond plain ASCII that are allowed.
+ */
+export function checkFacts(text, source, { letters = "", max = MAX_REPLY } = {}) {
+  const no = (reason) => ({ ok: false, reason });
+  if (text.length > max) return no("length");
+  if ([...text].some((char) => NOT_PLAIN.test(char) && !letters.includes(char))) return no("tone");
+  const lower = source.toLowerCase();
+  if ((text.match(HEX_RUN) ?? []).some((run) => !lower.includes(run.toLowerCase()))) return no("commit");
+  const names = text.split(/\s+/).map(bare).filter((token) => NAME_MARK.test(token));
+  if (names.some((name) => !source.includes(name))) return no("name");
+  const numbers = new Set(source.match(DIGIT_RUN) ?? []);
+  return (text.match(DIGIT_RUN) ?? []).some((run) => !numbers.has(run)) ? no("number") : { ok: true };
 }
 
 /** Conversation has no report to be held to: only its length and control characters are checked. */
@@ -430,18 +451,11 @@ export function checkGrounding(reply, reportText, dayText = "") {
   const text = String(reply ?? "");
   const day = String(dayText ?? "");
   const report = day === "" ? String(reportText ?? "") : `${reportText ?? ""}\n${day}`;
-  const no = (reason) => ({ ok: false, reason });
-  if (text.length > MAX_REPLY) return no("length");
   // A sender or a subject may hold other letters; only the ones that are really there.
-  if ([...text].some((char) => NOT_PLAIN.test(char) && !day.includes(char))) return no("tone");
-  const lower = report.toLowerCase();
-  if ((text.match(HEX_RUN) ?? []).some((run) => !lower.includes(run.toLowerCase()))) return no("commit");
-  const names = text.split(/\s+/).map(bare).filter((token) => NAME_MARK.test(token));
-  if (names.some((name) => !report.includes(name))) return no("name");
-  const numbers = new Set(report.match(DIGIT_RUN) ?? []);
-  if ((text.match(DIGIT_RUN) ?? []).some((run) => !numbers.has(run))) return no("number");
+  const facts = checkFacts(text, report, { letters: day });
+  if (!facts.ok) return facts;
   const nothingKept = report.includes("accepted 0") || /^Nothing was kept/m.test(report);
   const praise = PRAISE.exec(text);
-  if (nothingKept && praise !== null && !day.toLowerCase().includes(praise[0].toLowerCase())) return no("tone");
+  if (nothingKept && praise !== null && !day.toLowerCase().includes(praise[0].toLowerCase())) return { ok: false, reason: "tone" };
   return { ok: true };
 }

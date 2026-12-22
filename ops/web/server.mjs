@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { respond } from "../assistant/respond.mjs";
 import { toSpeech } from "../assistant/answers.mjs";
 import { modelKeyPresent } from "../assistant/model-answer.mjs";
+import { readCommits } from "../assistant/reading.mjs";
 import { generate } from "../dashboard/generate.mjs";
 import { collect, NOT_RECORDED } from "../dashboard/collect.mjs";
 import { reportDetail, reportList } from "../dashboard/reports.mjs";
@@ -23,6 +24,7 @@ import { loadEnvFile } from "../report/envfile.mjs";
 import { currentReport, overnightSince } from "../report/window.mjs";
 import { buildBriefing } from "../report/briefing.mjs";
 import { createOvernightCollector } from "../report/overnight.mjs";
+import { readDiffs, readWork } from "../report/yesterday.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = path.resolve(here, "..", "..");
@@ -132,6 +134,8 @@ export function createWebServer({
   timeoutMs,
   clock = Date.now,
   overnight,
+  // The repository whose commits of yesterday are shown; null shows none.
+  workRepo = repo,
 } = {}) {
   if (typeof token !== "string" || token === "") throw new Error("an access token is required");
   const attestationsFile = path.join(runs, "attestations.jsonl");
@@ -268,11 +272,47 @@ export function createWebServer({
   let shown = { since: null, sources: null };
   async function briefingOf(report, query, { reuse = false } = {}) {
     const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
+    // Read beside the mail, so it adds no wait. The chat is not told about it.
+    const working = reuse ? undefined : workOf(query);
     if (!reuse || shown.sources === null || shown.since !== since) {
       shown = { since, sources: await collector.collect({ since, until: now() }) };
     }
     const { sources } = shown;
-    return cleanDeep(buildBriefing({ report, sources, timeZone: zoneOf(query) }));
+    return cleanDeep(buildBriefing({ report, sources, work: await working, timeZone: zoneOf(query) }));
+  }
+
+  const workOf = (query) => (workRepo === null ? undefined : readWork({ repo: workRepo, now: Date.parse(now()), timeZone: zoneOf(query) }));
+
+  // ---- the reading of yesterday's commits ---------------------------------------
+  // Asked for by the page after the commits are on it. One reading is kept for as long as the facts are the same.
+  let lastReading = { key: null, promise: null };
+
+  async function newReading(work) {
+    const diffs = modelKeyPresent(env) ? await readDiffs({ repo: workRepo, commits: work.commits }) : [];
+    // Tabs are control characters, which the cleaning drops: two spaces keep the indentation.
+    const shownDiffs = diffs.map((diff) => ({ ...diff, text: clean(diff.text.replaceAll("\t", "  ")) }));
+    return readCommits({ work, diffs: shownDiffs, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean });
+  }
+
+  async function reading(res, query) {
+    try {
+      const work = cleanDeep(await workOf(query));
+      if (work?.status !== "ok" || work.commits.length === 0) return json(res, 200, { status: "none", text: null });
+      const key = JSON.stringify([work.day, work.commits, work.branches, work.head]);
+      if (lastReading.key !== key) {
+        const entry = { key, promise: newReading(work) };
+        lastReading = entry;
+        const drop = () => {
+          if (lastReading === entry) lastReading = { key: null, promise: null };
+        };
+        entry.promise.then((result) => result.status === "answered" || drop(), drop);
+      }
+      const result = await lastReading.promise;
+      log(`web: reading ${result.status}`);
+      return json(res, 200, { status: result.status, text: result.text === null ? null : clean(result.text) });
+    } catch {
+      return json(res, 500, { error: "The reading is not available right now." });
+    }
   }
 
   // A question about the run is still answered when the briefing cannot be built.
@@ -423,6 +463,10 @@ export function createWebServer({
       }
       if (!/^[\w.-]+$/.test(id)) return plain(res, 404, "Not found.");
       return reports(res, id);
+    }
+    if (rawPath === "/api/reading") {
+      if (method !== "GET") return plain(res, 405, "Method not allowed.", { Allow: "GET" });
+      return reading(res, query);
     }
     if (rawPath === "/api/chat") {
       if (method !== "POST") return plain(res, 405, "Method not allowed.", { Allow: "POST" });

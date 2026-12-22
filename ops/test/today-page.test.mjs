@@ -242,11 +242,11 @@ test("no second source of counts: the numbers are the briefing's, and the script
     const expected = [String(n.passed), String(n.notComputed), "41", "2", ...(n.failed > 0 ? [String(n.failed)] : [])].sort();
     assert.deepEqual(numbers, expected);
   }
-  // The script fetches five paths (the report night is /api/reports/ plus an encoded id); /dashboard/ is only linked to.
+  // The script fetches six paths (the report night is /api/reports/ plus an encoded id); /dashboard/ is only linked to.
   const fetched = [...js.matchAll(/fetch\(\s*"([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/reports", "/api/reports/", "/api/status"]);
+  assert.deepEqual([...new Set(fetched)].sort(), ["/api/briefing", "/api/chat", "/api/reading", "/api/reports", "/api/reports/", "/api/status"]);
   const paths = new Set([...js.matchAll(/"(\/(?:api|dashboard)[^"]*)"/g)].map((m) => m[1]));
-  for (const p of paths) assert.ok(["/api/briefing", "/api/chat", "/api/reports", "/api/reports/", "/api/status", "/dashboard/"].includes(p), p);
+  for (const p of paths) assert.ok(["/api/briefing", "/api/chat", "/api/reading", "/api/reports", "/api/reports/", "/api/status", "/dashboard/"].includes(p), p);
   // Guard: a number a person reads must be a value of the briefing, never a length or a filtered count.
   assert.doesNotMatch(js, /\b(?:lines|sections)\.length/);
   assert.doesNotMatch(js, /\.filter\([^)]*\)\.length/);

@@ -342,6 +342,14 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 }
 /* What a section says as a whole, above its rows. */
 .section-lead { grid-column: 1 / -1; margin: 0 0 8px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+/* The model's reading of the commits: set apart by a rule and its label, so it does not look like one of the facts. */
+.reading { grid-column: 1 / -1; margin: 4px 0 12px; padding-left: 12px; border-left: 3px solid var(--line); }
+.reading-label { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.reading-text { margin: 0; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
+.reading-text.muted { color: var(--muted); }
+.more-lines { grid-column: 1 / -1; }
+.more-lines > .line-rows { display: grid; grid-template-columns: fit-content(33%) minmax(0, 1fr); column-gap: 12px; margin: 0; }
+.line-rows .line .key { font-size: 17px; letter-spacing: 0; text-transform: none; color: var(--ink); }
 /* The overnight section is the design's repo card. */
 .section.overnight {
   padding: 14px;
