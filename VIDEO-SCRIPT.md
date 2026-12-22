@@ -21,7 +21,7 @@ LEFT terminal, type and press Enter:
 `node ops/cli.mjs run docs-drift`
 Say:
 "This is a real run. It finds out-of-date references in the docs, an Omega agent picks the candidate, and Tirion, the coding agent, edits in a throwaway copy of the repository. It takes a couple of minutes, so I will leave it running and show you the rest."
-The terminal prints nothing until the run ends, so there is no `step_start build` line to point at. Progress is in the newest folder under `runs\` whose name ends in `-docs-drift` (its `log.ndjson`); that folder name has not been confirmed on a live run. Do not wait for the run to finish. When it finishes it adds attestation 34 and a 19th attempt: if that happens before the numbers below, say the numbers you see (34 entries, 19 attempts), not 33 and 18.
+The terminal prints nothing until the run ends, so there is no `step_start build` line to point at. Progress is in the newest folder under `runs\` whose name ends in `-docs-drift` (its `log.ndjson`); that folder name has not been confirmed on a live run. Do not wait for the run to finish. When it finishes it adds one attestation. The numbers below are those of the night of 19 December; where the screen shows another number, say the number you see.
 
 ## 0:50 to 1:15. The pull-the-plug segment: NOT BUILT as a live take. Say so.
 
@@ -33,38 +33,38 @@ Say, word for word:
 ## 1:15 to 1:50. The gate, and why it has never said yes
 
 Browser tab 1 (Sonar): show the quality gate says Passed on main.
-Say: "Sonar says our main branch passes: no bugs, no vulnerabilities, coverage about ninety-one percent."
-LEFT or a new window: `Get-Content runs/attestations.jsonl -Tail 1`. Point at `"name":"static-analysis","status":"unavailable"` and at the `pass:false`.
+Say: "Sonar says our main branch passes: no bugs, no vulnerabilities, coverage about ninety-two percent."
+LEFT or a new window: `(Select-String -Path runs/attestations.jsonl -Pattern 'night-20261219-r4-c18').Line`, the last attempt of the night of 19 December. Point at `"name":"static-analysis","status":"unavailable"` and at the `pass:false`.
 Say, word for word (approved wording):
-"Sonar's free plan can only analyse main and pull requests, not a branch. This run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict."
-Then add: "The step that opens that pull request is built but has never been run against GitHub. With the token describes what comes next, not what ran."
+"Sonar's free plan can only analyse main and pull requests, not a branch. On 19 December the run had no scoped token, so the gate recorded 'not computed' and rejected the change instead of waving it through. With the token, the same cycle opens a pull request and gets a real verdict."
+Then add: "The step that opens that pull request is built, and on 22 December the token opened, commented on and closed a test pull request. That step has not yet taken a real change to a verdict. With the token describes what comes next, not what ran."
 
 ## 1:50 to 2:10. The record cannot be rewritten
 
-Run: `node ops/cli.mjs report --since 2026-12-19T14:51:00Z`
-Point at the first line (`# 0 need a human, 18 rejected, 0 went wrong, 0 accepted, ... of 18 runs; chain verified.`) and the three integrity lines: `chain verified: 33 entries, head 12e4d34fdcf5`, `attested runs checked: 18, matching: 18`, `unreadable files: 0`. The same 33 entries are committed, so a viewer can verify the chain from a clone. If the live run has already finished, these read 34 entries and 19 runs.
-Say: "Each decision holds the hash of the one before it, so rewriting history breaks the chain. This is the six-hour night: eighteen attempts, all rejected."
+Run: `node ops/cli.mjs report --since 2026-12-19T14:51:00Z --until 2026-12-19T20:52:00Z`
+Point at the first line (`# 0 need a human, 18 rejected, 0 went wrong, 0 accepted, ... of 18 runs; chain verified.`) and the three integrity lines: `chain verified: 33 entries, head 12e4d34fdcf5`, `attested runs checked: 18, matching: 18`, `unreadable files: 0`. The 18 runs are those of the night of 19 December and stay 18. The 33 entries are the whole chain up to that night: every later run adds one and changes the head. Those 33 entries are committed, so a viewer can verify the chain from a clone.
+Say: "Each decision holds the hash of the one before it, so rewriting history breaks the chain. This is the six-hour night of 19 December: eighteen attempts, all rejected."
 
 ## 2:10 to 2:50. The phone
 
 Hold up the phone. In Telegram, send: `tell me in simple words` (a message like it reached the briefing before: journal inbound 24, outbound 25, topic summary; the words typed then were not recorded).
-Wait for the reply (the briefing). The assistant reads the last overnight window, which starts at 18:00 local time. After 18:00 on the day after the night, and on any later day, the reply opens with this line, on purpose, before the briefing: "Nothing ran in the last overnight window. This is the most recent session, night-20261219-r4, 2026-12-19 14:51 to 2026-12-19 20:51 UTC." That is the fallback to the latest completed session working, not a fault; the numbers after it are the same. Read its first line aloud: "Nothing was kept: 18 attempts at one candidate, all rejected."
-RIGHT terminal is the listener. In another window run `Get-Content runs/assistant/journal.jsonl -Tail 1` and point at `"topic":"summary"` with an outbound id.
+Wait for the reply. Gemini writes it from the report, so its words change each time. The assistant reads the last overnight window, which starts at 18:00 local time. When nothing ran in that window, the reply closes with a line that starts "Showing the most recent session", on purpose. That is the fallback to the latest completed session working, not a fault. The phone answers about the latest night, not a night picked on the page. Read its first line aloud.
+RIGHT terminal is the listener. In another window run `Get-Content runs/assistant/journal.jsonl -Tail 1` and point at `"topic":"model"` with an outbound id.
 Say: "The journal records ids and the topic, never what I typed. That is on purpose."
 If the reply does not come within ten seconds, say so and move on to the questions below; do not wait.
 
-Questions in the order that works when nothing was kept (each is a message to the bot; show the reply, do not read it all):
+Questions in the order that works when nothing was kept, as on 19 December (each is a message to the bot; show the reply, do not read it all):
 1. `why was it rejected?`
 2. `did the chain verify?`
 3. `what needs a human?`
 4. `what went wrong?`
-A free-text question the matcher does not know goes to the model path, for example `how did the night go?`: the reply must be short and say nothing was kept. The model path has already answered one real phone message (journal inbound 28, outbound 29, topic `model`, answered by `gemini-3-flash-preview` after two retired models fell through); the reply text was not recorded. If the model is busy it falls back to a help list; say that if it happens.
+Every question goes to the model path, for example `how did the night go?`: the reply must be short and, for the night of 19 December, say nothing was kept. The model path has already answered one real phone message (journal inbound 28, outbound 29, topic `model`, answered by `gemini-3-flash-preview` after two retired models fell through); the reply text was not recorded. If the model cannot be reached the reply says so; say that if it happens.
 
 ## 2:50 to 3:00. Close
 
 Back to the LEFT terminal: whatever the run reached. If it finished, point at the decision line; if it did not, say "it is still running, which is the point: it is a night job."
 Say, word for word:
-"Six real unattended hours, a chain that verifies, a gate that said no eighteen times. Not yet: an accepted change. The next step is to run, for real, the code that opens the pull request, so Sonar can judge a candidate."
+"On 19 December: six real unattended hours, a chain that verifies, a gate that said no eighteen times. Not yet: an accepted change. The next step is to run, for real, the code that opens the pull request, so Sonar can judge a candidate."
 
 ## Do not say
 
