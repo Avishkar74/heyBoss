@@ -15,7 +15,7 @@ const repoRoot = path.resolve(here, "..", "..");
 const T0 = "2026-12-19T22:00:00.000Z";
 const WINDOW = { since: "2026-12-19T22:00:00.000Z", until: "2026-12-20T07:00:00.000Z" };
 const HEAD = `ab12cd34ef56${"0".repeat(52)}`;
-const KINDS = ["run", "attestation", "chain", "calendar", "mail"];
+const KINDS = ["run", "attestation", "chain", "calendar", "mail", "source"];
 const temps = [];
 after(() => {
   for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
@@ -35,6 +35,8 @@ function resolves(line, fx) {
   if (kind === "chain") return ref === (fx.head ? fx.head.slice(0, 12) : "attestations.jsonl");
   if (kind === "calendar") return fx.calendarIds.has(ref);
   if (kind === "mail") return fx.mailIds.has(ref);
+  // A summary is about a source that was read, and only a summary may say so.
+  if (kind === "source") return line.summary === true && fx.okSources.has(ref);
   return false;
 }
 
@@ -96,6 +98,7 @@ function factsOf(report, sources = []) {
     head: report.integrity.chain.head,
     calendarIds: new Set(items("calendar").map(after("calendar:")).filter(Boolean)),
     mailIds: new Set(items("gmail").map(after("gmail:")).filter(Boolean)),
+    okSources: new Set(sources.filter((s) => s.status === "ok").map((s) => s.source)),
   };
 }
 
@@ -165,18 +168,30 @@ test("every line of every briefing has a known kind, a label and a ref that reso
   assert.ok(BUILT.length >= 2);
 });
 
-test("a section without items is absent; skipped gives nothing; failed gives only an unavailable entry", () => {
+test("a source that was read and is empty says so; one that was skipped or failed has no section and gives its reason", () => {
   const report = handReport();
   const base = brief(report, []);
   assert.deepEqual(ids(base), ["overnight"]);
   assert.deepEqual(base.unavailable, []);
 
   const empty = brief(report, [result("calendar", []), result("gmail", [])]);
-  assert.deepEqual(ids(empty), ["overnight"]);
+  assert.deepEqual(ids(empty), ["yourDay", "whileYouSlept", "overnight"]);
+  assert.deepEqual(textsOf(empty, "yourDay"), ["Nothing is scheduled in the next 24 hours."]);
+  assert.deepEqual(textsOf(empty, "whileYouSlept"), ["No messages arrived while you slept."]);
+  assert.deepEqual(sectionOf(empty, "yourDay").lines[0], { text: "Nothing is scheduled in the next 24 hours.", summary: true, source: { kind: "source", label: "Calendar", ref: "calendar" } });
+  assert.deepEqual(empty.unavailable, []);
+  // The same with no run in the window: the sources were still read.
+  assert.deepEqual(ids(brief(emptyReport(), [result("calendar", []), result("gmail", [])])), ["yourDay", "whileYouSlept"]);
 
   const skipped = brief(report, [result("calendar", [], "skipped", "not set up"), result("gmail", [], "skipped", "not set up")]);
   assert.deepEqual(ids(skipped), ["overnight"]);
-  assert.deepEqual(skipped.unavailable, []);
+  assert.deepEqual(skipped.unavailable, [
+    { kind: "calendar", status: "skipped", reason: "not set up" },
+    { kind: "mail", status: "skipped", reason: "not set up" },
+  ]);
+  assert.ok(renderBriefingText(skipped).includes("Calendar was not read: not set up.\nMail was not read: not set up.\n"));
+  const nothing = renderBriefingText(brief(emptyReport(), [result("calendar", [], "skipped", "not set up")]));
+  assert.match(nothing, /^Nothing was recorded for .*\nCalendar was not read: not set up\.\n$/);
 
   const failed = brief(report, [
     result("calendar", [], "failed", "calendar is down"),
@@ -184,8 +199,8 @@ test("a section without items is absent; skipped gives nothing; failed gives onl
   ]);
   assert.deepEqual(ids(failed), ["overnight"]);
   assert.deepEqual(failed.unavailable, [
-    { kind: "calendar", reason: "calendar is down" },
-    { kind: "mail", reason: "mail is down" },
+    { kind: "calendar", status: "failed", reason: "calendar is down" },
+    { kind: "mail", status: "failed", reason: "mail is down" },
   ]);
   const text = renderBriefingText(failed);
   assert.ok(text.includes("Calendar could not be read: calendar is down.\nMail could not be read: mail is down.\n"));
@@ -218,7 +233,11 @@ test("mail only: while you slept, highlights when the rule matches, and no your 
   const quiet = brief(emptyReport(), plain);
   assert.deepEqual(ids(quiet), ["whileYouSlept"]);
   assert.deepEqual(textsOf(quiet, "whileYouSlept"), ["3 messages while you slept.", "Ann: 2 messages", "Bob: 1 message"]);
-  assert.equal(sectionOf(quiet, "whileYouSlept").lines[0].source.ref, "m1");
+  // The total is a summary about the mailbox, not a message; the sender rows are not summaries.
+  assert.deepEqual(sectionOf(quiet, "whileYouSlept").lines.map((l) => [l.summary === true, l.source.kind, l.source.ref]), [[true, "source", "gmail"], [false, "mail", "m1"], [false, "mail", "m3"]]);
+  const capped = brief(emptyReport(), [{ ...plain[0], reason: "3 shown; 4 more not shown" }]);
+  assert.equal(textsOf(capped, "whileYouSlept")[0], "at least 3 messages while you slept.");
+  assert.equal(sectionOf(capped, "whileYouSlept").lines[0].summary, true);
 
   const loud = brief(emptyReport(), [result("gmail", [mail("m9", minute(5), "Pay <p@x.org>", "Invoice 7 — due friday")])]);
   assert.deepEqual(ids(loud), ["whileYouSlept", "highlights"]);

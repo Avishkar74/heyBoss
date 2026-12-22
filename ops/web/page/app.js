@@ -156,6 +156,9 @@
     { id: "overnight", title: "Overnight" },
   ];
 
+  // The sections each source fills. When a source was not read, its own note says why, and nothing claims the section is empty.
+  var SECTIONS_OF = { calendar: ["yourDay"], mail: ["whileYouSlept", "highlights"] };
+
   // What the page says for a section that has nothing in it: whole sentences, never the section titles strung together.
   var EMPTY_SENTENCE = {
     yourDay: "Nothing is recorded for your day.",
@@ -233,7 +236,7 @@
     var kind = isPlain(entry) ? entry.kind : "";
     var reason = isPlain(entry) && typeof entry.reason === "string" ? entry.reason : "";
     var name = kind === "mail" ? "Mail" : kind === "calendar" ? "Calendar" : String(kind);
-    return name + " could not be read: " + reason + ".";
+    return name + (isPlain(entry) && entry.status === "skipped" ? " was not read: " : " could not be read: ") + reason + ".";
   }
 
   // A plain object the card is drawn from. Nothing here is counted: every number is a value of the briefing.
@@ -244,9 +247,12 @@
     var rawSections = Array.isArray(b.sections) ? b.sections : [];
     var sections = [];
     var overnight = null;
+    var unread = (Array.isArray(b.unavailable) ? b.unavailable : []).filter(isPlain);
     rawSections.forEach(function (section) {
       if (!isPlain(section)) return;
       var lines = (Array.isArray(section.lines) ? section.lines : []).filter(isPlain).map(function (line) {
+        // A summary speaks for the whole section: it has no time and no single message or event behind it.
+        if (line.summary === true) return { summary: true, time: "", text: typeof line.text === "string" ? line.text : "", source: "" };
         var parts = splitTime(typeof line.text === "string" ? line.text : "");
         return { time: parts.time, text: parts.text, source: sourceText(line.source) };
       });
@@ -257,6 +263,9 @@
     });
     var present = {};
     sections.forEach(function (section) { present[section.id] = true; });
+    unread.forEach(function (entry) {
+      if (Object.prototype.hasOwnProperty.call(SECTIONS_OF, entry.kind)) SECTIONS_OF[entry.kind].forEach(function (id) { present[id] = true; });
+    });
     var missingIds = EXPECTED_SECTIONS.filter(function (entry) { return present[entry.id] !== true; }).map(function (entry) { return entry.id; });
     return {
       greeting: greetingFor(now),
@@ -266,7 +275,7 @@
       emptyNote: emptyNoteFor(missingIds),
       notComputed: overnight === null ? null : { count: overnight.count, words: wordsOf(overnight), detail: typeof overnight.detail === "string" ? overnight.detail : "" },
       sections: sections,
-      unavailable: (Array.isArray(b.unavailable) ? b.unavailable : []).filter(isPlain).map(unavailableText),
+      unavailable: unread.map(unavailableText),
       note: typeof b.note === "string" && b.note !== "" ? b.note : null,
     };
   }
@@ -331,6 +340,10 @@
     box.dataset.id = section.id;
     box.appendChild(make(doc, "h3", "section-title", section.title));
     section.lines.forEach(function (line) {
+      if (line.summary === true) box.appendChild(make(doc, "p", "section-lead", line.text));
+    });
+    section.lines.forEach(function (line) {
+      if (line.summary === true) return;
       var row = make(doc, "div", "line");
       row.appendChild(make(doc, "div", "key", line.time));
       var cell = make(doc, "div", "cell");
@@ -363,6 +376,11 @@
     return box;
   }
 
+  // One line for each source that was not read, with the reason.
+  function unavailableNotes(doc, v) {
+    return (Array.isArray(v.unavailable) ? v.unavailable : []).map(function (text) { return make(doc, "p", "fine muted", text); });
+  }
+
   // Builds the card with createElement and textContent only; `doc` is a parameter so tests can pass a small fake.
   function renderBriefing(doc, root, view) {
     var v = isPlain(view) ? view : {};
@@ -373,6 +391,7 @@
     nodes.push(line);
     if (v.empty) {
       nodes.push(emptyState(doc, NOTHING_RECORDED, EMPTY_WINDOW_DETAIL));
+      unavailableNotes(doc, v).forEach(function (note) { nodes.push(note); });
     } else {
       if (isPlain(v.notComputed)) nodes.push(notComputedBlock(doc, v.notComputed));
       if (typeof v.emptyNote === "string" && v.emptyNote !== "") nodes.push(emptyState(doc, v.emptyNote, ""));
@@ -381,9 +400,7 @@
         grid.appendChild(renderSection(doc, section));
       });
       nodes.push(grid);
-      (Array.isArray(v.unavailable) ? v.unavailable : []).forEach(function (text) {
-        nodes.push(make(doc, "p", "fine muted", text));
-      });
+      unavailableNotes(doc, v).forEach(function (note) { nodes.push(note); });
       if (typeof v.note === "string") nodes.push(make(doc, "p", "fine muted", v.note));
     }
     root.replaceChildren.apply(root, nodes);

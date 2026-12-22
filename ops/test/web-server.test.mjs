@@ -605,22 +605,24 @@ test("/api/briefing needs the cookie, and the body is the briefing itself with t
   assert.ok(logs.every((line) => !line.includes("call me") && !line.includes("Standup")));
 });
 
-test("/api/briefing: mail only has no your day; skipped gives no section; failed is only in unavailable", async () => {
+test("/api/briefing: mail only has no your day; read and empty says so; skipped and failed are only in unavailable", async () => {
   const mailOnly = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [MAIL_ITEM("Hello \u2014 hi")]), sourceResult("calendar", [], "skipped", "not configured")]) });
   const mail = JSON.parse((await briefingGet(mailOnly.port)).text);
   assert.deepEqual(mail.sections.map((s) => s.id), ["whileYouSlept"]);
-  assert.deepEqual(mail.unavailable, []);
+  assert.deepEqual(mail.unavailable, [{ kind: "calendar", status: "skipped", reason: "not configured" }]);
 
   const skipped = await boot({ runs: emptyRuns(), overnight: collectorOf([sourceResult("gmail", [], "skipped", "not configured"), sourceResult("calendar", [], "skipped", "not configured")]) });
   const none = JSON.parse((await briefingGet(skipped.port)).text);
   assert.deepEqual(none.sections, []);
+  assert.deepEqual(none.unavailable.map((entry) => [entry.kind, entry.status]), [["calendar", "skipped"], ["mail", "skipped"]]);
   assert.match(none.verdict.text, /^Nothing was recorded for /);
   assert.ok(skipped.logs.includes("web: briefing sections none"));
 
   const failing = await boot({ runs: nightRuns(), overnight: collectorOf([sourceResult("gmail", [], "failed", "gmail request failed"), sourceResult("calendar", [], "ok")]) });
   const failed = JSON.parse((await briefingGet(failing.port)).text);
-  assert.deepEqual(failed.sections.map((s) => s.id), ["overnight"]);
-  assert.deepEqual(failed.unavailable, [{ kind: "mail", reason: "gmail request failed" }]);
+  // The calendar was read and has no event: its section says so. The mail failed: no section, only the reason.
+  assert.deepEqual(failed.sections.map((s) => s.id), ["yourDay", "overnight"]);
+  assert.deepEqual(failed.unavailable, [{ kind: "mail", status: "failed", reason: "gmail request failed" }]);
 });
 
 test("/api/briefing: the access token and secrets in mail text never reach the response", async () => {

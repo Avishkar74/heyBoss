@@ -4,8 +4,13 @@
 // inputs is dropped rather than shown.
 //
 // Shape: { generatedAt, window, note, verdict: { text, tone },
-//          sections: [ { id, title, lines: [ { text, source: { kind, label, ref } } ], card? } ],
-//          unavailable: [ { kind, reason } ] }
+//          sections: [ { id, title, lines: [ { text, source: { kind, label, ref }, summary? } ], card? } ],
+//          unavailable: [ { kind, status: "failed" | "skipped", reason } ] }
+//
+// A line with `summary: true` speaks for the whole section (a total, or that there is nothing) and stands above
+// its rows. Its source kind is "source": the ref names the source that was read, not one message or event.
+// So a source that was read and is empty has a section that says so; one that was not read has no section and
+// is in `unavailable`, with the reason.
 //
 // The "overnight" section may carry `card`, the facts the Today page prints (it never computes a
 // count itself). It is data for the page only: renderBriefingText ignores it. It is omitted when all
@@ -347,11 +352,21 @@ function calendarText(event, clock) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// A line about everything a source returned: no single item is its source, the source itself is.
+const summaryLine = (text, label, name) => ({ text, summary: true, source: { kind: "source", label, ref: name } });
+const readAndEmpty = (result) => result?.status === "ok" && Array.isArray(result.items) && result.items.length === 0;
+
+function yourDay(events, result, clock) {
+  if (readAndEmpty(result)) return [summaryLine("Nothing is scheduled in the next 24 hours.", "Calendar", "calendar")];
+  return events.map((event) => ({ text: calendarText(event, clock), source: { kind: "calendar", label: "Calendar", ref: event.id } }));
+}
+
 function whileYouSlept(messages, result) {
+  if (readAndEmpty(result)) return [summaryLine("No messages arrived while you slept.", "Mail", "gmail")];
   if (messages.length === 0) return [];
   const mail = (text, ref) => ({ text, source: { kind: "mail", label: "Mail", ref } });
   const partial = /not shown/i.test(String(result?.reason ?? ""));
-  const lines = [mail(`${partial ? "at least " : ""}${plural(messages.length, "message")} while you slept.`, messages[0].id)];
+  const lines = [summaryLine(`${partial ? "at least " : ""}${plural(messages.length, "message")} while you slept.`, "Mail", "gmail")];
   const senders = new Map();
   for (const message of messages) {
     const key = message.sender.name.toLowerCase();
@@ -473,7 +488,9 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
   const unavailable = [];
   for (const [name, kind] of [["calendar", "calendar"], ["gmail", "mail"]]) {
     const result = resultOf(name);
-    if (result?.status === "failed") unavailable.push({ kind, reason: String(result.reason ?? "failed") });
+    if (result?.status === "failed" || result?.status === "skipped") {
+      unavailable.push({ kind, status: result.status, reason: String(result.reason ?? result.status) });
+    }
   }
 
   const runIds = knownRunIds(report);
@@ -490,7 +507,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
     {
       id: "yourDay",
       title: "Your day",
-      lines: events.map((event) => ({ text: calendarText(event, clock), source: { kind: "calendar", label: "Calendar", ref: event.id } })),
+      lines: yourDay(events, resultOf("calendar"), clock),
     },
     { id: "whileYouSlept", title: "While you slept", lines: whileYouSlept(messages, resultOf("gmail")) },
     { id: "highlights", title: "Highlights", lines: highlights(messages, events) },
@@ -505,6 +522,7 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
     ),
     calendar: new Set(events.map((event) => event.id)),
     mail: new Set(messages.map((message) => message.id)),
+    source: new Set(results.filter((entry) => entry.status === "ok").map((entry) => entry.source)),
   };
   const chainRef = typeof report?.integrity?.chain?.head === "string" && report.integrity.chain.head !== "" ? report.integrity.chain.head.slice(0, 12) : CHAIN_FILE;
   const resolves = ({ source }) => (source.kind === "chain" ? source.ref === chainRef : known[source.kind]?.has(source.ref) === true);
@@ -530,8 +548,12 @@ export function buildBriefing({ report, sources = report?.sources ?? [], timeZon
 
 const KIND_NAMES = { mail: "Mail", calendar: "Calendar" };
 
+// Why a source has no section: it was tried and failed, or it was not read at all.
+export const unavailableLine = (entry) =>
+  `${KIND_NAMES[entry.kind] ?? entry.kind} ${entry.status === "skipped" ? "was not read" : "could not be read"}: ${entry.reason}.`;
+
 // The text a person reads on a phone: the verdict, every section's lines, then the ask line.
-// Titles are printed only when there is more than one section. The empty case is its single line.
+// Titles are printed only when there is more than one section. The empty case is its verdict, and why a source was not read.
 export function renderBriefingText(briefing) {
   const sections = Array.isArray(briefing?.sections) ? briefing.sections : [];
   const lines = [String(briefing?.verdict?.text ?? "")];
@@ -541,10 +563,8 @@ export function renderBriefingText(briefing) {
       for (const line of section.lines) lines.push(line.text);
     }
     lines.push(ASK_LINE);
-    for (const entry of Array.isArray(briefing?.unavailable) ? briefing.unavailable : []) {
-      lines.push(`${KIND_NAMES[entry.kind] ?? entry.kind} could not be read: ${entry.reason}.`);
-    }
   }
+  for (const entry of Array.isArray(briefing?.unavailable) ? briefing.unavailable : []) lines.push(unavailableLine(entry));
   const text = `${lines.join("\n")}\n`;
   // The window note, when the report fell back to an earlier session or run, is a footnote.
   return typeof briefing?.note === "string" ? `${text.trimEnd()}\n\n${briefing.note}` : text;
