@@ -151,6 +151,7 @@ test("a build stopped by the limit attests no rejection", async () => {
   const attestFile = tmpFile();
   let calls = 0;
   const builder = createTirionBuilder({
+    home: repo, // any folder that exists, so the message does not depend on Tirion being installed here
     run: async () => {
       calls += 1;
       return { code: 1, stdout: "", stderr: "error: usage limit reached, resets at 5pm", timedOut: false };
