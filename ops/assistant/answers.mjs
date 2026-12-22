@@ -393,6 +393,20 @@ export function answerQuestion(question, report) {
   return `${topicAnswer(topic, report, MAX_ANSWER - report.note.length - 2)}\n\n${report.note}`;
 }
 
+const FACTS = [
+  ["What changed", "changed"],
+  ["What was rejected", "rejected"],
+  ["Why", "why"],
+  ["What went wrong", "wentWrong"],
+  ["What needs a person", "needsHuman"],
+  ["Integrity chain", "chain"],
+];
+
+/** The report's own answer to each usual question, one labelled line each: what the model answers from. */
+export function reportFacts(report) {
+  return FACTS.map(([label, topic]) => `${label}: ${topicAnswer(topic, report, MAX_ANSWER)}`).join("\n");
+}
+
 function topicAnswer(topic, report, max) {
   if (topic === "chain") return cut(chainLine(report), max);
   if (topic === "why") return why(report, runIdsOf(report), max);

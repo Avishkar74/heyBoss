@@ -153,9 +153,12 @@ test("a detail renders its verdict, tiles, changes, checks, passed names and pro
 
   const changes = nodesWith(root, "change");
   assert.deepEqual(changes.map((row) => nodesWith(row, "key")[0].own), ["DOC", "DEPENDENCY", "PACKAGE", "SKIPPED"]);
-  assert.equal(classes(changes[0].children[0]).includes("key"), true, "the key comes before the body");
+  // Each change is a closed row: the key, the title and the outcome on the line, the rest inside.
+  assert.ok(changes.every((row) => row.tag === "details" && row.attrs.open === undefined));
+  assert.deepEqual(changes[0].children.map((n) => n.tag), ["summary", "div"]);
+  assert.deepEqual(changes[0].children[0].children.map((n) => n.className), ["key", "change-title", "change-outcome"]);
   assert.deepEqual(changes.map((row) => nodesWith(row, "word")[0].own), ["Kept", "Discarded", "Kept", "Examined, not attempted"]);
-  assert.deepEqual(changes[0].children[1].children.map((n) => n.className.split(" ")[0]), ["change-title", "change-outcome", "change-summary", "change-size"]);
+  assert.deepEqual(changes[0].children[1].children.map((n) => n.className.split(" ")[0]), ["change-summary", "change-size"]);
   assert.equal(nodesWith(changes[3], "change-size").length, 0, "a skipped group has no size line");
   assert.equal(nodesWith(changes[0], "change-summary")[0].own, "the gate passed");
 
@@ -169,13 +172,15 @@ test("a detail renders its verdict, tiles, changes, checks, passed names and pro
     ["\u25cc", "chore-checks", "Not recorded"],
   ]);
   assert.equal(new Set(rows.map((r) => r[0])).size, 3, "three distinct shapes");
-  const details = checks.children.find((node) => node.tag === "details");
+  const details = nodesWith(checks, "passed-checks")[0];
+  assert.equal(details.tag, "details");
   assert.equal(details.children[0].tag, "summary");
-  assert.equal(details.children[0].own, "Passed checks");
+  assert.equal(details.children[0].children[0].own, "Passed checks");
+  assert.deepEqual(nodesWith(checks, "attention-result").map((n) => n.own), ["Not computed", "Not computed", "Failed", "Skipped"]);
   assert.deepEqual(nodesWith(details, "passed-list")[0].children.map((li) => li.own), ["scope", "tests"]);
 
   const [proof] = nodesWith(root, "region").filter((n) => n.dataset.region === "proof");
-  assert.deepEqual(proof.children.filter((n) => n.tag === "h4").map((n) => n.own), ["What the chain proves", "What it does not prove"]);
+  assert.deepEqual(nodesWith(proof, "fold-title").map((n) => n.own), ["What the chain proves", "What it does not prove", "Run details"]);
   assert.equal(nodesWith(proof, "proves")[0].own, detail.proof.proves);
   assert.equal(nodesWith(proof, "does-not-prove")[0].own, detail.proof.doesNotProve);
   const dl = nodesWith(proof, "facts")[0];
@@ -195,6 +200,21 @@ test("a detail renders its verdict, tiles, changes, checks, passed names and pro
     const other = nodesWith(drawDetail(fixture({}, { chain: { state, records: 4, text: "x" } })), "chain")[0];
     assert.equal(other.children[0].own, mark);
   }
+});
+
+test("the same check many times is one closed row that opens to every record; a different result keeps its own row", () => {
+  const base = fixture();
+  const attention = [];
+  for (let i = 1; i <= 18; i += 1) attention.push({ name: "static-analysis", result: "NOT COMPUTED", evidence: `no analysis for c${i}` });
+  attention.push({ name: "static-analysis", result: "FAIL", evidence: "2 new issues" });
+  const root = drawDetail({ ...base, checks: { ...base.checks, attention } });
+  const rows = nodesWith(root, "attention");
+  assert.equal(rows.length, 2, "a failure is never folded into the not-computed row");
+  assert.ok(rows.every((row) => row.tag === "details" && row.attrs.open === undefined));
+  assert.equal(nodesWith(rows[0], "fold-count")[0].own, "18 times");
+  assert.deepEqual(nodesWith(rows[0], "attention-evidence").map((n) => n.own), attention.slice(0, 18).map((a) => a.evidence), "every record, in order");
+  assert.equal(nodesWith(rows[1], "attention-result")[0].own, "Failed");
+  assert.equal(nodesWith(rows[1], "fold-count").length, 0);
 });
 
 test("the pull request card: the none line has no buttons; a pull request gives both, the first only for https", () => {
@@ -339,11 +359,12 @@ test("CSS facts: list width, no two columns on the phone, key column, pills, bac
   assert.match(phone, /\.reports-grid\[data-mode="detail"\] \.reports-list-col\s*\{\s*display:\s*none/);
   assert.match(desktop, /\.back\s*\{\s*display:\s*none/);
 
-  assert.match(rule(".changes-grid"), /grid-template-columns:\s*fit-content\(33%\) minmax\(0, 1fr\)/);
-  assert.match(rule(".change .key"), /overflow-wrap:\s*anywhere/);
+  assert.match(rule(".fold .key"), /overflow-wrap:\s*anywhere/);
+  assert.match(rule(".fold > summary"), /flex-wrap:\s*wrap/);
+  assert.match(rule(".fold > summary"), /min-height:\s*44px/);
   assert.match(rule(".facts"), /grid-template-columns:\s*fit-content\(33%\)/);
   // No fixed-width key column: a key column is never a bare px or em width.
-  for (const r of ruleMap().filter((x) => /changes-grid|facts|\.change/.test(x.selector))) assert.doesNotMatch(r.body, /grid-template-columns:\s*\d+(?:px|em)\s/, r.selector);
+  for (const r of ruleMap().filter((x) => /facts|\.change|\.fold/.test(x.selector))) assert.doesNotMatch(r.body, /grid-template-columns:\s*\d+(?:px|em)\s/, r.selector);
 
   assert.ok(ruleMap().filter((r) => /pill/.test(r.selector)).length >= 4);
   for (const r of ruleMap().filter((x) => /pill/.test(x.selector))) assert.doesNotMatch(r.body, /height|nowrap|ellipsis|overflow:\s*hidden/, r.selector);

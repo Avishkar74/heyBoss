@@ -77,7 +77,7 @@
   // Small print under the chat heading.
   function formatModelNote(status) {
     if (!status || typeof status !== "object") return "Status is not available: the server did not report its state, so it is not known whether model answers are on.";
-    return status.modelPath ? "" : "Model answers are off, so replies come straight from the night report.";
+    return status.modelPath ? "" : "Model answers are off: no Gemini key is set up, so questions cannot be answered.";
   }
 
   // The chat reply is { topic, text, note, speech, model }; the note is shown beneath the text, only when it is a non-empty string.
@@ -215,7 +215,9 @@
       var parts = [String(checks.passed) + " passed"];
       if (Number(checks.failed) > 0) parts.push(String(checks.failed) + " failed");
       if (Number(checks.notComputed) > 0) parts.push(String(checks.notComputed) + " not computed");
-      out.checks = { text: parts.join(", ") };
+      // The design's pill colours: green when every check passed, amber when some were not computed, plain when one failed.
+      var tone = Number(checks.failed) > 0 ? "" : Number(checks.notComputed) > 0 ? "warn" : "ok";
+      out.checks = { text: parts.join(", "), tone: tone };
     }
     return out;
   }
@@ -328,12 +330,21 @@
     var box = make(doc, "section", section.id === "overnight" ? "section overnight" : "section");
     box.dataset.id = section.id;
     box.appendChild(make(doc, "h3", "section-title", section.title));
+    section.lines.forEach(function (line) {
+      var row = make(doc, "div", "line");
+      row.appendChild(make(doc, "div", "key", line.time));
+      var cell = make(doc, "div", "cell");
+      cell.appendChild(make(doc, "p", "text", line.text));
+      cell.appendChild(make(doc, "p", "src", line.source));
+      row.appendChild(cell);
+      box.appendChild(row);
+    });
     if (section.id === "overnight") {
       var card = section.card;
       if (card !== null && (card.pullRequest !== null || card.checks !== null)) {
         var pills = make(doc, "div", "pills");
-        if (card.pullRequest !== null) pills.appendChild(make(doc, "span", "pill", card.pullRequest.text));
-        if (card.checks !== null) pills.appendChild(make(doc, "span", "pill", card.checks.text));
+        if (card.pullRequest !== null) pills.appendChild(make(doc, "span", "pill info", card.pullRequest.text));
+        if (card.checks !== null) pills.appendChild(make(doc, "span", card.checks.tone ? "pill " + card.checks.tone : "pill", card.checks.text));
         box.appendChild(pills);
       }
       var actions = make(doc, "div", "section-actions");
@@ -349,15 +360,6 @@
       actions.appendChild(full);
       box.appendChild(actions);
     }
-    section.lines.forEach(function (line) {
-      var row = make(doc, "div", "line");
-      row.appendChild(make(doc, "div", "key", line.time));
-      var cell = make(doc, "div", "cell");
-      cell.appendChild(make(doc, "p", "text", line.text));
-      cell.appendChild(make(doc, "p", "src", line.source));
-      row.appendChild(cell);
-      box.appendChild(row);
-    });
     return box;
   }
 
@@ -401,6 +403,7 @@
     skipped: { word: "Examined, not attempted", mark: "\u25cc" },
   };
   var RESULT_MARKS = { "NOT COMPUTED": "\u25a0", FAIL: "\u2715", SKIPPED: "\u25cc" };
+  var RESULT_WORDS = { "NOT COMPUTED": "Not computed", FAIL: "Failed", SKIPPED: "Skipped" };
   var CHAIN_MARKS = { verified: "\u2713", unanchored: "\u25cb", broken: "\u2715" };
 
   function asText(value) {
@@ -487,9 +490,9 @@
     var nc = isPlain(d.notComputed) ? d.notComputed : null;
     var state = has(CHAIN_MARKS, chain.state) ? chain.state : "unanchored";
     var tone = verdict.tone === "good" || verdict.tone === "bad" || verdict.tone === "warn" ? verdict.tone : "neutral";
-    var pills = [{ text: String(checks.passed) + " passed" }];
+    var pills = [{ text: String(checks.passed) + " passed", tone: "ok" }];
     if (Number(checks.failed) > 0) pills.push({ text: String(checks.failed) + " failed" });
-    if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed" });
+    if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed", tone: "warn" });
     if (Number(checks.skipped) > 0) pills.push({ text: String(checks.skipped) + " skipped" });
     return {
       id: String(d.id),
@@ -526,6 +529,7 @@
         return {
           mark: has(RESULT_MARKS, item.result) ? RESULT_MARKS[item.result] : "\u25cc",
           result: asText(item.result),
+          word: has(RESULT_WORDS, item.result) ? RESULT_WORDS[item.result] : asText(item.result),
           name: asText(item.name),
           evidence: typeof item.evidence === "string" && item.evidence !== "" ? item.evidence : "Not recorded",
         };
@@ -600,64 +604,109 @@
     return changes;
   }
 
+  // One closed row that opens: the parts of its summary line, then whatever is put inside it.
+  function fold(doc, className, parts) {
+    var box = make(doc, "details", "fold " + className);
+    var line = make(doc, "summary", "");
+    parts.forEach(function (part) { line.appendChild(part); });
+    box.appendChild(line);
+    return box;
+  }
+
+  // Records that say the same thing share one row, in the order they first appear. Nothing is dropped: the row
+  // opens to every record, and its number is the records listed under it.
+  function grouped(items, keyOf) {
+    var byKey = new Map();
+    items.forEach(function (item) {
+      var key = keyOf(item);
+      if (!byKey.has(key)) byKey.set(key, { first: item, items: [], count: 0 });
+      var group = byKey.get(key);
+      group.items.push(item);
+      group.count += 1;
+    });
+    return Array.from(byKey.values());
+  }
+
+  function outcomeChip(doc, change) {
+    var outcome = make(doc, "span", "change-outcome");
+    var mark = make(doc, "span", "mark", change.mark);
+    mark.setAttribute("aria-hidden", "true");
+    outcome.appendChild(mark);
+    outcome.appendChild(make(doc, "span", "word", change.outcome));
+    return outcome;
+  }
+
+  function changeBody(doc, change) {
+    var body = make(doc, "div", "change-body");
+    body.appendChild(make(doc, "p", "change-summary", change.summary));
+    if (change.reason !== "" && change.reason !== change.summary) {
+      var raw = make(doc, "details", "raw");
+      raw.appendChild(make(doc, "summary", "", "The checker's own words"));
+      raw.appendChild(make(doc, "p", "change-reason fine muted", change.reason));
+      body.appendChild(raw);
+    }
+    if (change.size !== "") body.appendChild(make(doc, "p", "change-size fine muted", change.size));
+    return body;
+  }
+
   function renderChanges(doc, v) {
     var box = region(doc, "changes", "What changed");
     if (v.changes[0] === undefined) {
       box.appendChild(make(doc, "p", "empty-state", "No change was recorded for this night."));
       return box;
     }
-    var grid = make(doc, "div", "changes-grid");
-    v.changes.forEach(function (change) {
-      var row = make(doc, "div", "change");
-      row.appendChild(make(doc, "span", "key", change.key));
-      var body = make(doc, "div", "change-body");
-      body.appendChild(make(doc, "p", "change-title", change.title));
-      if (change.attempt !== "") body.appendChild(make(doc, "p", "change-attempt fine muted", change.attempt));
-      var outcome = make(doc, "p", "change-outcome");
-      var mark = make(doc, "span", "mark", change.mark);
-      mark.setAttribute("aria-hidden", "true");
-      outcome.appendChild(mark);
-      outcome.appendChild(make(doc, "span", "word", change.outcome));
-      body.appendChild(outcome);
-      body.appendChild(make(doc, "p", "change-summary", change.summary));
-      if (change.reason !== "" && change.reason !== change.summary) {
-        var raw = make(doc, "details", "raw");
-        raw.appendChild(make(doc, "summary", "", "The checker's own words"));
-        raw.appendChild(make(doc, "p", "change-reason fine muted", change.reason));
-        body.appendChild(raw);
+    var list = make(doc, "div", "folds");
+    grouped(v.changes, function (change) { return change.key + "\n" + change.title + "\n" + change.outcome; }).forEach(function (group) {
+      var first = group.first;
+      var parts = [make(doc, "span", "key", first.key), make(doc, "span", "change-title", first.title), outcomeChip(doc, first)];
+      if (group.count > 1) {
+        var all = fold(doc, "change-group", parts.concat([make(doc, "span", "fold-count", group.count + " attempts")]));
+        var inside = make(doc, "div", "fold-body");
+        group.items.forEach(function (change) {
+          var one = fold(doc, "change", [make(doc, "span", "change-attempt", change.attempt)]);
+          one.appendChild(changeBody(doc, change));
+          inside.appendChild(one);
+        });
+        all.appendChild(inside);
+        list.appendChild(all);
+        return;
       }
-      if (change.size !== "") body.appendChild(make(doc, "p", "change-size fine muted", change.size));
-      row.appendChild(body);
-      grid.appendChild(row);
+      if (first.attempt !== "") parts.push(make(doc, "span", "change-attempt", first.attempt));
+      var single = fold(doc, "change", parts);
+      single.appendChild(changeBody(doc, first));
+      list.appendChild(single);
     });
-    box.appendChild(grid);
+    box.appendChild(list);
     return box;
   }
 
   function renderChecks(doc, v) {
     var box = region(doc, "checks", "Checks");
     var pills = make(doc, "div", "pills");
-    v.pills.forEach(function (pill) { pills.appendChild(make(doc, "span", "pill", pill.text)); });
+    v.pills.forEach(function (pill) { pills.appendChild(make(doc, "span", pill.tone ? "pill " + pill.tone : "pill", pill.text)); });
     box.appendChild(pills);
-    v.attention.forEach(function (item) {
-      var row = make(doc, "div", "attention");
-      var mark = make(doc, "span", "mark", item.mark);
-      mark.setAttribute("aria-label", item.result);
-      row.appendChild(mark);
-      var text = make(doc, "div", "attention-text");
-      text.appendChild(make(doc, "p", "attention-name", item.name));
-      text.appendChild(make(doc, "p", "attention-evidence fine muted", item.evidence));
-      row.appendChild(text);
-      box.appendChild(row);
+    var list = make(doc, "div", "folds");
+    grouped(v.attention, function (item) { return item.name + "\n" + item.result; }).forEach(function (group) {
+      var first = group.first;
+      var mark = make(doc, "span", "mark", first.mark);
+      mark.setAttribute("aria-hidden", "true");
+      var parts = [mark, make(doc, "span", "attention-name", first.name), make(doc, "span", "attention-result", first.word)];
+      if (group.count > 1) parts.push(make(doc, "span", "fold-count", group.count + " times"));
+      var row = fold(doc, "attention", parts);
+      row.dataset.result = first.result;
+      var inside = make(doc, "div", "fold-body");
+      group.items.forEach(function (item) { inside.appendChild(make(doc, "p", "attention-evidence", item.evidence)); });
+      row.appendChild(inside);
+      list.appendChild(row);
     });
     if (v.passedNames[0] !== undefined) {
-      var details = make(doc, "details", "passed-checks");
-      details.appendChild(make(doc, "summary", "", v.passedLabel));
-      var list = make(doc, "ul", "passed-list");
-      v.passedNames.forEach(function (name) { list.appendChild(make(doc, "li", "", name)); });
-      details.appendChild(list);
-      box.appendChild(details);
+      var details = fold(doc, "passed-checks", [make(doc, "span", "fold-title", v.passedLabel)]);
+      var names = make(doc, "ul", "passed-list");
+      v.passedNames.forEach(function (name) { names.appendChild(make(doc, "li", "", name)); });
+      details.appendChild(names);
+      list.appendChild(details);
     }
+    box.appendChild(list);
     return box;
   }
 
@@ -687,16 +736,21 @@
 
   function renderProof(doc, v) {
     var box = region(doc, "proof", "Proof");
-    box.appendChild(make(doc, "h4", "sub", "What the chain proves"));
-    box.appendChild(make(doc, "p", "proves", v.proof.proves));
-    box.appendChild(make(doc, "h4", "sub", "What it does not prove"));
-    box.appendChild(make(doc, "p", "does-not-prove", v.proof.doesNotProve));
+    var list = make(doc, "div", "folds");
+    var add = function (title, content) {
+      var row = fold(doc, "proof-row", [make(doc, "span", "fold-title", title)]);
+      row.appendChild(content);
+      list.appendChild(row);
+    };
+    add("What the chain proves", make(doc, "p", "proves", v.proof.proves));
+    add("What it does not prove", make(doc, "p", "does-not-prove", v.proof.doesNotProve));
     var facts = make(doc, "dl", "facts");
     v.proof.facts.forEach(function (fact) {
       facts.appendChild(make(doc, "dt", "", fact.key));
       facts.appendChild(make(doc, "dd", "", fact.value));
     });
-    box.appendChild(facts);
+    add("Run details", facts);
+    box.appendChild(list);
     box.appendChild(make(doc, "p", "")).appendChild(fullRecordLink(doc, "", "Open the full record"));
     return box;
   }
@@ -781,9 +835,6 @@
   var sendButton = $("send");
   var micButton = $("mic");
   var micNote = $("mic-note");
-  var speakBox = $("speak");
-  var stopButton = $("stop");
-  var speakNote = $("speak-note");
 
   var support = speechSupport(window);
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -791,7 +842,6 @@
   var busy = false;
   var listening = false;
   var recognition = null;
-  var autoEnabled = false;
 
   function render() {
     var nodes = messages.map(function (m) {
@@ -830,6 +880,8 @@
       nodes.push(wait);
     }
     log.replaceChildren.apply(log, nodes);
+    // The newest message is the one in view, as in the design's thread.
+    log.scrollTop = log.scrollHeight;
   }
 
   // ---- answer panel (inside the dock, always in view) ----
@@ -885,25 +937,39 @@
     }
   }
 
+  // Reads the briefing or a spoken question's reply. While it reads, the Listen button is the one that stops it.
   function speak(text) {
     if (!support.synthesis || typeof window.SpeechSynthesisUtterance !== "function" || !text) return;
     try {
       window.speechSynthesis.cancel();
-      setReading(false);
       var utterance = new window.SpeechSynthesisUtterance(String(text));
       utterance.lang = navigator.language || "en-US";
+      var finish = function () {
+        if (currentUtterance === utterance) {
+          currentUtterance = null;
+          setReading(false);
+        }
+      };
+      utterance.onend = finish;
+      utterance.onerror = finish;
+      currentUtterance = utterance;
+      setReading(true);
       window.speechSynthesis.speak(utterance);
     } catch (error) {
       // Voice output is optional.
+      currentUtterance = null;
+      setReading(false);
     }
   }
 
   // ---- chat -------------------------------------------------------------------------
+  // The answered turns of this page's conversation, sent with each question so that follow-ups make sense.
+  var turns = [];
+
   async function ask(question, viaVoice) {
     if (busy) return;
     var text = String(question || "").trim();
     if (text === "") return;
-    if (speakBox.checked) warmUp();
     addMessage("you", text);
     showAnswer({ status: "thinking", question: text });
     setBusy(true);
@@ -914,7 +980,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: text }),
+        body: JSON.stringify({ question: text, history: turns }),
       });
       if (res.ok) reply = await res.json();
       else failure = httpErrorMessage(res.status);
@@ -933,13 +999,11 @@
     }
     input.value = "";
     var parts = splitReply(reply);
+    if (reply.model === "answered") turns = turns.concat([{ question: text, answer: parts.text }]).slice(-8);
     addMessage("bot", parts.text, parts.note);
     showAnswer({ status: "answered", question: text, text: parts.text, note: parts.note });
-    if (viaVoice && !autoEnabled && support.synthesis) {
-      autoEnabled = true;
-      speakBox.checked = true;
-    }
-    if (speakBox.checked && typeof reply.speech === "string") speak(reply.speech);
+    // A spoken question gets a spoken reply; a typed one is answered on screen only.
+    if (viaVoice && typeof reply.speech === "string") speak(reply.speech);
   }
 
   form.addEventListener("submit", function (event) {
@@ -947,17 +1011,13 @@
     ask(input.value, false);
   });
 
-  Array.prototype.forEach.call(document.querySelectorAll("button.suggest"), function (button) {
-    button.addEventListener("click", function () {
-      input.value = button.textContent;
-      ask(button.textContent, false);
-    });
-  });
-
   // ---- microphone ----------------------------------------------------------------------
   function setMicState() {
     micButton.setAttribute("aria-pressed", listening ? "true" : "false");
-    micButton.textContent = listening ? "Listening, tap to stop" : "Microphone";
+    // Only the words change; the icon beside them stays.
+    var micLabel = listening ? "Listening, tap to stop" : "Microphone";
+    $("mic-text").textContent = micLabel;
+    micButton.setAttribute("title", micLabel);
   }
 
   function startListening() {
@@ -1013,14 +1073,6 @@
     micNote.textContent = "Voice input is not available in this browser; type instead";
   }
 
-  if (support.synthesis) {
-    stopButton.addEventListener("click", stopSpeaking);
-  } else {
-    speakBox.disabled = true;
-    stopButton.disabled = true;
-    speakNote.textContent = "Voice output is not available in this browser; read the answers on screen";
-  }
-
   // ---- status ----------------------------------------------------------------
   var lastStatus = null;
 
@@ -1051,7 +1103,7 @@
   function applyTheme(theme) {
     root.dataset.theme = theme;
     var next = nextTheme(theme);
-    themeButton.textContent = next === "dark" ? "Dark" : "Light";
+    $("theme-text").textContent = next === "dark" ? "Dark" : "Light";
     themeButton.setAttribute("title", "Switch to the " + next + " theme");
   }
 
@@ -1089,7 +1141,6 @@
     // A hash that already names this tab ("#reports/<id>") is left alone.
     if (writeHash && tabFromHash(location.hash) !== selected) location.hash = "#" + selected;
     if (selected === "reports") syncReports();
-    else updateFade();
   }
 
   Array.prototype.forEach.call(tabButtons, function (button) {
@@ -1217,16 +1268,6 @@
   });
   if (wide && typeof wide.addEventListener === "function") wide.addEventListener("change", syncReports);
 
-  // ---- suggestion chips: the fade at the right edge goes away at the end of the row ----
-  var chipsRow = document.querySelector(".chips");
-  var chipsWrap = document.querySelector(".chips-wrap");
-
-  function updateFade() {
-    var atEnd = chipsRow.scrollWidth - chipsRow.scrollLeft - chipsRow.clientWidth <= 2;
-    chipsWrap.dataset.atEnd = atEnd ? "true" : "false";
-  }
-  chipsRow.addEventListener("scroll", updateFade);
-  window.addEventListener("resize", updateFade);
 
   // ---- the briefing ----
   var briefingBody = $("briefing-body");
@@ -1263,25 +1304,7 @@
       return;
     }
     if (lastBriefing === null) return;
-    try {
-      window.speechSynthesis.cancel();
-      var utterance = new window.SpeechSynthesisUtterance(briefingSpeech(lastBriefing));
-      utterance.lang = navigator.language || "en-US";
-      var finish = function () {
-        if (currentUtterance === utterance) {
-          currentUtterance = null;
-          setReading(false);
-        }
-      };
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      currentUtterance = utterance;
-      setReading(true);
-      window.speechSynthesis.speak(utterance);
-    } catch (error) {
-      currentUtterance = null;
-      setReading(false);
-    }
+    speak(briefingSpeech(lastBriefing));
   }
 
   function showState(text, retry) {
@@ -1350,7 +1373,6 @@
 
   dateLine.textContent = formatDay();
   selectTab(tabFromHash(location.hash), false);
-  updateFade();
   setMicState();
   render();
   loadStatus();

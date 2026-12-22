@@ -4,14 +4,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { answerQuestion } from "../assistant/answers.mjs";
-import { HELP_TEXT, NOT_FOLLOWED, respond } from "../assistant/respond.mjs";
+import { reportFacts } from "../assistant/answers.mjs";
+import { HELP_TEXT, NO_ANSWER, NO_KEY, NO_MODEL, respond } from "../assistant/respond.mjs";
 import * as listener from "../assistant/telegram-listener.mjs";
 import { buildMorningReport } from "../report/morning.mjs";
 
 const KEY = ["fake", "gemini", "k".repeat(24)].join("-");
 const ENVIRONMENT = { NIGHTSHIFT_GEMINI_API_KEY: KEY, NIGHTSHIFT_GEMINI_MODEL: "test-model" };
-const FALLBACK = `${NOT_FOLLOWED}${HELP_TEXT}`;
 const NOW = "2026-12-20T13:00:00.000Z";
 
 const temps = [];
@@ -27,18 +26,36 @@ function emptyReport() {
 
 const says = (text) => async () => ({ status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] }) });
 
-test("a deterministic question is answered by answerQuestion, without the model", async () => {
+test("every question goes to the model: a greeting and each usual topic too, and the reply is the model's own", async () => {
   const report = emptyReport();
-  let calls = 0;
-  const fetch = async () => {
-    calls += 1;
-    throw new Error("must not be called");
+  for (const question of ["hi", "status", "what happened?", "what was rejected?", "why?", "what went wrong?", "what needs a human?", "what changed?", "did the chain verify?"]) {
+    const bodies = [];
+    const fetch = async (url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return says("Nothing ran.")();
+    };
+    const result = await respond({ text: question, report, env: ENVIRONMENT, fetch });
+    assert.deepEqual([result.topic, result.model, result.text], ["model", "answered", "Nothing ran."], question);
+    assert.equal(bodies.length, 1);
+    // The checked facts are the model's source, not a reply of their own.
+    assert.ok(bodies[0].systemInstruction.parts[0].text.includes(`\n\nREPORT\n${reportFacts(report)}\n\n`));
+    assert.deepEqual(bodies[0].contents, [{ role: "user", parts: [{ text: question }] }]);
+  }
+});
+
+test("a refused reply is asked for once more with the reason, and the second one is used when it holds", async () => {
+  const bodies = [];
+  const logs = [];
+  const fetch = async (url, init) => {
+    bodies.push(init.body);
+    return says(bodies.length === 1 ? "There were 21 runs." : "Nothing ran.")();
   };
-  const result = await respond({ text: "what was rejected?", report, env: ENVIRONMENT, fetch });
-  assert.equal(result.text, answerQuestion("what was rejected?", report));
-  assert.notEqual(result.topic, "model");
-  assert.equal("model" in result, false);
-  assert.equal(calls, 0);
+  const result = await respond({ text: "how many runs", report: emptyReport(), env: ENVIRONMENT, fetch, log: (line) => logs.push(line), logged: new Set() });
+  assert.deepEqual([result.model, result.text], ["answered", "Nothing ran."]);
+  assert.equal(bodies.length, 2);
+  assert.doesNotMatch(bodies[0], /Note to you/);
+  assert.match(bodies[1], /Note to you, not from the developer: .*a number that is not in the REPORT/);
+  assert.deepEqual(logs, ["assistant: model reply refused (number), asked once more", "assistant: model test-model"]);
 });
 
 test("a grounded model reply is returned as topic model", async () => {
@@ -50,22 +67,65 @@ test("a grounded model reply is returned as topic model", async () => {
   assert.equal(result.modelName, "test-model");
 });
 
-test("an ungrounded model reply is discarded in favour of the help text", async () => {
-  const result = await respond({ text: "what is the weather", report: emptyReport(), env: ENVIRONMENT, fetch: says("It was sunny with a high of 21 degrees.") });
-  assert.equal(result.topic, "unknown");
-  assert.equal(result.text, FALLBACK);
-  assert.equal(result.model, "discarded");
-  assert.equal(typeof result.modelReason, "string");
+test("a reply that stays ungrounded is never shown, and nothing canned about the run takes its place", async () => {
+  let calls = 0;
+  const fetch = async () => {
+    calls += 1;
+    return says("It was sunny with a high of 21 degrees.")();
+  };
+  const result = await respond({ text: "what is the weather", report: emptyReport(), env: ENVIRONMENT, fetch });
+  assert.deepEqual([result.topic, result.text, result.model, result.modelReason], ["unknown", NO_ANSWER, "discarded", "number"]);
+  assert.equal(calls, 2, "one retry, no more");
 });
 
-test("without a key the help text is returned and no request is made", async () => {
+const talks = (reply, aboutRun) => says(JSON.stringify({ about_run: aboutRun, reply }));
+const NOTED = { note: "Showing the most recent run, r1, at 2026-12-19 02:15 UTC; nothing ran in the last overnight window." };
+
+test("the conversation so far goes with the message, as turns, and only its last eight", async () => {
+  let body;
+  const fetch = async (url, init) => {
+    body = JSON.parse(init.body);
+    return talks("Your name is Sam.", false)();
+  };
+  const history = [{ question: "My name is Sam", answer: "Nice to meet you, Sam." }];
+  const result = await respond({ text: "what's my name?", report: emptyReport(), history, env: ENVIRONMENT, fetch });
+  assert.equal(result.text, "Your name is Sam.");
+  assert.deepEqual(body.contents.map((c) => [c.role, c.parts[0].text]), [["user", "My name is Sam"], ["model", "Nice to meet you, Sam."], ["user", "what's my name?"]]);
+  const long = [...Array(20).keys()].map((i) => ({ question: `q${i}`, answer: "a".repeat(5000) }));
+  await respond({ text: "x", report: emptyReport(), history: [...long, { question: "no answer" }, null, "text"], env: ENVIRONMENT, fetch });
+  assert.equal(body.contents.length, 17);
+  assert.equal(body.contents[0].parts[0].text, "q12");
+  assert.ok(body.contents.every((c) => c.parts[0].text.length <= 700));
+});
+
+test("conversation is not held to the report and carries no report note", async () => {
+  const report = { ...emptyReport(), ...NOTED };
+  const result = await respond({ text: "what is 12 times 12?", report, env: ENVIRONMENT, fetch: talks("12 times 12 is 144.", false) });
+  assert.deepEqual([result.model, result.text], ["answered", "12 times 12 is 144."]);
+});
+
+test("a reply or a question about the run is held to the report even when the model calls it conversation", async () => {
+  for (const [text, reply] of [["how was it?", "The agent finished 21 runs."], ["how many runs were rejected?", "It was 21."], ["how many?", "The gate refused 21."]]) {
+    const result = await respond({ text, report: emptyReport(), env: ENVIRONMENT, fetch: talks(reply, false) });
+    assert.deepEqual([result.model, result.modelReason, result.text], ["discarded", "number", NO_ANSWER], reply);
+  }
+});
+
+test("a reply marked as about the run is held to the report whatever its words are, and carries the note", async () => {
+  const report = { ...emptyReport(), ...NOTED };
+  assert.equal((await respond({ text: "how many?", report, env: ENVIRONMENT, fetch: talks("It was 21.", true) })).model, "discarded");
+  const held = await respond({ text: "and?", report, env: ENVIRONMENT, fetch: talks("Nothing ran.", true) });
+  assert.equal(held.text, `Nothing ran.\n\n${report.note}`);
+});
+
+test("without a key the reply says so and no request is made", async () => {
   let calls = 0;
   const fetch = async () => {
     calls += 1;
     throw new Error("must not be called");
   };
-  const result = await respond({ text: "asdf", report: emptyReport(), env: {}, fetch });
-  assert.deepEqual(result, { topic: "unknown", text: FALLBACK, model: "absent" });
+  const result = await respond({ text: "what was rejected?", report: emptyReport(), env: {}, fetch });
+  assert.deepEqual(result, { topic: "unknown", text: NO_KEY, model: "absent" });
   assert.equal(calls, 0);
 });
 
@@ -73,13 +133,13 @@ test("a fetch that never settles fails within the injected timeout", async () =>
   const started = Date.now();
   const result = await respond({ text: "asdf", report: emptyReport(), env: ENVIRONMENT, fetch: () => new Promise(() => {}), timeoutMs: 50 });
   assert.equal(result.model, "failed");
-  assert.equal(result.text, FALLBACK);
+  assert.equal(result.text, NO_MODEL);
   assert.ok(Date.now() - started < 5000);
 });
 
-test("a fallback report's note closes a deterministic answer", async () => {
+test("a fallback report's note closes the answer", async () => {
   const report = { ...emptyReport(), note: "Showing the most recent run, r1, at 2026-12-19 02:15 UTC; nothing ran in the last overnight window." };
-  const result = await respond({ text: "status", report, env: {}, fetch: async () => assert.fail("no request") });
+  const result = await respond({ text: "status", report, env: ENVIRONMENT, fetch: says("Nothing ran.") });
   assert.ok(result.text.endsWith(`\n\n${report.note}`));
   assert.ok(!/nothing ran in the last overnight window/i.test(result.text.split("\n")[0]));
   assert.equal(result.text.indexOf(report.note), result.text.lastIndexOf(report.note));
@@ -131,13 +191,8 @@ test("a report that carries mail and calendar sources never puts their text in t
   for (const body of generate) {
     assert.ok(!body.includes(SUBJECT) && !body.includes(TITLE) && !body.includes("eve@x.org"), "mail or calendar text reached the model");
   }
-  // The rule-based topics are unchanged.
-  for (const question of ["status", "what was rejected?", "what needs a human?"]) {
-    assert.equal((await respond({ text: question, report: base, env: {}, fetch: async () => assert.fail("no request") })).text, answerQuestion(question, base));
-  }
 });
 
-test("the listener re-exports the same help text and prefix", () => {
+test("the listener re-exports the same help text", () => {
   assert.equal(listener.HELP_TEXT, HELP_TEXT);
-  assert.equal(listener.NOT_FOLLOWED, NOT_FOLLOWED);
 });

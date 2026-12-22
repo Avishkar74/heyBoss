@@ -155,13 +155,18 @@ test("phone layout rules are present in the files", () => {
   // The frame and its Open full screen link are gone (the Reports screen draws the night itself).
   assert.doesNotMatch(html, /open-full|Open full screen/);
   assert.doesNotMatch(css, /open-full/);
-  // Stop reading, never the bare Stop.
-  assert.match(html, />Stop reading<\/button>/);
+  // No read-aloud checkbox or Stop reading button (operator's choice): only a spoken question is answered aloud,
+  // and the Listen button, which says Stop listening while anything is read, stops it.
+  assert.doesNotMatch(html, /Stop reading|Read answers aloud|id="stop"|id="speak"/);
+  assert.match(js, /if \(viaVoice && typeof reply\.speech === "string"\) speak\(reply\.speech\);/);
+  assert.match(js, /reading \? "Stop listening" : "Listen"/);
   assert.doesNotMatch(html, />Stop<\/button>/);
   assert.doesNotMatch(js, /"Stop"/);
-  // Four suggestion buttons with exact texts, outside the log.
-  const suggestions = [...html.matchAll(/<button[^>]*class="suggest"[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
-  assert.deepEqual(suggestions, ["What happened last night?", "Did the chain verify?", "What needs a human?", "What went wrong?"]);
+  // The conversation so far goes with each question; only answers that were really given are part of it.
+  assert.match(js, /JSON\.stringify\(\{ question: text, history: turns \}\)/);
+  assert.match(js, /if \(reply\.model === "answered"\) turns = /);
+  // No suggested questions (operator's choice): the person types or speaks their own.
+  assert.doesNotMatch(html + css + js, /suggest|chips/);
   assert.doesNotMatch(html, /Try:/);
   // Replies carry no "Nightshift" or "DevPal" label; the user's lines say You.
   assert.doesNotMatch(js, /["'](?:Nightshift|DevPal)["']/);
@@ -173,7 +178,6 @@ test("phone layout rules are present in the files", () => {
   assert.match(dockRule, /bottom:\s*var\(--tabbar-h\)/);
   assert.match(css.match(/\.tabbar\s*\{([^}]*)\}/)[1], /safe-area-inset-bottom/);
   assert.match(html, /<form id="chat-form" class="composer"/);
-  assert.match(html, /<form[\s\S]*id="stop"[\s\S]*<\/form>/);
   assert.doesNotMatch(js, /scrollIntoView/);
   // No frame: no frame fitting, no iframe rule.
   assert.doesNotMatch(js, /frame|fitFrame/i);

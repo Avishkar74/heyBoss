@@ -281,14 +281,6 @@ test("the CSS facts of the layout", () => {
   assert.match(css, /main\s*\{[^}]*var\(--tabbar-h\)/);
   assert.match(css, /\.today\s*\{[^}]*var\(--dock-h/);
 
-  // Chips: one scrolling row with a fade on the phone, wrapping without it on the desktop.
-  assert.match(rules.find((r) => r.selector === ".chips").body, /overflow-x:\s*auto/);
-  const fade = rules.find((r) => r.selector === ".chips-wrap::after").body;
-  assert.match(fade, /linear-gradient\(to right, transparent, var\(--bg\)\)/);
-  assert.match(fade, /pointer-events:\s*none/);
-  assert.match(css, /\.chips-wrap\[data-at-end="true"\]::after\s*\{\s*display:\s*none/);
-  assert.match(rules.find((r) => r.selector === ".chips button.suggest").body, /min-height:\s*44px/);
-
   // Both themes define the same variables, and the amber pair for a refusal is readable in each.
   const names = (body) => [...body.matchAll(/(--[a-z-]+)\s*:/g)].map((m) => m[1]).sort();
   const light = rules.find((r) => r.selector === ":root").body;
@@ -337,7 +329,7 @@ test("the HTML facts of the shell", () => {
   assert.match(js, /setAttribute\("id", "listen"\)/);
   assert.doesNotMatch(html, /id="listen"/);
   assert.match(html, />Ask about this morning</);
-  assert.ok(html.includes("Answers come from the night report. Nothing here can change your repository, your mail or your calendar."));
+  assert.ok(html.includes("Answers about the run come from the night report. Nothing here can change your repository, your mail or your calendar."));
   assert.match(html, /<time id="today-date"/);
   for (const [name, text] of [["index.html", html], ["app.js", js], ["app.css", css]]) assert.doesNotMatch(text, /https?:\/\//i, name);
   assert.doesNotMatch(html, /xmlns/);

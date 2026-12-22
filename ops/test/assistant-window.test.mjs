@@ -127,21 +127,21 @@ test("the model gets the note last, and its reply closes with it inside the repl
   let prompt;
   const ask = async (reply) => {
     const fetch = async (_url, init) => {
-      prompt = JSON.parse(init.body).contents[0].parts[0].text;
+      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
       return { status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: reply }] }, finishReason: "STOP" }] }) };
     };
     return askModel({ question: "and?", reportText, env: { GEMINI_API_KEY: "k", GEMINI_MODEL: "m" }, fetch });
   };
-  for (const reply of ["Nothing was kept.", `${report.note} Nothing was kept.`, `Nothing was kept on 2026-12-19. ${"Nothing was kept. ".repeat(18)}`.trim()]) {
+  for (const reply of ["Nothing was kept.", `${report.note} Nothing was kept.`, `Nothing was kept on 2026-12-19. ${"Nothing was kept. ".repeat(36)}`.trim()]) {
     const { text } = await ask(reply);
-    assert.ok(prompt.includes(`\n\n${report.note}\n\nQUESTION:`));
+    assert.ok(prompt.endsWith(`\n\n${report.note}`));
     assert.ok(text.startsWith("Nothing was kept"), text);
     assert.ok(text.endsWith(`\n\n${report.note}`), text);
     assert.ok(text.length <= MAX_REPLY);
     assert.equal(text.indexOf(report.note), text.lastIndexOf(report.note));
     assert.deepEqual(checkGrounding(text, reportText), { ok: true });
   }
-  assert.equal(checkGrounding((await ask("word ".repeat(100))).text, reportText).reason, "length");
+  assert.equal(checkGrounding((await ask("word ".repeat(200))).text, reportText).reason, "length");
 });
 
 test("at 18:30 the day after a night the phone still sees that night", async () => {
@@ -151,7 +151,12 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
   makeRun(ws, "r1", ran);
   const chat = "5".repeat(8);
   const sends = [];
+  let prompt = "";
   const fetch = async (url, init) => {
+    if (String(url).includes(":generateContent")) {
+      prompt = JSON.parse(init.body).systemInstruction.parts[0].text;
+      return { status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "1 change was rejected." }] }, finishReason: "STOP" }] }) };
+    }
     if (new URL(url).pathname.endsWith("/getUpdates")) {
       const message = { message_id: 1, chat: { id: Number(chat), type: "private" }, from: { id: Number(chat) }, text: "what was rejected" };
       return { status: 200, json: async () => ({ ok: true, result: [{ update_id: 1, message }] }) };
@@ -162,7 +167,7 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
   const code = await assistantCommand(
     { flags: { once: true }, repo: ws.root, runsDir: ws.runsDir },
     {
-      env: { [ENV.TELEGRAM_TOKEN]: "123456:fake" },
+      env: { [ENV.TELEGRAM_TOKEN]: "123456:fake", GEMINI_API_KEY: "k", GEMINI_MODEL: "m" },
       config: { telegram: { chatId: chat } },
       fetch,
       now: () => new Date(2026, 11, 20, 18, 30).toISOString(),
@@ -171,7 +176,8 @@ test("at 18:30 the day after a night the phone still sees that night", async () 
     },
   );
   assert.equal(code, 0);
-  assert.ok(sends[0].startsWith("1 rejected"), sends[0]);
+  assert.match(prompt, /^What was rejected: 1 rejected/m, "the model is given that night's facts");
+  assert.ok(sends[0].startsWith("1 change was rejected."), sends[0]);
   assert.ok(sends[0].endsWith(`\n\n${NOTE_START}run, r1, at ${ran.slice(0, 16).replace("T", " ")} UTC${QUIET}`), sends[0]);
   const journal = fs.readFileSync(path.join(ws.runsDir, "assistant", "journal.jsonl"), "utf8");
   assert.doesNotMatch(journal, /Nothing ran|rejected\?|most recent/);
