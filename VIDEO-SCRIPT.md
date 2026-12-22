@@ -13,7 +13,7 @@ For a tired person. There is no clock on this: shoot when rested, any day before
 
 Screen: the top of `README.md` in the browser or editor.
 Say, word for word:
-"Nightshift runs maintenance chores overnight. Tirion writes the change. Omega agents triage, review and report. A gate that no agent can influence decides, and every decision is written to a hash-chained record. It has never accepted a change yet, and I am going to show you exactly why."
+"Nightshift runs maintenance chores overnight. Tirion writes the change. Omega agents triage, review and report. A gate that no agent can influence decides, and every decision is written to a hash-chained record. For six hours on 19 December it accepted nothing, and I am going to show you exactly why."
 
 ## 0:20 to 0:50. Start a real run, and let it run
 
@@ -42,7 +42,7 @@ Then add: "The step that opens that pull request is built, and on 22 December th
 ## 1:50 to 2:10. The record cannot be rewritten
 
 Run: `node ops/cli.mjs report --since 2026-12-19T14:51:00Z --until 2026-12-19T20:52:00Z`
-Point at the first line (`# 0 need a human, 18 rejected, 0 went wrong, 0 accepted, ... of 18 runs; chain verified.`) and the three integrity lines: `chain verified: 33 entries, head 12e4d34fdcf5`, `attested runs checked: 18, matching: 18`, `unreadable files: 0`. The 18 runs are those of the night of 19 December and stay 18. The 33 entries are the whole chain up to that night: every later run adds one and changes the head. Those 33 entries are committed, so a viewer can verify the chain from a clone.
+Point at the first line (`# 0 need a human, 18 rejected, 0 went wrong, 0 accepted, ... of 18 runs; chain verified.`) and the three integrity lines: `chain verified:` with a number of entries and a head, `attested runs checked: 18, matching: 18`, `unreadable files: 0`. The word to point at is "verified". The entries and the head are of the whole chain as it is when you run the command, not of that night: on the morning after the night of 19 December they read 33 entries, head 12e4d34fdcf5, and every later run adds to them. The 18 runs are those of the night of 19 December and stay 18. Those first 33 entries are committed, so a viewer can verify the chain from a clone.
 Say: "Each decision holds the hash of the one before it, so rewriting history breaks the chain. This is the six-hour night of 19 December: eighteen attempts, all rejected."
 
 ## 2:10 to 2:50. The phone
