@@ -325,7 +325,7 @@ The report is built only from the run records and the attestation chain. The web
 
 - **Web page.** *Today* shows the briefing and *Reports* shows each night's changes, checks and proof. It listens on this computer only, and the private link stops working when the server restarts.
 - **Telegram.** `report --to telegram` sends the briefing. `assistant` answers questions, but only in your own private chat. The log keeps message ids and topics, never the words.
-- **Chatbot.** It remembers the last eight exchanges and can talk about other things too.
+- **Chatbot.** The assistant answers from the report and also from anything else in your request, such as general questions or small talk. It remembers the last eight exchanges.
 
 ```mermaid
 flowchart LR
