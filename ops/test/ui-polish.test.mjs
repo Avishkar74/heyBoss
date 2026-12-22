@@ -91,11 +91,11 @@ test("1. CSS: the not-computed block, the list badge and the warn verdict are am
   // The three amber rules mention no failure variable at all, and the old alarm pair is gone.
   for (const rule of rules.filter((r) => /not-computed|nc-badge|data-tone="warn"/.test(r.selector))) assert.doesNotMatch(rule.body, /--bad|--error|--red|--alarm/, rule.selector);
   assert.doesNotMatch(css, /--alarm|--on-alarm/);
-  // Where the warn pair is defined (light, system dark, chosen dark) it is the design's amber, not a red.
+  // Where the warn pair is defined (light, system dark, chosen dark) it is the Slate design's amber, not a red.
   const amber = [...css.matchAll(/--warn:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
-  assert.deepEqual(amber, ["#8a5a00", "#e0a526", "#e0a526"]);
-  const dashboard = fs.readFileSync(path.join(PAGE, "..", "..", "dashboard", "page.css"), "utf8");
-  for (const hex of amber) assert.ok(dashboard.toLowerCase().includes(`--amber: ${hex}`), `${hex} is the dashboard's amber`);
+  assert.deepEqual(amber, ["#9a5b00", "#f2b33d", "#f2b33d"]);
+  const red = [...css.matchAll(/--bad:\s*(#[0-9a-f]{6})/gi)].map((m) => m[1].toLowerCase());
+  for (const hex of amber) assert.ok(!red.includes(hex), `${hex} is not the failure red`);
 });
 
 test("1. page: a not-computed state renders no element marked as a failure", () => {

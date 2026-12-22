@@ -113,7 +113,7 @@ test("2. the key column is sized to its content, capped, and wraps instead of ov
 test("3. the phone chip row scrolls sideways, fades at its right edge, and is never hidden after a question", () => {
   assert.equal(propOf(".chips", "overflow-x"), "auto");
   assert.equal(propOf(".chips", "flex-wrap"), "nowrap");
-  assert.match(propOf(".chips-wrap::after", "background"), /linear-gradient\(to right, transparent, var\(--bg\)\)/);
+  assert.match(propOf(".chips-wrap::after", "background"), /linear-gradient\(to right, transparent, var\(--surface\)\)/);
   assert.equal(propOf(".chips-wrap::after", "pointer-events"), "none");
   assert.equal(propOf(".chips-wrap[data-at-end=\"true\"]::after", "display"), "none");
   assert.equal(propOf(".chips button.suggest", "flex"), "none");

@@ -284,7 +284,7 @@ test("the CSS facts of the layout", () => {
   // Chips: one scrolling row with a fade on the phone, wrapping without it on the desktop.
   assert.match(rules.find((r) => r.selector === ".chips").body, /overflow-x:\s*auto/);
   const fade = rules.find((r) => r.selector === ".chips-wrap::after").body;
-  assert.match(fade, /linear-gradient\(to right, transparent, var\(--bg\)\)/);
+  assert.match(fade, /linear-gradient\(to right, transparent, var\(--surface\)\)/);
   assert.match(fade, /pointer-events:\s*none/);
   assert.match(css, /\.chips-wrap\[data-at-end="true"\]::after\s*\{\s*display:\s*none/);
   assert.match(rules.find((r) => r.selector === ".chips button.suggest").body, /min-height:\s*44px/);

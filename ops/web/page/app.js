@@ -215,7 +215,9 @@
       var parts = [String(checks.passed) + " passed"];
       if (Number(checks.failed) > 0) parts.push(String(checks.failed) + " failed");
       if (Number(checks.notComputed) > 0) parts.push(String(checks.notComputed) + " not computed");
-      out.checks = { text: parts.join(", ") };
+      // The design's pill colours: green when every check passed, amber when some were not computed, plain when one failed.
+      var tone = Number(checks.failed) > 0 ? "" : Number(checks.notComputed) > 0 ? "warn" : "ok";
+      out.checks = { text: parts.join(", "), tone: tone };
     }
     return out;
   }
@@ -328,12 +330,21 @@
     var box = make(doc, "section", section.id === "overnight" ? "section overnight" : "section");
     box.dataset.id = section.id;
     box.appendChild(make(doc, "h3", "section-title", section.title));
+    section.lines.forEach(function (line) {
+      var row = make(doc, "div", "line");
+      row.appendChild(make(doc, "div", "key", line.time));
+      var cell = make(doc, "div", "cell");
+      cell.appendChild(make(doc, "p", "text", line.text));
+      cell.appendChild(make(doc, "p", "src", line.source));
+      row.appendChild(cell);
+      box.appendChild(row);
+    });
     if (section.id === "overnight") {
       var card = section.card;
       if (card !== null && (card.pullRequest !== null || card.checks !== null)) {
         var pills = make(doc, "div", "pills");
-        if (card.pullRequest !== null) pills.appendChild(make(doc, "span", "pill", card.pullRequest.text));
-        if (card.checks !== null) pills.appendChild(make(doc, "span", "pill", card.checks.text));
+        if (card.pullRequest !== null) pills.appendChild(make(doc, "span", "pill info", card.pullRequest.text));
+        if (card.checks !== null) pills.appendChild(make(doc, "span", card.checks.tone ? "pill " + card.checks.tone : "pill", card.checks.text));
         box.appendChild(pills);
       }
       var actions = make(doc, "div", "section-actions");
@@ -349,15 +360,6 @@
       actions.appendChild(full);
       box.appendChild(actions);
     }
-    section.lines.forEach(function (line) {
-      var row = make(doc, "div", "line");
-      row.appendChild(make(doc, "div", "key", line.time));
-      var cell = make(doc, "div", "cell");
-      cell.appendChild(make(doc, "p", "text", line.text));
-      cell.appendChild(make(doc, "p", "src", line.source));
-      row.appendChild(cell);
-      box.appendChild(row);
-    });
     return box;
   }
 
@@ -487,9 +489,9 @@
     var nc = isPlain(d.notComputed) ? d.notComputed : null;
     var state = has(CHAIN_MARKS, chain.state) ? chain.state : "unanchored";
     var tone = verdict.tone === "good" || verdict.tone === "bad" || verdict.tone === "warn" ? verdict.tone : "neutral";
-    var pills = [{ text: String(checks.passed) + " passed" }];
+    var pills = [{ text: String(checks.passed) + " passed", tone: "ok" }];
     if (Number(checks.failed) > 0) pills.push({ text: String(checks.failed) + " failed" });
-    if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed" });
+    if (Number(checks.notComputed) > 0) pills.push({ text: String(checks.notComputed) + " not computed", tone: "warn" });
     if (Number(checks.skipped) > 0) pills.push({ text: String(checks.skipped) + " skipped" });
     return {
       id: String(d.id),
@@ -637,7 +639,7 @@
   function renderChecks(doc, v) {
     var box = region(doc, "checks", "Checks");
     var pills = make(doc, "div", "pills");
-    v.pills.forEach(function (pill) { pills.appendChild(make(doc, "span", "pill", pill.text)); });
+    v.pills.forEach(function (pill) { pills.appendChild(make(doc, "span", pill.tone ? "pill " + pill.tone : "pill", pill.text)); });
     box.appendChild(pills);
     v.attention.forEach(function (item) {
       var row = make(doc, "div", "attention");
@@ -830,6 +832,8 @@
       nodes.push(wait);
     }
     log.replaceChildren.apply(log, nodes);
+    // The newest message is the one in view, as in the design's thread.
+    log.scrollTop = log.scrollHeight;
   }
 
   // ---- answer panel (inside the dock, always in view) ----
@@ -957,7 +961,10 @@
   // ---- microphone ----------------------------------------------------------------------
   function setMicState() {
     micButton.setAttribute("aria-pressed", listening ? "true" : "false");
-    micButton.textContent = listening ? "Listening, tap to stop" : "Microphone";
+    // Only the words change; the icon beside them stays.
+    var micLabel = listening ? "Listening, tap to stop" : "Microphone";
+    $("mic-text").textContent = micLabel;
+    micButton.setAttribute("title", micLabel);
   }
 
   function startListening() {
@@ -1051,7 +1058,7 @@
   function applyTheme(theme) {
     root.dataset.theme = theme;
     var next = nextTheme(theme);
-    themeButton.textContent = next === "dark" ? "Dark" : "Light";
+    $("theme-text").textContent = next === "dark" ? "Dark" : "Light";
     themeButton.setAttribute("title", "Switch to the " + next + " theme");
   }
 
