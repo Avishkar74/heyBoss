@@ -532,7 +532,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
         checkBaseline(path.join(runsDir, runId), session);
         try {
           const record = await runOne({ chore, runId, repo, runsDir, omegaMode, proposeToken, defaults, session }, deps);
-          const { decision, reason, resumed, modelUsage, limitHits } = record;
+          const { decision, reason, resumed, modelUsage, limitHits, limitSaid } = record;
           // A build's limit ends the cycle; an advisor's only made the rules decide.
           return {
             decision,
@@ -540,6 +540,7 @@ export async function scheduleCommand({ target, flags, repo, home, runsDir, sess
             resumed,
             ...(modelUsage?.length ? { usage: modelUsage } : {}),
             ...(limitHits?.length ? { limitHits } : {}),
+            ...(limitSaid ? { limitSaid } : {}),
           };
         } finally {
           changed = reportChanged(session, path.join(runsDir, runId), dir) || changed;

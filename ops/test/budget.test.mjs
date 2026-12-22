@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { simulate, SIM_START } from "../budget-sim.mjs";
-import { modelPolicy, readSnapshot } from "../harness/budget.mjs";
+import { mentionsLimit, modelPolicy, readSnapshot } from "../harness/budget.mjs";
 import { createTirionBuilder, parseUsage } from "../harness/builder.mjs";
 import { createAdvisor } from "../agents/model-advisor.mjs";
 import { runChore } from "../harness/loop.mjs";
@@ -105,11 +105,53 @@ test("after a provider limit the governor waits limitBackoffMs, then tries again
   assert.equal(named(out, "cycle_throttled")[0].reason, "provider limit reached");
 });
 
+test("a provider that refuses is told in one plain line, and the session keeps its heartbeat and its finished cycles", async () => {
+  const outcome = (cycle) => {
+    if (cycle === 1) return { decision: "reject" };
+    return cycle < 5 ? { decision: "limit-hit", limitHits: ["build"], limitSaid: "error: credit balance is too low" } : null;
+  };
+  const out = await sim({ cycles: 6, snapshot: () => null, outcome });
+  const refusals = named(out, "provider_refused");
+  assert.deepEqual(refusals.map((e) => e.cycle), [2, 3, 4]);
+  assert.equal(refusals[0].said, "error: credit balance is too low");
+  assert.equal(refusals[0].at, new Date(SIM_START + HOUR).toISOString());
+  assert.equal(
+    refusals[0].message,
+    "The provider refused to build in cycle 2 at 2026-01-01T01:00:00.000Z: its usage limit or credits are used up. 1 cycle(s) were finished before it (1 reject), and their records stand. " +
+      "The session keeps running and keeps writing its heartbeat; a later cycle tries again.",
+  );
+  assert.match(refusals[2].message, /3 cycle\(s\) were finished before it \(1 reject, 2 not built\)/);
+
+  const beats = named(out, "heartbeat");
+  assert.equal(beats.length, 72, "a beat every five minutes for six hours, refused or not");
+  const during = beats.filter((e) => e.at > refusals[0].at && e.at < named(out, "provider_back")[0].ts);
+  assert.ok(during.length >= 34 && during.every((e) => e.message === "the session is running but not building: the provider has refused since cycle 4" || /refused since cycle [23]$/.test(e.message)));
+  assert.deepEqual(named(out, "provider_back").map((e) => e.cycle), [5]);
+  assert.equal(beats.at(-1).message, undefined);
+  assert.equal(named(out, "session_end")[0].failed, 0);
+});
+
+test("a restart after a refusal still says why nothing is built", async () => {
+  const outcome = () => ({ decision: "limit-hit", limitHits: ["build"] });
+  const first = await sim({ cycles: 6, snapshot: () => null, outcome, dieAfter: 2 });
+  const again = await sim({ dir: first.dir, clock: first.clock, cycles: 6, snapshot: () => null, outcome });
+  const resumedAt = again.events.findIndex((e) => e.event === "session_resumed");
+  assert.match(again.events.slice(resumedAt).find((e) => e.event === "heartbeat").message, /the provider has refused since cycle 2/);
+});
+
+test("the ways a provider says that credits or a plan window ran out are recognised", () => {
+  for (const said of ["You've hit your limit · resets 3pm", "You've hit your weekly limit", "Your credit balance is too low", "usage limit reached", "You're out of extra usage", "insufficient_quota: insufficient quota", "quota exceeded", "out of credits"]) {
+    assert.equal(mentionsLimit(said), true, said);
+  }
+  for (const said of ["error: test failed", "resets the counter", "the credits page", "out of memory"]) assert.equal(mentionsLimit(said), false, said);
+});
+
 test("a build stopped by the limit attests no rejection", async () => {
   const repo = await makeRepo();
   const attestFile = tmpFile();
   let calls = 0;
   const builder = createTirionBuilder({
+    home: repo, // any folder that exists, so the message does not depend on Tirion being installed here
     run: async () => {
       calls += 1;
       return { code: 1, stdout: "", stderr: "error: usage limit reached, resets at 5pm", timedOut: false };
@@ -126,6 +168,7 @@ test("a build stopped by the limit attests no rejection", async () => {
   });
   assert.equal(record.decision, "limit-hit");
   assert.deepEqual(record.limitHits, ["build"]);
+  assert.equal(record.limitSaid, "error: usage limit reached, resets at 5pm");
   assert.equal(calls, 1, "no retry into the same limit");
   assert.deepEqual(readChain(attestFile), []);
   assert.equal(agents.calls.reporter, 0, "nothing is remembered against the proposal");

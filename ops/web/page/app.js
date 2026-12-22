@@ -30,6 +30,15 @@
     }
   }
 
+  // What every request about the night carries: the reader's zone, and the night this page's address picks.
+  function pageQuery(zone, search) {
+    var night = new URLSearchParams(search).get("night");
+    var parts = [];
+    if (zone !== "") parts.push("tz=" + encodeURIComponent(zone));
+    if (night !== null) parts.push("night=" + encodeURIComponent(night));
+    return parts[0] === undefined ? "" : "?" + parts.join("&");
+  }
+
   function httpErrorMessage(status) {
     switch (status) {
       case 401:
@@ -294,6 +303,7 @@
       sections: sections,
       unavailable: unread.map(unavailableText),
       note: typeof b.note === "string" && b.note !== "" ? b.note : null,
+      night: isPlain(b.night) && typeof b.night.text === "string" ? b.night.text : "",
     };
   }
 
@@ -429,6 +439,8 @@
     var nodes = [renderCardHead(doc, v), make(doc, "h2", "greeting", v.greeting === undefined ? "" : v.greeting)];
     var line = make(doc, "p", "headline", headline.text);
     line.dataset.tone = headline.tone;
+    // Which night this is, in words, right above what is said about it.
+    if (typeof v.night === "string" && v.night !== "") nodes.push(make(doc, "p", "night", v.night));
     nodes.push(line);
     if (v.empty) {
       nodes.push(emptyState(doc, NOTHING_RECORDED, EMPTY_WINDOW_DETAIL));
@@ -872,6 +884,7 @@
     speechSupport: speechSupport,
     recognitionErrorMessage: recognitionErrorMessage,
     httpErrorMessage: httpErrorMessage,
+    pageQuery: pageQuery,
     relativeAge: relativeAge,
     formatGenerated: formatGenerated,
     formatModelNote: formatModelNote,
@@ -1384,7 +1397,7 @@
   // The chat is told the same times as the card shows.
   function zoneQuery() {
     var zone = zoneName();
-    return zone === "" ? "" : "?tz=" + encodeURIComponent(zone);
+    return pageQuery(zone, location.search);
   }
 
   function zoneName() {

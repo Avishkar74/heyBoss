@@ -281,6 +281,7 @@ All commands run from the repository root.
 | `node ops/cli.mjs run <chore>` | Runs one cycle |
 | `node ops/cli.mjs resume` | Continues a killed run |
 | `node ops/cli.mjs schedule <chore> --hours <n> --every <time>` | Runs cycles for a number of hours |
+| `<your access link>?night=2026-12-19` | Opens the page on the night that started on that date; the page and the chat both say which night it is |
 | `node ops/cli.mjs report` | Prints the report. `--to telegram` sends it |
 | `node ops/cli.mjs assistant` | Runs the Telegram chatbot |
 | `node ops/web/server.mjs` | Runs the web page on `127.0.0.1:8787` |

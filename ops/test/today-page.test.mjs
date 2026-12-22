@@ -53,6 +53,21 @@ const textsOf = (root) => {
   walk(root, (node) => { if (node.own !== "") out.push(node.own); });
   return out;
 };
+test("the page says which night it shows above everything about it, and every request carries the picked night", () => {
+  const night = { picked: true, found: true, text: "Showing the night of Saturday 19 December 2026, the one you picked: run r4, 20:21 to 02:21." };
+  for (const sections of [[], [{ id: "overnight", title: "Overnight", lines: [{ text: "18 changes made", source: {} }] }]]) {
+    const texts = textsOf(render({ generatedAt: "2026-12-21T02:00:00.000Z", verdict: { text: "Nothing was kept.", tone: "neutral" }, sections, unavailable: [], night }));
+    assert.equal(texts.indexOf(night.text), texts.indexOf("Nothing was kept.") - 1);
+  }
+  const inPage = { URLSearchParams, module: { exports: {} } };
+  vm.runInNewContext(js, inPage);
+  const { pageQuery } = inPage.module.exports;
+  assert.equal(pageQuery("Asia/Kolkata", "?night=2026-12-19"), "?tz=Asia%2FKolkata&night=2026-12-19");
+  assert.equal(pageQuery("", "?night=2026-12-19"), "?night=2026-12-19");
+  assert.equal(pageQuery("UTC", ""), "?tz=UTC");
+  assert.equal(pageQuery("", ""), "");
+});
+
 const nodesWith = (root, className) => {
   const out = [];
   walk(root, (node) => { if (node.className.split(" ").includes(className)) out.push(node); });
