@@ -180,7 +180,7 @@ test("without a connection, in another repository, or when GitHub refuses, it sa
   const ctx = { repo: p.repo, env: strippedEnv(), run: p.run, note: (text) => notes.push(text) };
   assert.deepEqual(await createPrBabysitterChore({ access: () => null }).detect(ctx), []);
   assert.deepEqual(await createPrBabysitterChore({ access: () => ({ ...ME, fullName: "me/other" }) }).detect(ctx), []);
-  assert.deepEqual((await detect({ pulls: [], refuse: { pulls: 401 } }, p)).notes, ["no pull request was looked at: the open ones could not be read (GitHub answered HTTP 401)"]);
+  assert.deepEqual((await detect({ pulls: [], refuse: { pulls: 401 } }, p)).notes, ["no pull request was looked at: the open ones could not be read (GitHub refused the stored token, HTTP 401: run connect github again)"]);
   assert.deepEqual((await detect({ pulls: [pullOf(p.sha)], refuse: { "/check-runs": 500 } }, p)).notes, ["pull request #12 was left alone: its checks could not be read (GitHub answered HTTP 500)"]);
   const down = createPrBabysitterChore({ access: () => ME, fetch: async () => { throw new Error(ME.token); } });
   await down.detect(ctx);
