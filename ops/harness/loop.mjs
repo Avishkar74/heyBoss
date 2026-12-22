@@ -28,7 +28,7 @@ const STDERR_TAIL_LIMIT = 300;
 // The names given to rec.step below, in the order they run. A resume counts its place in this list.
 const STEP_NAMES = [
   "detect", "triage", "worktree", "setup", "build", "finalize", "commit",
-  "gate", "review", "patch", "settle", "attest", "dispose", "report",
+  "gate", "review", "patch", "settle", "attest", "publish", "dispose", "report",
 ];
 
 export async function runChore({
@@ -46,7 +46,7 @@ export async function runChore({
   if (problems.length) throw new Error(`invalid chore: ${problems.join("; ")}`);
 
   const dir = runDir ?? path.join(path.dirname(attestFile), runId);
-  const steps = STEP_NAMES.filter((name) => name !== "finalize" || typeof chore.finalize === "function");
+  const steps = STEP_NAMES.filter((name) => !["finalize", "publish"].includes(name) || typeof chore[name] === "function");
   const rec = createRunRecord({ dir, runId, chore: chore.name, steps, now });
   try {
     const record = await runSteps({ chore, repo, config, deps, runId, attestFile, now, run, rec, dir });
@@ -81,6 +81,7 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     const found = await chore.detect({ repo, env, now, run, note });
     const invalid = found.flatMap((c) => validateCandidate(c).map((p) => `${c?.id ?? "?"}: ${p}`));
     if (invalid.length) throw new Error(`chore ${chore.name} produced invalid candidates: ${invalid.join("; ")}`);
+    for (const { hold } of found) if (hold) note(hold);
     return found;
   });
 
@@ -134,9 +135,11 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
   }
 
   const triage = await rec.step("triage", async () => {
-    const result = await agents.triage({ chore: chore.name, candidates: detected });
+    // A held candidate is never offered to triage, so no agent and no model can pick it.
+    const held = detected.filter((c) => c.hold).map((c) => ({ id: c.id, reason: c.hold }));
+    const result = await agents.triage({ chore: chore.name, candidates: detected.filter((c) => !c.hold) });
     const turn = result.turn ? { turn: logTurn("triage", result.turn) } : {};
-    return { pick: result.pick ?? null, skipped: result.skipped ?? [], ...whoDecided(result), ...turn };
+    return { pick: result.pick ?? null, skipped: [...held, ...(result.skipped ?? [])], ...whoDecided(result), ...turn };
   });
   noteTurn("triage", triage.turn);
   record.skipped = triage.skipped;
@@ -145,11 +148,9 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
   const candidate = triage.pick;
 
   if (!candidate) {
-    const empty = detected.length === 0;
-    return conclude({
-      decision: empty ? "nothing-to-do" : "all-skipped",
-      reason: empty ? "the detector found nothing" : "triage skipped every candidate",
-    });
+    if (detected.length === 0) return conclude({ decision: "nothing-to-do", reason: "the detector found nothing" });
+    const allHeld = detected.every((c) => c.hold);
+    return conclude({ decision: "all-skipped", reason: allHeld ? "every candidate was held back" : "triage skipped every candidate" });
   }
 
   record.candidate = candidate;
@@ -195,7 +196,8 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
       if (fs.existsSync(leftover)) {
         await discard(repo, { path: leftover, branch: `nightshift/${runId}` }, env);
       }
-      const made = await createWorktree({ repo, runId, env });
+      const from = typeof chore.baseRef === "function" ? { baseRef: chore.baseRef(candidate) } : {};
+      const made = await createWorktree({ repo, runId, env, ...from });
       return { path: made.path, branch: made.branch, baseCommit: made.baseCommit };
     });
     record.branch = wt.branch;
@@ -348,6 +350,23 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
         if (wt) await discard(repo, wt, env);
       }
       throw error;
+    }
+
+    // After the attestation, so nothing leaves this machine that is not on record. A failure is told, never thrown:
+    // the decision stands and the branch is kept.
+    if (decision === "accept" && record.commit && typeof chore.publish === "function") {
+      record.published = await rec.step("publish", async () => {
+        let result;
+        try {
+          result = await chore.publish({ wt, commit: record.commit, candidate: record.candidate, run });
+        } catch (error) {
+          result = { ok: false, detail: `the accepted change could not be published: ${error?.message ?? error}` };
+        }
+        const outcome = { ok: result?.ok === true, detail: String(result?.detail ?? "") };
+        rec.log(outcome.ok ? "change_published" : "change_not_published", { detail: outcome.detail });
+        rec.log("chore_note", { text: outcome.detail });
+        return outcome;
+      });
     }
 
     if (wt) {
