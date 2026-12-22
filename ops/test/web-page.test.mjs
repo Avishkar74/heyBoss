@@ -57,14 +57,17 @@ test("no external resource and no forbidden constructs", () => {
   assert.doesNotMatch(html, /<style/i);
 });
 
-test("the HTML references only /app.js and /app.css", () => {
+test("the HTML references only its own script, styles and logo", () => {
   const refs = [...html.matchAll(/\s(?:src|href)="([^"]*)"/g)].map((m) => m[1]);
   // /dashboard/ is no longer linked from the HTML: the script draws the links to it.
-  const allowed = new Set(["/app.js", "/app.css"]);
+  const allowed = new Set(["/app.js", "/app.css", "/logo.svg"]);
   for (const ref of refs) assert.ok(allowed.has(ref), ref);
   assert.ok(refs.includes("/app.js") && refs.includes("/app.css"));
   assert.equal(count(html, /<script/g), 1);
-  assert.equal(count(html, /<link/g), 1);
+  // The stylesheet and the tab icon.
+  assert.equal(count(html, /<link/g), 2);
+  assert.match(html, /<link rel="icon" href="\/logo\.svg" type="image\/svg\+xml">/);
+  assert.match(html, /<h1 class="mark"><img src="\/logo\.svg"[^>]* alt="">DevPal<\/h1>/);
 });
 
 test("the CSS has the side-by-side query, the dark scheme and 16px inputs", () => {

@@ -124,7 +124,7 @@ const listing = (dir) => {
 test("no token, or a wrong one, is 401 on every route", async () => {
   const { port } = await boot();
   const routes = [
-    ["GET", "/"], ["GET", "/app.js"], ["GET", "/app.css"], ["GET", "/api/status"], ["POST", "/api/chat"],
+    ["GET", "/"], ["GET", "/app.js"], ["GET", "/app.css"], ["GET", "/logo.svg"], ["GET", "/api/status"], ["POST", "/api/chat"],
     ["GET", "/dashboard/"], ["GET", "/dashboard/index.html"], ["GET", "/nothing"], ["DELETE", "/"],
     ["GET", "/api/reports"], ["GET", "/api/reports/night-20261220-r1"],
   ];
@@ -162,6 +162,11 @@ test("?k= sets the cookie and redirects, then the cookie works", async () => {
   // The page's script and styles exist now; anything else is 404 or 405.
   assert.equal((await request(port, { target: "/app.js", headers: COOKIE })).status, 200);
   assert.equal((await request(port, { target: "/app.css", headers: COOKIE })).status, 200);
+  const logo = await request(port, { target: "/logo.svg", headers: COOKIE });
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers["content-type"], "image/svg+xml");
+  assert.match(logo.text, /^<svg /);
+  assert.doesNotMatch(logo.text, /<script|\son[a-z]+=/i);
   assert.equal((await request(port, { target: "/other", headers: COOKIE })).status, 404);
   assert.equal((await request(port, { method: "POST", target: "/", headers: COOKIE })).status, 405);
   assert.equal((await request(port, { target: "/api/chat", headers: COOKIE })).status, 405);

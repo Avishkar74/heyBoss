@@ -19,7 +19,7 @@ Do **not** claim: that the loop accepts changes, six hours with variety (it was 
 
 ## 0:00 - 0:20 What it is (voice over the README title)
 Say: "Nightshift runs maintenance chores overnight. Tirion writes the change. Omega agents triage, review and report, with memory across runs. A gate no agent can influence decides, and every decision is written to a hash-chained attestation. It has never accepted a change yet, and I will show you why."
-Show: the first screen of `README.md` (the trust model).
+Show: the first screen of `README.md` (the logo, the summary and the status box).
 
 ## 0:20 - 1:20 Tirion building, agents working, and the plug pulled
 ```powershell
