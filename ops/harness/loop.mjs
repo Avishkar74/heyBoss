@@ -77,7 +77,8 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
   const settled = rec.resumed ? findEntry() : undefined;
 
   const detected = await rec.step("detect", async () => {
-    const found = await chore.detect({ repo, env, now, run });
+    const note = (text) => rec.log("chore_note", { text: String(text) });
+    const found = await chore.detect({ repo, env, now, run, note });
     const invalid = found.flatMap((c) => validateCandidate(c).map((p) => `${c?.id ?? "?"}: ${p}`));
     if (invalid.length) throw new Error(`chore ${chore.name} produced invalid candidates: ${invalid.join("; ")}`);
     return found;

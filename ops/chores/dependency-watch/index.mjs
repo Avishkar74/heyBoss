@@ -1,11 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
+import { SEVERITIES, affects, fetchOsvAdvisories, worstSeverity } from "./advisories.mjs";
 
 const REGISTRY = "https://registry.npmjs.org/";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const EXACT_STABLE = /^\d+\.\d+\.\d+$/;
 const SECTIONS = ["dependencies", "devDependencies"];
 const PRIORITY = { patch: 3, minor: 2, major: 1 };
+const MAX_AGE_IN_ORDER = 9999;
+
+// The order candidates are worked on, highest number first: severity (critical, high, moderate, low, unknown, then
+// not vulnerable), then patch before minor before major, then the release that has been public longest.
+function priorityOf({ severity, type, age }) {
+  const bySeverity = severity === undefined ? 0 : SEVERITIES.length - SEVERITIES.indexOf(severity);
+  return bySeverity * 100_000 + PRIORITY[type] * 10_000 + Math.min(Math.floor(age), MAX_AGE_IN_ORDER);
+}
 
 const ageInDays = (published, now) => (now - Date.parse(published)) / MS_PER_DAY;
 
@@ -33,6 +42,58 @@ export function pickTarget({ current, times, now, minAgeDays }) {
     if (ageInDays(published, now) >= minAgeDays) best = version;
   }
   return best;
+}
+
+const idsOf = (advisories) => advisories.map((advisory) => advisory.id);
+
+/**
+ * What to do about the advisories of an installed version: { fix, unfixed, waiting }.
+ *   unfixed  advisories that no published release above `current` escapes
+ *   waiting  { advisories, version } where a fix is published but not public long enough yet
+ *   fix      { version, type, advisories } for the most severe advisories that can be fixed now, or null
+ * The newest release of the smallest bump wins. A breaking major is offered only when no patch or minor fixes the
+ * same advisories, not even one that is still too young: waiting a few days is better than a breaking change.
+ */
+export function planFix({ current, times, advisories, now, minAgeDays }) {
+  const releases = Object.keys(times)
+    .filter((version) => EXACT_STABLE.test(version) && compareVersions(version, current) > 0)
+    .sort((a, b) => compareVersions(b, a));
+  const clearing = (group) => releases.filter((version) => group.every((advisory) => !affects(advisory, version)));
+  const oldEnough = (version) => ageInDays(times[version], now) >= minAgeDays;
+
+  const unfixed = advisories.filter((advisory) => clearing([advisory]).length === 0);
+  const waiting = [];
+  for (const severity of SEVERITIES) {
+    const group = advisories.filter((advisory) => advisory.severity === severity && !unfixed.includes(advisory));
+    if (group.length === 0) continue;
+    const fixes = clearing(group);
+    const types = fixes.some((version) => bumpType(current, version) !== "major") ? ["patch", "minor"] : ["major"];
+    for (const type of types) {
+      const version = fixes.find((candidate) => bumpType(current, candidate) === type && oldEnough(candidate));
+      if (version === undefined) continue;
+      const cleared = advisories.filter((advisory) => !affects(advisory, version));
+      return { fix: { version, type, severity, advisories: cleared }, unfixed, waiting };
+    }
+    if (fixes.length > 0) waiting.push({ advisories: group, version: fixes.at(-1) });
+  }
+  return { fix: null, unfixed, waiting };
+}
+
+const severityPhrase = (severity) => (severity === "unknown" ? "vulnerability of unknown severity" : `${severity} vulnerability`);
+
+function fixCandidate({ name, current, times, now, fix }) {
+  const { version, type, severity, advisories } = fix;
+  const how = type === "major" ? "fix requires a major, breaking" : type;
+  const ids = idsOf(advisories);
+  return {
+    id: `${name}@${current}->${version}`,
+    key: `${name}@${version}`,
+    family: name,
+    title: `Fix ${severityPhrase(severity)} in ${name} ${current} -> ${version} (${how})`,
+    detail: `severity ${severity}; ${how}; fixes ${ids.join(", ")}`,
+    priority: priorityOf({ severity, type, age: ageInDays(times[version], now) }),
+    data: { name, from: current, to: version, type, severity, advisories: ids, breaking: type === "major" },
+  };
 }
 
 async function fetchRegistryTimes(name, { run, env }) {
@@ -122,7 +183,7 @@ async function verdict(name, evaluate, ctx) {
   }
 }
 
-export function createDependencyChore({ minAgeDays = 7, fetchTimes } = {}) {
+export function createDependencyChore({ minAgeDays = 7, fetchTimes, fetchAdvisories = fetchOsvAdvisories } = {}) {
   const lookupTimes = async (name, ctx) => (fetchTimes ? fetchTimes(name) : fetchRegistryTimes(name, ctx));
 
   // Asks the registry again: the candidate's word is not evidence of when a version was published.
@@ -134,6 +195,28 @@ export function createDependencyChore({ minAgeDays = 7, fetchTimes } = {}) {
     return { ok: age >= minAgeDays, detail: `${name}@${to} is ${age.toFixed(1)} days old (minimum ${minAgeDays})` };
   }
 
+  // Asks OSV about the target itself. A fix must fix what it claims, and no bump may bring in a known vulnerability.
+  // Without an answer a fix is not proven, so it fails; a plain bump passes and says that nothing is known.
+  async function checkAdvisories({ candidate }) {
+    const { name, from, to, advisories: claimed = [] } = candidate.data;
+    let onTarget;
+    let before;
+    try {
+      onTarget = idsOf(await fetchAdvisories(name, to));
+      before = onTarget.length === 0 ? [] : idsOf(await fetchAdvisories(name, from));
+    } catch (error) {
+      return { ok: claimed.length === 0, detail: `no advisory answer for ${name} ${from} -> ${to}: ${error.message}` };
+    }
+    const unfixed = claimed.filter((id) => onTarget.includes(id));
+    if (unfixed.length > 0) return { ok: false, detail: `${name}@${to} is still affected by ${unfixed.join(", ")}` };
+    if (onTarget.length === 0) return { ok: true, detail: `OSV lists no advisory for ${name}@${to}` };
+    const added = onTarget.filter((id) => !before.includes(id));
+    return {
+      ok: added.length === 0,
+      detail: added.length ? `${name}@${to} brings in ${added.join(", ")}` : `${name}@${to} is still affected by ${onTarget.join(", ")}, as before`,
+    };
+  }
+
   const checks = {
     "manifest-only-target-changed": checkManifest,
     "lockfile-resolves-target": checkLockfileTarget,
@@ -141,20 +224,46 @@ export function createDependencyChore({ minAgeDays = 7, fetchTimes } = {}) {
     "no-new-install-scripts": checkInstallScripts,
     "release-age": checkReleaseAge,
     "moved-forward": checkMovedForward,
+    advisories: checkAdvisories,
   };
 
   return {
     name: "dependency-watch",
-    description: `Bump one exactly pinned dependency to its newest stable release that is at least ${minAgeDays} days old.`,
+    description: `Fix one vulnerable or bump one outdated, exactly pinned dependency, to a stable release that is at least ${minAgeDays} days old.`,
 
-    async detect({ repo, env, now, run }) {
+    // One candidate per package at most. What gives no candidate and must not go unsaid is handed to `note`: a
+    // vulnerability with no fix, a fix that is still too young, and packages OSV gave no answer for.
+    async detect({ repo, env, now, run, note = () => {} }) {
       const manifest = JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8"));
       const declared = { ...manifest.dependencies, ...manifest.devDependencies };
+      const at = Date.parse(now());
       const candidates = [];
+      const unanswered = [];
       for (const [name, current] of Object.entries(declared)) {
-        if (!EXACT_STABLE.test(current)) continue;
+        if (!EXACT_STABLE.test(current)) {
+          unanswered.push(`${name} (not pinned to an exact version)`);
+          continue;
+        }
         const times = await lookupTimes(name, { env, run });
-        const target = pickTarget({ current, times, now: Date.parse(now()), minAgeDays });
+        let advisories = [];
+        try {
+          advisories = await fetchAdvisories(name, current);
+        } catch (error) {
+          unanswered.push(`${name}@${current} (${error.message})`);
+        }
+        const { fix, unfixed, waiting } = planFix({ current, times, advisories, now: at, minAgeDays });
+        if (unfixed.length > 0) {
+          const what = unfixed.length === 1 ? "a known vulnerability" : `${unfixed.length} known vulnerabilities`;
+          note(`${name}@${current} has ${what} with no fix available, severity ${worstSeverity(unfixed)}: ${idsOf(unfixed).join(", ")}`);
+        }
+        for (const { version, advisories: group } of waiting) {
+          note(`${name}@${current} is vulnerable, severity ${worstSeverity(group)}: the fix ${version} has not been public for ${minAgeDays} days yet: ${idsOf(group).join(", ")}`);
+        }
+        if (fix) {
+          candidates.push(fixCandidate({ name, current, times, now: at, fix }));
+          continue;
+        }
+        const target = pickTarget({ current, times, now: at, minAgeDays });
         if (target === null) continue;
         const type = bumpType(current, target);
         candidates.push({
@@ -162,11 +271,12 @@ export function createDependencyChore({ minAgeDays = 7, fetchTimes } = {}) {
           key: `${name}@${target}`,
           family: name,
           title: `Bump ${name} ${current} -> ${target} (${type})`,
-          priority: PRIORITY[type],
+          priority: priorityOf({ type, age: ageInDays(times[target], at) }),
           data: { name, from: current, to: target, type },
         });
       }
-      return candidates;
+      if (unanswered.length > 0) note(`no advisory answer, so not known to be free of vulnerabilities: ${unanswered.join(", ")}`);
+      return candidates.sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
     },
 
     prompt({ data: { name, to } }) {

@@ -56,6 +56,17 @@ const changedFilesOf = (log) => [
 ];
 const changedText = (files) => `changed during the run: ${files.join(", ")}; read the change before the next run`;
 
+// What a detector had to tell a person that is no candidate, once each however many runs said it.
+function detectorNotes(runs) {
+  const seen = new Map();
+  for (const run of runs) {
+    for (const event of eventsNamed(run.log, "chore_note")) {
+      if (typeof event.text === "string" && event.text !== "" && !seen.has(event.text)) seen.set(event.text, run);
+    }
+  }
+  return [...seen].map(([text, run]) => ({ ...item(run.runId, run.chore, null, text, run.evidence), found: true }));
+}
+
 function firstInteger(...values) {
   for (const value of values) if (Number.isInteger(value)) return value;
   return null;
@@ -531,6 +542,8 @@ function buildReport({ runsDir, attestationsFile, since, until, generatedAt }) {
 
     sections.wentWrong.push(...buildWentWrong(run));
   }
+
+  sections.needsHuman.push(...detectorNotes(runs));
 
   const loadedRunIds = new Set(runs.map((r) => r.runId));
   for (const session of sessions) {
