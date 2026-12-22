@@ -86,11 +86,13 @@ function sourceOf({ own, run, day }) {
  * "failed" or "discarded", and modelReason, modelName and modelTried when they apply.
  * `briefing` is the one the page shows; without it the model is told nothing about mail, calendar or yesterday's commits.
  * `reading` is the page's reading of those commits, when it has one.
+ * `night` says which night the reader has on the page, when they picked one: "last night" then means that one.
  * `logged` is the set of model names whose "model <name>" line was already logged; pass one per front end.
  */
-export async function respond({ text, report, briefing, reading, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
+export async function respond({ text, report, night, briefing, reading, history = [], env, fetch, timeoutMs, log = () => {}, clean = (value) => value, logged = sharedLogged }) {
   // The facts come first: the report's own closing note has to stay the last paragraph.
-  const reportText = `${reportFacts(report)}\n\n${renderOvernightText(report)}`;
+  const onScreen = night ? `${night} When the developer says last night, tonight or the run, they mean this night. Name it by its date.\n\n` : "";
+  const reportText = `${onScreen}${reportFacts(report)}\n\n${renderOvernightText(report)}`;
   const day = dayFacts(briefing);
   const work = workFacts(briefing, reading);
   const ask = (correction) => askModel({ question: text, reportText, dayText: day.text, workText: work, correction, history, env, fetch, timeoutMs, log: (line) => log(clean(line)) });

@@ -338,6 +338,80 @@ function sessionRuns() {
   return runs;
 }
 
+// Two nights: s1 on 10 December with two cycles, and a later one on 19 December that was opened twice.
+function twoNights() {
+  const runs = sessionRuns();
+  const write = (id, createdAt, ended, cycles) => {
+    const steps = Object.fromEntries(Array.from({ length: cycles }, (_, i) => [`cycle-${i + 1}`, { status: "done", attempts: 1, result: { ok: true } }]));
+    fs.mkdirSync(path.join(runs, id));
+    fs.writeFileSync(path.join(runs, id, "state.json"), JSON.stringify({ runId: id, chore: "schedule", status: "done", createdAt, steps }));
+    if (ended) fs.writeFileSync(path.join(runs, id, "log.ndjson"), JSON.stringify({ ts: ended, event: "session_end", endedAt: ended }));
+  };
+  write("s2-first", "2026-12-19T13:00:00.000Z", "2026-12-19T13:05:00.000Z", 1);
+  write("s2", "2026-12-19T19:00:00.000Z", "2026-12-20T01:15:00.000Z", 3);
+  // The page only falls back to a session that has a run of its own.
+  fs.mkdirSync(path.join(runs, "s2-c1"));
+  fs.writeFileSync(path.join(runs, "s2-c1", "state.json"), JSON.stringify({ runId: "s2-c1", chore: "fake-chore", status: "done", createdAt: "2026-12-19T19:00:01.000Z", steps: {} }));
+  write("cut-short", "2026-12-15T19:00:00.000Z", null, 2);
+  return runs;
+}
+
+const PICKED = "Showing the night of Thursday 10 December 2026, the one you picked: run s1, 22:00 to 23:30.";
+
+test("?night= puts that night on the page and in the chat, and both say so in words", async () => {
+  const overnight = collectorOf([]);
+  let told = "";
+  const fetch = gemini(async (url, init) => {
+    told = init.body;
+    return says(JSON.stringify({ about_run: true, about_day: false, about_yesterday: false, reply: "The gate refused 2 changes." }))();
+  }).fetch;
+  const { port } = await boot({ runs: twoNights(), overnight, fetch });
+  const of = async (query) => JSON.parse((await briefingGet(port, query)).text);
+
+  const picked = await of("?tz=UTC&night=2026-12-10");
+  assert.deepEqual(picked.night, { picked: true, found: true, text: PICKED });
+  assert.match(picked.verdict.text, /2/);
+  assert.ok(picked.sections.some((section) => section.id === "overnight"));
+  assert.ok(overnight.calls.at(-1).since > "2026-12-19", "the mail stays that of last night");
+
+  const latest = await of("?tz=UTC");
+  assert.equal(latest.night.text, "Showing the latest night, Saturday 19 December 2026: run s2, 19:00 to 01:15.");
+  assert.equal((await of("?tz=UTC&night=2026-12-19")).night.text, "Showing the night of Saturday 19 December 2026, the one you picked: run s2, 19:00 to 01:15.");
+  assert.match((await of("?tz=UTC&night=2026-12-15")).night.text, /run cut-short, 19:00 to no recorded end\.$/);
+  // The date is the reader's: 22:00 UTC on the 10th is the 11th in India.
+  assert.equal((await of("?tz=Asia/Kolkata&night=2026-12-11")).night.text, "Showing the night of Friday 11 December 2026, the one you picked: run s1, 03:30 to 05:00.");
+
+  const chat = await request(port, { method: "POST", target: "/api/chat?tz=UTC&night=2026-12-10", headers: { ...JSON_TYPE, ...COOKIE }, body: JSON.stringify({ question: "what happened last night?" }) });
+  assert.equal(JSON.parse(chat.text).note, PICKED);
+  assert.ok(told.includes(`${PICKED} When the developer says last night`));
+});
+
+test("a night with no run, or an address that is no date, says so and never shows another night", async () => {
+  const { port } = await boot({ runs: twoNights() });
+  for (const [night, words] of [
+    ["2026-12-12", "No overnight run is recorded for the night of Saturday 12 December 2026, the one you picked."],
+    ["yesterday", "The night in this address is not a date. Write it as 2026-12-19."],
+    ["2026-13-45", "The night in this address is not a date. Write it as 2026-12-19."],
+  ]) {
+    const body = JSON.parse((await briefingGet(port, `?tz=UTC&night=${night}`)).text);
+    assert.deepEqual(body.night, { picked: true, found: false, text: words });
+    assert.ok(!JSON.stringify(body.sections).includes("s1-c1"));
+  }
+  const bare = await boot({ runs: emptyRuns() });
+  assert.equal(JSON.parse((await briefingGet(bare.port, "?tz=UTC")).text).night.text, "No night is shown: no overnight run is recorded.");
+  const single = await boot({ runs: nightRuns() });
+  assert.match(JSON.parse((await briefingGet(single.port, "?tz=UTC")).text).night.text, /^Showing the latest runs\. They were started one by one/);
+});
+
+test("an access link keeps the night it names", async () => {
+  const { port } = await boot();
+  for (const target of [`/${TOKEN}?night=2026-12-19`, `/?k=${TOKEN}&night=2026-12-19`]) {
+    assert.equal((await request(port, { target })).headers.location, "/?night=2026-12-19");
+  }
+  assert.equal((await request(port, { target: `/${TOKEN}?night=//evil.example` })).headers.location, "/?night=%2F%2Fevil.example");
+  assert.equal((await request(port, { target: `/${TOKEN}` })).headers.location, "/");
+});
+
 test("an empty window names the session it reads, or says nothing ran when there is none", async () => {
   const { port } = await boot({ runs: sessionRuns() });
   const body = JSON.parse((await ask(port, "status")).text);
@@ -593,7 +667,7 @@ test("/api/briefing needs the cookie, and the body is the briefing itself with t
   assert.equal(res.status, 200);
   assert.equal(res.headers["cache-control"], "no-store");
   const body = JSON.parse(res.text);
-  assert.deepEqual(Object.keys(body).sort(), ["generatedAt", "note", "sections", "unavailable", "verdict", "window"]);
+  assert.deepEqual(Object.keys(body).sort(), ["generatedAt", "night", "note", "sections", "unavailable", "verdict", "window"]);
   assert.deepEqual(body.sections.map((s) => s.id), ["yourDay", "whileYouSlept", "highlights", "overnight"]);
   assert.equal(body.sections[0].lines[0].text, "09:00 Standup");
   const card = body.sections[3].card;

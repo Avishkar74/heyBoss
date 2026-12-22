@@ -21,7 +21,7 @@ import { reportDetail, reportList } from "../dashboard/reports.mjs";
 import { redactText } from "../harness/redact.mjs";
 import { stripControls } from "../report/morning.mjs";
 import { loadEnvFile } from "../report/envfile.mjs";
-import { currentReport, overnightSince } from "../report/window.mjs";
+import { currentReport, latestNight, overnightSince, pickedNight } from "../report/window.mjs";
 import { buildBriefing } from "../report/briefing.mjs";
 import { createOvernightCollector } from "../report/overnight.mjs";
 import { readDiffs, readWork as readLocalWork } from "../report/yesterday.mjs";
@@ -271,14 +271,24 @@ export function createWebServer({
     });
   }
 
+  // The night on the page: the one named by ?night=2026-12-19, else the latest. The page, the chat and the words that
+  // say which night it is all come from here, so they cannot disagree.
+  async function nightOf(query) {
+    const date = new URLSearchParams(query).get("night");
+    if (date !== null) return pickedNight({ runs, date, now, env, timeZone: zoneOf(query) });
+    const report = await currentReport({ runs, now, env });
+    return { report, night: latestNight(report, zoneOf(query)) };
+  }
+
   // The briefing the page shows: the same window, sources, time zone and cleaning wherever it is used.
   // Reading a mailbox takes seconds, so the chat reuses what the page was last given for this window: it answers
   // without that wait, and never from other mail than the page shows.
   // With wait: false nobody waits for the mail or calendar either, and for git only for a moment: the briefing comes
   // back without them, `pending` names them, and the request that asks for the whole briefing next gets them.
   let shown = { since: null, sources: null };
-  async function briefingOf(report, query, { reuse = false, wait = true } = {}) {
-    const since = report?.window?.since ?? overnightSince(now(), { configFile: reportConfig });
+  async function briefingOf({ report, night }, query, { reuse = false, wait = true } = {}) {
+    // Picking an old night changes the run that is shown, not whose morning it is: mail stays that of last night.
+    const since = (night.picked ? null : report?.window?.since) ?? overnightSince(now(), { configFile: reportConfig });
     const working = workOf(query);
     let sources = reuse && shown.since === since ? shown.sources : null;
     if (sources === null) {
@@ -296,7 +306,7 @@ export function createWebServer({
     const work = read === LATE ? undefined : cleanDeep(read);
     // A cached or skipped source has settled by now, and is not called pending.
     if (sources === null) await new Promise((resolve) => setImmediate(resolve));
-    const built = cleanDeep(buildBriefing({ report, sources: sources ?? [], work, timeZone: zoneOf(query) }));
+    const built = { ...cleanDeep(buildBriefing({ report, sources: sources ?? [], work, timeZone: zoneOf(query) })), night: cleanDeep(night) };
     const pending = [...(sources === null ? ["calendar", "mail"] : []), ...(read === LATE ? ["repo"] : [])];
     return { briefing: pending.length > 0 ? { ...built, pending } : built, work };
   }
@@ -341,10 +351,10 @@ export function createWebServer({
   }
 
   // A question about the run is still answered when the briefing cannot be built.
-  async function briefingForChat(report, query) {
+  async function briefingForChat(shownNight, query) {
     if (!modelKeyPresent(env)) return {};
     try {
-      const { briefing: built, work } = await briefingOf(report, query, { reuse: true });
+      const { briefing: built, work } = await briefingOf(shownNight, query, { reuse: true });
       const sameCommits = work?.status === "ok" && shownReading.commits === commitsKey(work);
       return { briefing: built, reading: sameCommits ? shownReading.text : null };
     } catch {
@@ -383,14 +393,16 @@ export function createWebServer({
     if (inFlight) return json(res, 429, { error: "Still answering the last question." }, { "Retry-After": "5" });
     inFlight = true;
     try {
-      const report = await currentReport({ runs, now, env });
-      const answer = await respond({ text: question, report, ...(await briefingForChat(report, query)), history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
+      const shownNight = await nightOf(query);
+      const { report, night } = shownNight;
+      const answer = await respond({ text: question, report, night: night.picked ? clean(night.text) : undefined, ...(await briefingForChat(shownNight, query)), history: parsed.history, env, fetch, timeoutMs, log: (line) => log(clean(line)), clean, logged });
       // The window note closes the answer; the page shows it as small print and it is not read aloud.
       const whole = clean(answer.text);
       const noted = typeof report?.note === "string" ? clean(report.note) : "";
       const hasNote = noted !== "" && whole.endsWith(`\n\n${noted}`);
       const text = hasNote ? whole.slice(0, whole.length - noted.length - 2) : whole;
-      const note = hasNote ? noted : null;
+      // With a picked night every answer names it, whatever it is about.
+      const note = night.picked ? clean(night.text) : hasNote ? noted : null;
       log(`web: chat topic ${clean(answer.topic)}${answer.model === undefined ? "" : ` model ${clean(answer.model)}`}`);
       return json(res, 200, { topic: answer.topic, text, note, speech: toSpeech(text), model: answer.model });
     } catch {
@@ -403,8 +415,7 @@ export function createWebServer({
   // ---- briefing --------------------------------------------------------------
   async function briefing(res, query) {
     try {
-      const report = await currentReport({ runs, now, env });
-      const { briefing: built } = await briefingOf(report, query, { wait: new URLSearchParams(query).get("wait") !== "0" });
+      const { briefing: built } = await briefingOf(await nightOf(query), query, { wait: new URLSearchParams(query).get("wait") !== "0" });
       const ids = built.sections.map((section) => section.id);
       log(`web: briefing sections ${ids.length > 0 ? ids.join(",") : "none"}${built.pending ? `, still reading ${built.pending.join(",")}` : ""}`);
       return json(res, 200, built);
@@ -438,21 +449,23 @@ export function createWebServer({
     return sameToken(cookieValue(req.headers.cookie, COOKIE), token);
   }
 
-  function signIn(req, res) {
+  // The night in an access link is kept, so one link both signs in and picks the night.
+  function signIn(req, res, query) {
+    const date = new URLSearchParams(query).get("night");
     const secure = String(req.headers["x-forwarded-proto"] ?? "").toLowerCase() === "https" ? "; Secure" : "";
     res.setHeader("Set-Cookie", `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE}${secure}`);
-    return plain(res, 302, "Signed in.", { Location: "/", "Cache-Control": "no-store" });
+    return plain(res, 302, "Signed in.", { Location: date === null ? "/" : `/?night=${encodeURIComponent(date.slice(0, 40))}`, "Cache-Control": "no-store" });
   }
 
   async function route(req, res, rawPath, query) {
     const method = req.method;
     if (method === "GET" && rawPath === "/") {
       const given = new URLSearchParams(query).get("k");
-      if (given !== null && sameToken(given, token)) return signIn(req, res);
+      if (given !== null && sameToken(given, token)) return signIn(req, res, query);
     }
     if (method === "GET") {
       const { segment, rest } = firstSegment(rawPath);
-      if ((rest === "" || rest === "/") && looksLikeKey(segment) && sameToken(segment, token)) return signIn(req, res);
+      if ((rest === "" || rest === "/") && looksLikeKey(segment) && sameToken(segment, token)) return signIn(req, res, query);
     }
     if (!isAuthorized(req)) return plain(res, 401, NEEDS_LINK, { "Cache-Control": "no-store" });
 

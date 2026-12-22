@@ -289,6 +289,7 @@ main { display: block; padding: 0 16px calc(var(--tabbar-h) + 16px); }
 .card-date { margin-left: auto; font-size: 13px; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 #briefing-body > .greeting { margin-top: 10px; }
 .greeting { font-family: var(--serif); font-weight: 600; font-size: 30px; line-height: 1.15; letter-spacing: -0.01em; }
+.night { margin-top: 6px; padding: 8px 12px; border-left: 3px solid var(--link); border-radius: 6px; background: var(--tint); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .headline { margin-top: 2px; font-size: 17px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .headline[data-tone="good"] { color: var(--good); }
 .headline[data-tone="bad"] { color: var(--bad); }

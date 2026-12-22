@@ -215,12 +215,15 @@ async function runSteps({ chore, repo, config, deps, runId, attestFile, now, run
     const built = await judgingStep("build", async () => {
       const result = await builder.build({ prompt: chore.prompt(candidate), cwd: wt.path });
       const turn = "usage" in result ? { turn: logTurn("build", result) } : {};
-      return { name: builder.name, ok: Boolean(result.ok), attempts: result.attempts ?? [], ...turn };
+      // The provider's own words, for the session's log.
+      const said = result.limitHit && result.error ? { limitSaid: String(result.error) } : {};
+      return { name: builder.name, ok: Boolean(result.ok), attempts: result.attempts ?? [], ...turn, ...said };
     });
     record.builder = { name: built.name, attempts: built.attempts };
     noteTurn("build", built.turn);
     if (!built.ok) {
       // The build's limit is reported by standDown, not twice.
+      if (built.limitSaid) record.limitSaid = built.limitSaid;
       if (built.turn?.limitHit) return { decision: "limit-hit", reason: "provider limit reached" };
       return reject("build-failed");
     }

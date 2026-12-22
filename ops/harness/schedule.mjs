@@ -125,6 +125,9 @@ export async function runSchedule({
   let current = 1;
   let awake;
   let awakeLost = false;
+  // Set while the provider refuses to build, so that every heartbeat says why nothing is being built.
+  let refused = earlier.findLast((e) => e.event === "provider_refused" || e.event === "provider_back");
+  if (refused?.event !== "provider_refused") refused = null;
 
   // Called on every wake: `from` is when the program was last known to be running.
   function wake(from, interval) {
@@ -138,7 +141,8 @@ export async function runSchedule({
     }
     if (to - startedAt >= nextBeat) {
       heartbeats += 1;
-      rec.log("heartbeat", { at: iso(to), sinceStartMs: to - startedAt, cycle: current });
+      const idle = refused ? { message: `the session is running but not building: the provider has refused since cycle ${refused.cycle}` } : {};
+      rec.log("heartbeat", { at: iso(to), sinceStartMs: to - startedAt, cycle: current, ...idle });
       nextBeat = beatAfter(to);
     }
     const lost = awakeLost ? null : awake?.ended?.();
@@ -217,6 +221,24 @@ export async function runSchedule({
     }
   }
 
+  // One plain line for a reader who opens the log in the morning: what happened, when, and what was done before it.
+  function sayRefused(cycle, said) {
+    const at = now();
+    const before = [];
+    for (let k = 1; k < cycle; k += 1) before.push(rec.get(`cycle-${k}`));
+    const tally = new Map();
+    for (const entry of before) {
+      const word = entry?.throttled ? "not built" : entry?.ok ? (entry.summary?.decision ?? "done") : "failed";
+      tally.set(word, (tally.get(word) ?? 0) + 1);
+    }
+    const done = before.length === 0 ? "No cycle was finished before it" : `${before.length} cycle(s) were finished before it (${[...tally].map(([word, n]) => `${n} ${word}`).join(", ")})`;
+    const message =
+      `The provider refused to build in cycle ${cycle} at ${at}: its usage limit or credits are used up. ${done}, and their records stand. ` +
+      "The session keeps running and keeps writing its heartbeat; a later cycle tries again.";
+    refused = { cycle };
+    rec.log("provider_refused", { cycle, at, message, ...(said ? { said: cleanNote(said) } : {}) });
+  }
+
   async function attemptCycle(cycle, due) {
     rec.log("cycle_start", { cycle, due: iso(due) });
     try {
@@ -225,7 +247,14 @@ export async function runSchedule({
       const summary = toJsonData(await runCycle({ cycle, runId: `${sessionId}-c${cycle}` }));
       account(cycle, summary);
       // Stopped by the provider: neither a result nor a failed change.
-      if (summary?.decision === "limit-hit") return throttled(cycle, "provider limit reached");
+      if (summary?.decision === "limit-hit") {
+        sayRefused(cycle, summary.limitSaid);
+        return throttled(cycle, "provider limit reached");
+      }
+      if (refused && summary?.usage?.some((use) => use.role === "build")) {
+        rec.log("provider_back", { cycle, message: `The provider builds again as of cycle ${cycle}; it had refused since cycle ${refused.cycle}.` });
+        refused = null;
+      }
       return { cycle, ok: true, summary };
     } catch (err) {
       const message = String(err?.message ?? err);

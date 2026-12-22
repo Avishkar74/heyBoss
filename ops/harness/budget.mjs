@@ -14,7 +14,9 @@ const EFFORTS = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "m
 const MODEL_NAME = /^[\w.:-]{1,80}$/;
 const FORBIDDEN_MODEL = /opus/i;
 
-const LIMIT_PHRASE = /usage limit|limit reached|rate limit|resets? (?:at|in)\b/i;
+// How a provider says that it will not serve this account for now: a plan window that is full, or credits that ran out.
+const LIMIT_PHRASE =
+  /usage limit|limit reached|rate limit|resets? (?:at|in|\d)|hit your (?:\w+ )?limit|credit balance|insufficient (?:credits?|quota)|quota exceeded|out of (?:\w+ )?(?:usage|credits?)\b/i;
 
 export const mentionsLimit = (text) => LIMIT_PHRASE.test(String(text ?? ""));
 
