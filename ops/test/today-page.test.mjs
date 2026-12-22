@@ -156,6 +156,36 @@ test("a source that is not in the briefing is absent, and a card needs its secti
   assert.deepEqual(buttons, ["Listen", "See the full report"]);
 });
 
+test("a section's summary is its lead line, above the rows and with no source under it", () => {
+  const briefing = fixture();
+  briefing.unavailable = [];
+  briefing.sections[0].lines = [{ text: "Nothing is scheduled in the next 24 hours.", summary: true, source: src("source", "Calendar", "calendar") }];
+  briefing.sections[1].lines = [
+    { text: "at least 50 messages while you slept.", summary: true, source: src("source", "Mail", "gmail") },
+    { text: "Ann: 2 messages", source: src("mail", "Mail", "msg-1") },
+  ];
+  const root = render(briefing);
+  const [day, mail] = nodesWith(root, "section");
+  assert.deepEqual(textsOf(day), ["Your day", "Nothing is scheduled in the next 24 hours."]);
+  assert.equal(nodesWith(day, "line").length, 0);
+  assert.deepEqual(textsOf(mail), ["While you slept", "at least 50 messages while you slept.", "Ann: 2 messages", "Mail \u00b7 message msg-1"]);
+  assert.deepEqual(nodesWith(mail, "section-lead").map((node) => node.own), ["at least 50 messages while you slept."]);
+  assert.equal(nodesWith(mail, "line").length, 1, "the total is not a row among the senders");
+  // It is still read aloud.
+  assert.match(page.briefingSpeech(briefing), /Nothing is scheduled in the next 24 hours\. at least 50 messages while you slept\. Ann/);
+});
+
+test("a source that was not read gives its reason, and the page does not also say the section is empty", () => {
+  const night = fixture().sections[3];
+  const draw = (unavailable) => textsOf(render({ ...fixture(), note: null, sections: [night], unavailable })).join("\n");
+  const both = draw([{ kind: "calendar", status: "skipped", reason: "not configured" }, { kind: "mail", status: "failed", reason: "request failed" }]);
+  assert.match(both, /Calendar was not read: not configured\.\nMail could not be read: request failed\./);
+  assert.doesNotMatch(both, /Nothing (?:else )?is recorded|no highlights/);
+  const calendarOnly = draw([{ kind: "calendar", status: "skipped", reason: "not configured" }]);
+  assert.match(calendarOnly, /Nothing is recorded from while you slept\. There are no highlights to show\./);
+  assert.doesNotMatch(calendarOnly, /recorded for your day/);
+});
+
 test("the not-computed block shows the briefing's count and words, only when the card has one", () => {
   const root = render(fixture());
   const [block] = nodesWith(root, "not-computed");
@@ -197,7 +227,7 @@ test("the empty briefing is the greeting, the verdict line and one deliberate em
   const view = page.briefingView(empty, new Date(2026, 11, 21, 7, 30));
   assert.equal(view.empty, true);
   const texts = textsOf(render(empty));
-  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text, page.NOTHING_RECORDED, "No run, message or event is recorded in it."]);
+  assert.deepEqual(texts, ["Listen", view.day, "Good morning", empty.verdict.text, page.NOTHING_RECORDED, "No run, message or event is recorded in it.", "Mail could not be read: unreadable."]);
   assert.match(empty.verdict.text, /last 7 days/);
 });
 
