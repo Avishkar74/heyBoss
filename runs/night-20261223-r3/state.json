@@ -1,0 +1,460 @@
+{
+  "runId": "night-20261223-r3",
+  "chore": "schedule",
+  "status": "done",
+  "createdAt": "2026-12-22T14:45:07.324Z",
+  "resumes": 0,
+  "steps": {
+    "cycle-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T14:45:07.771Z",
+      "finishedAt": "2026-12-22T14:45:09.533Z",
+      "result": {
+        "cycle": 1,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "every candidate was held back",
+          "resumed": false
+        }
+      }
+    },
+    "publish-1": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T14:45:09.535Z",
+      "finishedAt": "2026-12-22T14:45:09.588Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:05:07.345Z",
+      "finishedAt": "2026-12-22T15:08:29.895Z",
+      "result": {
+        "cycle": 2,
+        "ok": true,
+        "summary": {
+          "decision": "reject",
+          "reason": "review rejected: model concern (claude-code:claude-sonnet-5-5): The docs-drift fix goes beyond correcting stale references: it removes the 'Run npm run lint before you commit' instruction, which weakens documented quality-check guidance, and deletes the compareVersions API section, and I can't tell from the diff alone whether those were actually drifted or just ",
+          "resumed": false,
+          "usage": [
+            {
+              "role": "build",
+              "model": "claude-sonnet-5-5",
+              "input": 90687,
+              "output": 1227,
+              "costUsd": 0.07,
+              "tirionRun": "sess_db635044d5998f72"
+            },
+            {
+              "role": "review",
+              "tokens": "not recorded"
+            }
+          ]
+        }
+      }
+    },
+    "publish-2": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:08:29.897Z",
+      "finishedAt": "2026-12-22T15:08:29.939Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:25:07.332Z",
+      "finishedAt": "2026-12-22T15:25:09.950Z",
+      "result": {
+        "cycle": 3,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-3": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:25:09.953Z",
+      "finishedAt": "2026-12-22T15:25:09.994Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-4": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:45:07.336Z",
+      "finishedAt": "2026-12-22T15:45:08.782Z",
+      "result": {
+        "cycle": 4,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-4": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T15:45:08.783Z",
+      "finishedAt": "2026-12-22T15:45:08.825Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-5": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:05:07.341Z",
+      "finishedAt": "2026-12-22T16:05:10.037Z",
+      "result": {
+        "cycle": 5,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "every candidate was held back",
+          "resumed": false
+        }
+      }
+    },
+    "publish-5": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:05:10.039Z",
+      "finishedAt": "2026-12-22T16:05:10.131Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-6": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:25:07.345Z",
+      "finishedAt": "2026-12-22T16:25:07.555Z",
+      "result": {
+        "cycle": 6,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-6": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:25:07.557Z",
+      "finishedAt": "2026-12-22T16:25:07.603Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-7": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:45:07.332Z",
+      "finishedAt": "2026-12-22T16:45:09.757Z",
+      "result": {
+        "cycle": 7,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-7": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T16:45:09.758Z",
+      "finishedAt": "2026-12-22T16:45:09.801Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-8": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:05:07.336Z",
+      "finishedAt": "2026-12-22T17:05:09.246Z",
+      "result": {
+        "cycle": 8,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-8": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:05:09.248Z",
+      "finishedAt": "2026-12-22T17:05:09.293Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-9": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:25:07.331Z",
+      "finishedAt": "2026-12-22T17:25:09.213Z",
+      "result": {
+        "cycle": 9,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "every candidate was held back",
+          "resumed": false
+        }
+      }
+    },
+    "publish-9": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:25:09.215Z",
+      "finishedAt": "2026-12-22T17:25:09.263Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-10": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:45:07.339Z",
+      "finishedAt": "2026-12-22T17:45:07.516Z",
+      "result": {
+        "cycle": 10,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-10": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T17:45:07.517Z",
+      "finishedAt": "2026-12-22T17:45:07.564Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-11": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:05:07.341Z",
+      "finishedAt": "2026-12-22T18:05:09.687Z",
+      "result": {
+        "cycle": 11,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-11": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:05:09.689Z",
+      "finishedAt": "2026-12-22T18:05:09.734Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-12": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:25:07.328Z",
+      "finishedAt": "2026-12-22T18:25:08.623Z",
+      "result": {
+        "cycle": 12,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-12": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:25:08.625Z",
+      "finishedAt": "2026-12-22T18:25:08.670Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-13": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:45:07.342Z",
+      "finishedAt": "2026-12-22T18:45:09.216Z",
+      "result": {
+        "cycle": 13,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "every candidate was held back",
+          "resumed": false
+        }
+      }
+    },
+    "publish-13": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T18:45:09.218Z",
+      "finishedAt": "2026-12-22T18:45:09.262Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-14": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:05:07.337Z",
+      "finishedAt": "2026-12-22T19:05:07.629Z",
+      "result": {
+        "cycle": 14,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-14": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:05:07.631Z",
+      "finishedAt": "2026-12-22T19:05:07.675Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-15": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:25:07.342Z",
+      "finishedAt": "2026-12-22T19:25:10.061Z",
+      "result": {
+        "cycle": 15,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-15": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:25:10.062Z",
+      "finishedAt": "2026-12-22T19:25:10.129Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-16": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:45:07.331Z",
+      "finishedAt": "2026-12-22T19:45:07.977Z",
+      "result": {
+        "cycle": 16,
+        "ok": true,
+        "summary": {
+          "decision": "nothing-to-do",
+          "reason": "the detector found nothing",
+          "resumed": false
+        }
+      }
+    },
+    "publish-16": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T19:45:07.979Z",
+      "finishedAt": "2026-12-22T19:45:08.025Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-17": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T20:05:07.332Z",
+      "finishedAt": "2026-12-22T20:05:10.126Z",
+      "result": {
+        "cycle": 17,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "every candidate was held back",
+          "resumed": false
+        }
+      }
+    },
+    "publish-17": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T20:05:10.128Z",
+      "finishedAt": "2026-12-22T20:05:10.178Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    },
+    "cycle-18": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T20:25:07.343Z",
+      "finishedAt": "2026-12-22T20:25:07.509Z",
+      "result": {
+        "cycle": 18,
+        "ok": true,
+        "summary": {
+          "decision": "all-skipped",
+          "reason": "triage skipped every candidate",
+          "resumed": false
+        }
+      }
+    },
+    "publish-18": {
+      "status": "done",
+      "attempts": 1,
+      "startedAt": "2026-12-22T20:25:07.510Z",
+      "finishedAt": "2026-12-22T20:25:07.557Z",
+      "result": {
+        "error": "refusing to publish to protected branch main"
+      }
+    }
+  },
+  "finishedAt": "2026-12-22T20:45:07.331Z",
+  "summary": {
+    "cycles": 18,
+    "failed": 0
+  }
+}
