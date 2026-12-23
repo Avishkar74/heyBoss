@@ -201,6 +201,37 @@ test("a session with cycles, a thrown cycle and a publish_failed event", () => {
   assert.equal(report.notes.wentWrong, null);
 });
 
+const ANNOUNCEMENT = "night-shift ran dependency-watch this cycle; docs-drift comes next";
+const UNREAD = "no pull request was looked at: the open ones could not be read (GitHub refused the stored token)";
+
+// One rejected run whose log carries the given chore notes.
+function notesReport(texts) {
+  const ws = workspace();
+  makeRun(ws, { runId: "r1", decision: "reject", reason: "review rejected: nope" });
+  const events = texts.map((text) => JSON.stringify({ ts: T0, event: "chore_note", text, runId: "r1" }));
+  fs.appendFileSync(path.join(ws.runsDir, "r1", "log.ndjson"), events.join("\n") + "\n");
+  return build(ws);
+}
+
+test("a rotation announcement is no item and nobody is needed for it", () => {
+  const report = notesReport([ANNOUNCEMENT]);
+  assert.deepEqual(report.sections.needsHuman, []);
+  assert.match(report.headline, /^0 need a human,/);
+  assert.ok(!renderMarkdown(report).includes(ANNOUNCEMENT));
+});
+
+test("any other chore note still needs a human", () => {
+  const report = notesReport([UNREAD]);
+  assert.deepEqual(report.sections.needsHuman.map((i) => i.text), [UNREAD]);
+  assert.match(report.headline, /^1 need a human,/);
+});
+
+test("a log with an announcement and another note keeps only the other", () => {
+  const report = notesReport([ANNOUNCEMENT, UNREAD]);
+  assert.deepEqual(report.sections.needsHuman.map((i) => i.text), [UNREAD]);
+  assert.match(report.headline, /^1 need a human,/);
+});
+
 const REFUSED = "refusing to publish to protected branch main";
 
 // A finished session with one rejected cycle run per message, each followed by a publish_failed event.
