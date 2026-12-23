@@ -29,7 +29,7 @@
 DevPal works on your repository while you sleep. It finds a small maintenance job, has a coding agent write the fix in a throwaway copy, and lets an independent quality gate decide whether the fix is kept. In the morning you read what happened on a web page or on Telegram, and you can ask questions about it.
 
 > [!IMPORTANT]
-> **Status: DevPal has never accepted a real change.** It ran unattended for six hours (18 cycles) and rejected all 18 attempts, because SonarQube Cloud had no pull request to analyse and the gate refuses anything it cannot judge. The step that opens that pull request is built (`--propose`) but has never been run against GitHub. The accept path is proven only by unit tests with a fake analyser.
+> **Status: the gate has accepted its first real change.** On 22 December 2026 it accepted `semver` 7.5.4 to 7.8.6, [pull request 97](https://github.com/Avishkar74/heyBoss/pull/97), left open for review and never merged. The step that opens a pull request for analysis (`--propose`) now runs against GitHub. Before that, a six-hour unattended run rejected all 18 of its attempts because SonarQube Cloud had no pull request to analyse.
 
 ## Table of contents
 
@@ -188,7 +188,7 @@ The hackathon page lists nine ideas to start from. DevPal builds four of them, a
 - **It runs on your own computer**, in a terminal that has to stay open. There is no hosted service.
 - **One chore per run, or the `night-shift` rotation chore to take them in turn.** One change per cycle.
 - **It tries again before it moves on.** When the gate could not judge a change, the same job is proposed again in the next cycle.
-- **Without a pull request there is no SonarQube verdict**, so every change is refused unless `--propose` is used, and `--propose` has never been run against GitHub. This also holds for `pr-babysitter`: without it, nothing is pushed.
+- **Without a pull request there is no SonarQube verdict**, so a change is refused unless `--propose` is used. With `--propose` and a pull request the analysis exists and the gate can finish, which is how the change accepted on 22 December was judged. For `pr-babysitter`, a repair is pushed only when the gate passes.
 - **JavaScript and npm only**, and only Windows has been tried by hand.
 
 ### What makes it a system
@@ -433,24 +433,24 @@ The rules behind it:
 
 | Claim | Result | Where to check |
 |---|---|---|
-| Unattended run | 6 hours, 18 cycles, 0 accepted, 18 rejected | [`evidence/night-20261219-r4/`](evidence/night-20261219-r4/) |
-| Attestation chain | 33 entries, verifies from a clone | [`runs/attestations.jsonl`](runs/attestations.jsonl) |
+| Unattended run, the night of 19 December | 6 hours, 18 cycles, 0 accepted, 18 rejected | [`evidence/night-20261219-r4/`](evidence/night-20261219-r4/) |
+| Attestation chain | 33 entries as committed on 19 December, verifies from a clone | [`runs/attestations.jsonl`](runs/attestations.jsonl) |
 | Kill and resume | A real run was killed during the build and resumed without repeating finished steps | `node ops/demo/kill-resume.mjs` |
 | Quality gate on main | OK, with 0 bugs, 0 vulnerabilities and 0 code smells | [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss) |
-| Coverage on main | 92.1% on 22 December 2026 | [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss) |
+| Coverage on main | 92.4% on 22 December 2026 | [SonarQube Cloud](https://sonarcloud.io/summary/new_code?id=Avishkar74_heyBoss) |
 | Judgement on 20 labelled cases | Rules alone 9 of 20, with the model 20 of 20 | [`runs/model-eval/`](runs/model-eval/) |
 
 We wrote those 20 cases ourselves, to cover what the rules cannot see, and ran each once. They do not measure general accuracy. The full notes are in [evidence/README.md](evidence/README.md).
 
 ## Limitations
 
-1. **No real change has ever been accepted**, and `--propose` has never been run against GitHub.
-2. **The six-hour night tried one job 18 times.** It shows endurance and honest rejection, not variety.
+1. **One real change has been accepted, on 22 December 2026.** `semver` 7.5.4 to 7.8.6, [pull request 97](https://github.com/Avishkar74/heyBoss/pull/97), left open for review and never merged. Everything before that was refused.
+2. **The six-hour night of 19 December tried one job 18 times.** It shows endurance and honest rejection, not variety.
 3. **The builder shares your credentials.** See [Security](#security).
 4. **Writes outside the worktree are not seen** by the scope check, and neither are files git ignores.
 5. **When SonarQube has no analysis, the chore's own checks are skipped.** Scope and the test suite are then the only checks on what the diff contains. One cycle added a section nobody asked for, and scope passed it.
 6. **The model used is not always the one configured.** In that night, 8 of 18 builds ran on Sonnet and 10 on Haiku. The cause is unknown.
-7. **`dependency-watch`, `flaky-hunter` and `pr-babysitter` are unproven** on real changes.
+7. **`flaky-hunter` and `pr-babysitter` are unproven** on real changes. `dependency-watch` produced one accepted change, on 22 December.
 8. **Connecting GitHub works, but the token lapses.** It was connected on 19 December 2026, refused from 21 December, and connected again on 22 December. When the token is refused, `pr-babysitter` looks at nothing and says so, and `node ops/cli.mjs connect github --reauth` renews it. With a live token it still looks at nothing until one of your own pull requests has a failed check, because that is its only input. The automated tests use a fake GitHub.
 9. **Telegram can get stuck** if it refuses the same reply every time. Raise the number in `runs/assistant/offset.json` by hand to move on.
 10. **Mail and calendar are on the Today page and in its chat, once Google is connected.** The Telegram briefing does not include them. Mail is never read further back than three days, and only the newest 50 messages are shown in detail.
@@ -491,7 +491,7 @@ The first command tests the sample app, the second tests the harness, agents, ch
 
 ## Roadmap
 
-- [ ] Run `--propose` for real: open a pull request, read SonarQube's verdict and record the pull request number
+- [x] Run `--propose` for real: open a pull request, read SonarQube's verdict and record the pull request number (22 December 2026, pull request 97)
 - [ ] Move on to a different job after one or two failed attempts
 - [ ] Check that the model used is the model configured
 - [ ] Run the chore's checks even when the analysis is missing
