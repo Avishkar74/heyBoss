@@ -1,0 +1,212 @@
+{"ts":"2026-12-22T14:44:56.153Z","event":"connect_baseline_recorded"}
+{"ts":"2026-12-22T14:45:07.322Z","event":"model_usage","role":"preflight","model":"claude-sonnet-5-5","input":35311,"output":118,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.325Z","event":"run_start","chore":"schedule","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.326Z","event":"session_start","hours":6,"everyMs":1200000,"cycles":18,"deadline":"2026-12-22T20:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.328Z","event":"session_note","note":"six-hour qualification run, night-shift rotation of the four chores with the propose path; the 19:31 attempt was stopped because it lacked --propose and the 19:42 dependency-watch run was stopped to take the rotation","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.330Z","event":"window_position","status":"stale","message":"the plan window position at the start is not known: the usage snapshot is stale","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.770Z","event":"keepawake","held":true,"method":"SetThreadExecutionState","reason":"sleep is held off while the session runs","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.773Z","event":"step_start","step":"cycle-1","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.774Z","event":"cycle_start","cycle":1,"due":"2026-12-22T14:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.775Z","event":"usage_check","checkpoint":"start","snapshot":{"status":"stale","takenAt":"2026-12-19T14:51:14.000Z"},"tokensSoFar":{"input":35311,"output":118},"modelCyclesSoFar":1,"message":"Start check: the usage snapshot is stale, so the plan percentage is not known.","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:07.776Z","event":"throttle_decision","cycle":1,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:09.535Z","event":"step_done","step":"cycle-1","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:09.537Z","event":"step_start","step":"publish-1","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:09.587Z","event":"publish_failed","cycle":1,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:45:09.589Z","event":"step_done","step":"publish-1","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:50:09.656Z","event":"heartbeat","at":"2026-12-22T14:50:09.656Z","sinceStartMs":302332,"cycle":2,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T14:55:09.717Z","event":"heartbeat","at":"2026-12-22T14:55:09.714Z","sinceStartMs":602390,"cycle":2,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:00:09.804Z","event":"heartbeat","at":"2026-12-22T15:00:09.803Z","sinceStartMs":902479,"cycle":2,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:05:07.337Z","event":"heartbeat","at":"2026-12-22T15:05:07.336Z","sinceStartMs":1200012,"cycle":2,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:05:07.364Z","event":"step_start","step":"cycle-2","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:05:07.366Z","event":"cycle_start","cycle":2,"due":"2026-12-22T15:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:05:07.379Z","event":"throttle_decision","cycle":2,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.894Z","event":"model_usage","cycle":2,"role":"build","model":"claude-sonnet-5-5","input":90687,"output":1227,"costUsd":0.07,"tirionRun":"sess_db635044d5998f72","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.895Z","event":"model_usage","cycle":2,"role":"review","tokens":"not recorded","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.896Z","event":"step_done","step":"cycle-2","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.897Z","event":"step_start","step":"publish-2","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.938Z","event":"publish_failed","cycle":2,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:08:29.940Z","event":"step_done","step":"publish-2","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:10:29.974Z","event":"heartbeat","at":"2026-12-22T15:10:29.974Z","sinceStartMs":1522650,"cycle":3,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:15:30.046Z","event":"heartbeat","at":"2026-12-22T15:15:30.046Z","sinceStartMs":1822722,"cycle":3,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:20:30.124Z","event":"heartbeat","at":"2026-12-22T15:20:30.124Z","sinceStartMs":2122800,"cycle":3,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:07.326Z","event":"heartbeat","at":"2026-12-22T15:25:07.326Z","sinceStartMs":2400002,"cycle":3,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:07.334Z","event":"step_start","step":"cycle-3","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:07.335Z","event":"cycle_start","cycle":3,"due":"2026-12-22T15:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:07.341Z","event":"throttle_decision","cycle":3,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:09.952Z","event":"step_done","step":"cycle-3","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:09.954Z","event":"step_start","step":"publish-3","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:09.993Z","event":"publish_failed","cycle":3,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:25:09.995Z","event":"step_done","step":"publish-3","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:30:10.094Z","event":"heartbeat","at":"2026-12-22T15:30:10.094Z","sinceStartMs":2702770,"cycle":4,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:35:10.160Z","event":"heartbeat","at":"2026-12-22T15:35:10.160Z","sinceStartMs":3002836,"cycle":4,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:40:10.231Z","event":"heartbeat","at":"2026-12-22T15:40:10.230Z","sinceStartMs":3302906,"cycle":4,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:07.333Z","event":"heartbeat","at":"2026-12-22T15:45:07.333Z","sinceStartMs":3600009,"cycle":4,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:07.338Z","event":"step_start","step":"cycle-4","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:07.339Z","event":"cycle_start","cycle":4,"due":"2026-12-22T15:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:07.375Z","event":"usage_projection","elapsedMs":3600015,"modelCycles":2,"input":125998,"output":1345,"projectedInput":755985,"projectedOutput":8070,"percent":null,"message":"First hour: 2 model cycles used 125,998 input and 1,345 output tokens (1 model turn(s) had no recorded tokens, so these are lower bounds); at this rate 6 hours would use about 755,985 input and 8,070 output tokens (projection, not a measurement of the plan percentage); percentage projection not computable: no calibration.","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:07.376Z","event":"throttle_decision","cycle":4,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:08.783Z","event":"step_done","step":"cycle-4","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:08.784Z","event":"step_start","step":"publish-4","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:08.823Z","event":"publish_failed","cycle":4,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:45:08.826Z","event":"step_done","step":"publish-4","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:50:08.919Z","event":"heartbeat","at":"2026-12-22T15:50:08.918Z","sinceStartMs":3901594,"cycle":5,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T15:55:09.010Z","event":"heartbeat","at":"2026-12-22T15:55:09.010Z","sinceStartMs":4201686,"cycle":5,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:00:09.086Z","event":"heartbeat","at":"2026-12-22T16:00:09.086Z","sinceStartMs":4501762,"cycle":5,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:07.331Z","event":"heartbeat","at":"2026-12-22T16:05:07.331Z","sinceStartMs":4800007,"cycle":5,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:07.356Z","event":"step_start","step":"cycle-5","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:07.358Z","event":"cycle_start","cycle":5,"due":"2026-12-22T16:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:07.364Z","event":"throttle_decision","cycle":5,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:10.038Z","event":"step_done","step":"cycle-5","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:10.040Z","event":"step_start","step":"publish-5","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:10.130Z","event":"publish_failed","cycle":5,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:05:10.137Z","event":"step_done","step":"publish-5","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:10:10.221Z","event":"heartbeat","at":"2026-12-22T16:10:10.220Z","sinceStartMs":5102896,"cycle":6,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:15:10.324Z","event":"heartbeat","at":"2026-12-22T16:15:10.324Z","sinceStartMs":5403000,"cycle":6,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:20:10.407Z","event":"heartbeat","at":"2026-12-22T16:20:10.407Z","sinceStartMs":5703083,"cycle":6,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.339Z","event":"heartbeat","at":"2026-12-22T16:25:07.339Z","sinceStartMs":6000015,"cycle":6,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.349Z","event":"step_start","step":"cycle-6","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.350Z","event":"cycle_start","cycle":6,"due":"2026-12-22T16:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.352Z","event":"throttle_decision","cycle":6,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.556Z","event":"step_done","step":"cycle-6","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.558Z","event":"step_start","step":"publish-6","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.602Z","event":"publish_failed","cycle":6,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:25:07.604Z","event":"step_done","step":"publish-6","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:30:07.677Z","event":"heartbeat","at":"2026-12-22T16:30:07.677Z","sinceStartMs":6300353,"cycle":7,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:35:07.776Z","event":"heartbeat","at":"2026-12-22T16:35:07.776Z","sinceStartMs":6600452,"cycle":7,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:40:07.834Z","event":"heartbeat","at":"2026-12-22T16:40:07.834Z","sinceStartMs":6900510,"cycle":7,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:07.327Z","event":"heartbeat","at":"2026-12-22T16:45:07.327Z","sinceStartMs":7200003,"cycle":7,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:07.333Z","event":"step_start","step":"cycle-7","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:07.334Z","event":"cycle_start","cycle":7,"due":"2026-12-22T16:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:07.335Z","event":"throttle_decision","cycle":7,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:09.758Z","event":"step_done","step":"cycle-7","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:09.759Z","event":"step_start","step":"publish-7","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:09.800Z","event":"publish_failed","cycle":7,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:45:09.802Z","event":"step_done","step":"publish-7","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:50:09.866Z","event":"heartbeat","at":"2026-12-22T16:50:09.866Z","sinceStartMs":7502542,"cycle":8,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T16:55:09.944Z","event":"heartbeat","at":"2026-12-22T16:55:09.944Z","sinceStartMs":7802620,"cycle":8,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:00:10.026Z","event":"heartbeat","at":"2026-12-22T17:00:10.026Z","sinceStartMs":8102702,"cycle":8,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:07.331Z","event":"heartbeat","at":"2026-12-22T17:05:07.331Z","sinceStartMs":8400007,"cycle":8,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:07.339Z","event":"step_start","step":"cycle-8","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:07.340Z","event":"cycle_start","cycle":8,"due":"2026-12-22T17:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:07.341Z","event":"throttle_decision","cycle":8,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:09.248Z","event":"step_done","step":"cycle-8","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:09.249Z","event":"step_start","step":"publish-8","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:09.292Z","event":"publish_failed","cycle":8,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:05:09.294Z","event":"step_done","step":"publish-8","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:10:09.371Z","event":"heartbeat","at":"2026-12-22T17:10:09.371Z","sinceStartMs":8702047,"cycle":9,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:15:09.436Z","event":"heartbeat","at":"2026-12-22T17:15:09.436Z","sinceStartMs":9002112,"cycle":9,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:20:09.504Z","event":"heartbeat","at":"2026-12-22T17:20:09.504Z","sinceStartMs":9302180,"cycle":9,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:07.328Z","event":"heartbeat","at":"2026-12-22T17:25:07.328Z","sinceStartMs":9600004,"cycle":9,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:07.333Z","event":"step_start","step":"cycle-9","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:07.333Z","event":"cycle_start","cycle":9,"due":"2026-12-22T17:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:07.334Z","event":"throttle_decision","cycle":9,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:09.214Z","event":"step_done","step":"cycle-9","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:09.215Z","event":"step_start","step":"publish-9","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:09.262Z","event":"publish_failed","cycle":9,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:25:09.264Z","event":"step_done","step":"publish-9","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:30:09.330Z","event":"heartbeat","at":"2026-12-22T17:30:09.329Z","sinceStartMs":9902005,"cycle":10,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:35:09.415Z","event":"heartbeat","at":"2026-12-22T17:35:09.415Z","sinceStartMs":10202091,"cycle":10,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:40:09.503Z","event":"heartbeat","at":"2026-12-22T17:40:09.503Z","sinceStartMs":10502179,"cycle":10,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.336Z","event":"heartbeat","at":"2026-12-22T17:45:07.336Z","sinceStartMs":10800012,"cycle":10,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.341Z","event":"step_start","step":"cycle-10","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.342Z","event":"cycle_start","cycle":10,"due":"2026-12-22T17:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.343Z","event":"usage_check","checkpoint":"halfway","snapshot":{"status":"ok","takenAt":"2026-12-22T17:40:57.000Z","weeklyPercentUsed":0,"weeklyResetsAt":"2026-12-25T18:00:00.000Z","fiveHourPercentUsed":4,"fiveHourResetsAt":"2026-12-22T19:10:00.000Z","source":"read from claude.ai/settings/usage by the assistant at 23:10 IST"},"tokensSoFar":{"input":125998,"output":1345},"modelCyclesSoFar":2,"message":"Halfway check: 0% of the weekly and 4% of the five-hour limit were used at 2026-12-22T17:40:57.000Z (from the snapshot file).","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.344Z","event":"throttle_decision","cycle":10,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.517Z","event":"step_done","step":"cycle-10","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.518Z","event":"step_start","step":"publish-10","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.563Z","event":"publish_failed","cycle":10,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:45:07.565Z","event":"step_done","step":"publish-10","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:50:07.650Z","event":"heartbeat","at":"2026-12-22T17:50:07.649Z","sinceStartMs":11100325,"cycle":11,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T17:55:07.724Z","event":"heartbeat","at":"2026-12-22T17:55:07.724Z","sinceStartMs":11400400,"cycle":11,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:00:07.798Z","event":"heartbeat","at":"2026-12-22T18:00:07.798Z","sinceStartMs":11700474,"cycle":11,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:07.337Z","event":"heartbeat","at":"2026-12-22T18:05:07.337Z","sinceStartMs":12000013,"cycle":11,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:07.343Z","event":"step_start","step":"cycle-11","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:07.344Z","event":"cycle_start","cycle":11,"due":"2026-12-22T18:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:07.345Z","event":"throttle_decision","cycle":11,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:09.688Z","event":"step_done","step":"cycle-11","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:09.690Z","event":"step_start","step":"publish-11","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:09.733Z","event":"publish_failed","cycle":11,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:05:09.735Z","event":"step_done","step":"publish-11","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:10:09.805Z","event":"heartbeat","at":"2026-12-22T18:10:09.805Z","sinceStartMs":12302481,"cycle":12,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:15:09.878Z","event":"heartbeat","at":"2026-12-22T18:15:09.878Z","sinceStartMs":12602554,"cycle":12,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:20:09.932Z","event":"heartbeat","at":"2026-12-22T18:20:09.932Z","sinceStartMs":12902608,"cycle":12,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:07.325Z","event":"heartbeat","at":"2026-12-22T18:25:07.324Z","sinceStartMs":13200000,"cycle":12,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:07.330Z","event":"step_start","step":"cycle-12","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:07.331Z","event":"cycle_start","cycle":12,"due":"2026-12-22T18:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:07.333Z","event":"throttle_decision","cycle":12,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:08.624Z","event":"step_done","step":"cycle-12","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:08.626Z","event":"step_start","step":"publish-12","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:08.669Z","event":"publish_failed","cycle":12,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:25:08.671Z","event":"step_done","step":"publish-12","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:30:08.762Z","event":"heartbeat","at":"2026-12-22T18:30:08.762Z","sinceStartMs":13501438,"cycle":13,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:35:08.844Z","event":"heartbeat","at":"2026-12-22T18:35:08.844Z","sinceStartMs":13801520,"cycle":13,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:40:08.940Z","event":"heartbeat","at":"2026-12-22T18:40:08.940Z","sinceStartMs":14101616,"cycle":13,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:07.337Z","event":"heartbeat","at":"2026-12-22T18:45:07.337Z","sinceStartMs":14400013,"cycle":13,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:07.345Z","event":"step_start","step":"cycle-13","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:07.346Z","event":"cycle_start","cycle":13,"due":"2026-12-22T18:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:07.348Z","event":"throttle_decision","cycle":13,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:09.217Z","event":"step_done","step":"cycle-13","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:09.219Z","event":"step_start","step":"publish-13","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:09.261Z","event":"publish_failed","cycle":13,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:45:09.263Z","event":"step_done","step":"publish-13","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:50:09.336Z","event":"heartbeat","at":"2026-12-22T18:50:09.336Z","sinceStartMs":14702012,"cycle":14,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T18:55:09.417Z","event":"heartbeat","at":"2026-12-22T18:55:09.416Z","sinceStartMs":15002092,"cycle":14,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:00:09.508Z","event":"heartbeat","at":"2026-12-22T19:00:09.508Z","sinceStartMs":15302184,"cycle":14,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.335Z","event":"heartbeat","at":"2026-12-22T19:05:07.335Z","sinceStartMs":15600011,"cycle":14,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.339Z","event":"step_start","step":"cycle-14","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.340Z","event":"cycle_start","cycle":14,"due":"2026-12-22T19:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.341Z","event":"throttle_decision","cycle":14,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.630Z","event":"step_done","step":"cycle-14","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.632Z","event":"step_start","step":"publish-14","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.674Z","event":"publish_failed","cycle":14,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:05:07.676Z","event":"step_done","step":"publish-14","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:10:07.765Z","event":"heartbeat","at":"2026-12-22T19:10:07.765Z","sinceStartMs":15900441,"cycle":15,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:15:07.837Z","event":"heartbeat","at":"2026-12-22T19:15:07.837Z","sinceStartMs":16200513,"cycle":15,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:20:07.923Z","event":"heartbeat","at":"2026-12-22T19:20:07.922Z","sinceStartMs":16500598,"cycle":15,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:07.337Z","event":"heartbeat","at":"2026-12-22T19:25:07.337Z","sinceStartMs":16800013,"cycle":15,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:07.346Z","event":"step_start","step":"cycle-15","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:07.347Z","event":"cycle_start","cycle":15,"due":"2026-12-22T19:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:07.349Z","event":"throttle_decision","cycle":15,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:10.062Z","event":"step_done","step":"cycle-15","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:10.063Z","event":"step_start","step":"publish-15","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:10.128Z","event":"publish_failed","cycle":15,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:25:10.135Z","event":"step_done","step":"publish-15","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:30:10.230Z","event":"heartbeat","at":"2026-12-22T19:30:10.229Z","sinceStartMs":17102905,"cycle":16,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:35:10.312Z","event":"heartbeat","at":"2026-12-22T19:35:10.311Z","sinceStartMs":17402987,"cycle":16,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:40:10.384Z","event":"heartbeat","at":"2026-12-22T19:40:10.384Z","sinceStartMs":17703060,"cycle":16,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.326Z","event":"heartbeat","at":"2026-12-22T19:45:07.326Z","sinceStartMs":18000002,"cycle":16,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.336Z","event":"step_start","step":"cycle-16","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.337Z","event":"cycle_start","cycle":16,"due":"2026-12-22T19:45:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.340Z","event":"throttle_decision","cycle":16,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.978Z","event":"step_done","step":"cycle-16","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:07.980Z","event":"step_start","step":"publish-16","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:08.024Z","event":"publish_failed","cycle":16,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:45:08.027Z","event":"step_done","step":"publish-16","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:50:08.093Z","event":"heartbeat","at":"2026-12-22T19:50:08.093Z","sinceStartMs":18300769,"cycle":17,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T19:55:08.156Z","event":"heartbeat","at":"2026-12-22T19:55:08.156Z","sinceStartMs":18600832,"cycle":17,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:00:08.225Z","event":"heartbeat","at":"2026-12-22T20:00:08.224Z","sinceStartMs":18900900,"cycle":17,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:07.329Z","event":"heartbeat","at":"2026-12-22T20:05:07.329Z","sinceStartMs":19200005,"cycle":17,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:07.335Z","event":"step_start","step":"cycle-17","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:07.336Z","event":"cycle_start","cycle":17,"due":"2026-12-22T20:05:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:07.337Z","event":"throttle_decision","cycle":17,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:10.127Z","event":"step_done","step":"cycle-17","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:10.129Z","event":"step_start","step":"publish-17","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:10.177Z","event":"publish_failed","cycle":17,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:05:10.179Z","event":"step_done","step":"publish-17","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:10:10.256Z","event":"heartbeat","at":"2026-12-22T20:10:10.256Z","sinceStartMs":19502932,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:15:10.315Z","event":"heartbeat","at":"2026-12-22T20:15:10.315Z","sinceStartMs":19802991,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:20:10.393Z","event":"heartbeat","at":"2026-12-22T20:20:10.393Z","sinceStartMs":20103069,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.339Z","event":"heartbeat","at":"2026-12-22T20:25:07.339Z","sinceStartMs":20400015,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.346Z","event":"step_start","step":"cycle-18","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.347Z","event":"cycle_start","cycle":18,"due":"2026-12-22T20:25:07.324Z","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.348Z","event":"throttle_decision","cycle":18,"run":true,"reason":"within budget","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.510Z","event":"step_done","step":"cycle-18","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.511Z","event":"step_start","step":"publish-18","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.556Z","event":"publish_failed","cycle":18,"message":"refusing to publish to protected branch main","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:25:07.558Z","event":"step_done","step":"publish-18","attempts":1,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:30:07.628Z","event":"heartbeat","at":"2026-12-22T20:30:07.628Z","sinceStartMs":20700304,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:35:07.706Z","event":"heartbeat","at":"2026-12-22T20:35:07.706Z","sinceStartMs":21000382,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:40:07.799Z","event":"heartbeat","at":"2026-12-22T20:40:07.799Z","sinceStartMs":21300475,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:45:07.326Z","event":"heartbeat","at":"2026-12-22T20:45:07.326Z","sinceStartMs":21600002,"cycle":18,"runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:45:07.330Z","event":"session_end","cycles":18,"failed":0,"endedAt":"2026-12-22T20:45:07.328Z","clockGaps":0,"longestGapMs":0,"heartbeats":72,"message":"ran continuously: no clock gap above the threshold, 72 heartbeats","runId":"night-20261223-r3"}
+{"ts":"2026-12-22T20:45:07.333Z","event":"run_end","status":"done","cycles":18,"failed":0,"runId":"night-20261223-r3"}
