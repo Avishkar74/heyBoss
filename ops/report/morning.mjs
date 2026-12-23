@@ -56,12 +56,18 @@ const changedFilesOf = (log) => [
 ];
 const changedText = (files) => `changed during the run: ${files.join(", ")}; read the change before the next run`;
 
+// A note of which chore had this turn and which has the next. It asks nothing of anyone, so the report
+// leaves it to the cycle log.
+const TURN_ANNOUNCEMENT = / ran \S+ this cycle; \S+ comes next$/;
+
 // What a detector had to tell a person that is no candidate, once each however many runs said it.
 function detectorNotes(runs) {
   const seen = new Map();
   for (const run of runs) {
     for (const event of eventsNamed(run.log, "chore_note")) {
-      if (typeof event.text === "string" && event.text !== "" && !seen.has(event.text)) seen.set(event.text, run);
+      const { text } = event;
+      if (typeof text !== "string" || text === "" || TURN_ANNOUNCEMENT.test(text)) continue;
+      if (!seen.has(text)) seen.set(text, run);
     }
   }
   return [...seen].map(([text, run]) => ({ ...item(run.runId, run.chore, null, text, run.evidence), found: true }));
